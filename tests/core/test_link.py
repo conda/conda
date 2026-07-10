@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from argparse import Namespace
+from types import SimpleNamespace
 from typing import TYPE_CHECKING
 
 import pytest
@@ -13,10 +14,10 @@ from conda.common.compat import on_win
 from conda.common.path import BIN_DIRECTORY
 from conda.core import link
 from conda.core.link import PrefixSetup, UnlinkLinkTransaction
-from conda.core.path_actions import RemoveLinkedPackageRecordAction
+from conda.core.path_actions import BulkClonePathAction, RemoveLinkedPackageRecordAction
 from conda.core.prefix_data import PrefixData
 from conda.exceptions import LinkError, LinkScriptError, RemoveError
-from conda.models.enums import LinkType
+from conda.models.enums import LinkType, NoarchType, PathEnum
 from conda.models.records import PackageRecord, PrefixRecord
 
 from ..test_package_cache_policies import load_condarc
@@ -52,6 +53,55 @@ def test_make_unlink_actions_uses_prefix_record_json_filename_for_conda_meta():
         remove_record_action.target_short_path
         == "conda-meta/idna-3.10-py3_none_any_0.json"
     )
+
+
+def test_determine_link_type_prefers_copy_on_clone_capable_macos(monkeypatch):
+    monkeypatch.setattr(link.sys, "platform", "darwin")
+    monkeypatch.setattr(link, "clone_file_supported", lambda *args: True)
+    monkeypatch.setattr(
+        link,
+        "hardlink_supported",
+        lambda *args: pytest.fail("APFS clone should be preferred"),
+    )
+
+    assert link.determine_link_type("/package", "/prefix") == LinkType.copy
+
+
+def test_aggregate_link_actions_excludes_noarch_python():
+    action = object.__new__(link.LinkPathAction)
+    action.link_type = LinkType.copy
+    action.source_path_data = SimpleNamespace(path_type=PathEnum.hardlink)
+    action.package_info = SimpleNamespace(
+        repodata_record=SimpleNamespace(noarch=NoarchType.python),
+        package_metadata=None,
+    )
+    actions = (action,)
+
+    assert link.UnlinkLinkTransaction._aggregate_link_actions(actions) is actions
+
+
+def test_aggregate_link_actions_uses_directory_clone(monkeypatch):
+    package_info = SimpleNamespace(
+        extracted_package_dir="/package",
+        repodata_record=SimpleNamespace(noarch=None),
+        package_metadata=None,
+    )
+    action = link.LinkPathAction(
+        {},
+        package_info,
+        "/package",
+        "lib/demo.py",
+        "/prefix",
+        "lib/demo.py",
+        LinkType.copy,
+        SimpleNamespace(path_type=PathEnum.hardlink),
+    )
+    monkeypatch.setattr(link, "clone_file_supported", lambda *args: True)
+
+    actions = link.UnlinkLinkTransaction._aggregate_link_actions((action,))
+
+    assert len(actions) == 1
+    assert isinstance(actions[0], BulkClonePathAction)
 
 
 def test_calculate_change_report_revised_variant():
@@ -471,6 +521,7 @@ def test_determine_link_type(
     monkeypatch.setenv("CONDA_ALWAYS_SOFTLINK", str(always_softlink))
     monkeypatch.setenv("CONDA_ALLOW_SOFTLINKS", str(allow_softlinks))
     reset_context()
+    mocker.patch.object(link, "clone_file_supported", return_value=False)
     mocker.patch.object(link, "hardlink_supported", return_value=hardlink_ok)
     mocker.patch.object(link, "softlink_supported", return_value=softlink_ok)
     extracted_package_dir = tmp_path / "pkgs" / "pkg-1.0-0"
@@ -587,6 +638,7 @@ def test_determine_link_type_uses_cache_policy(
     expected: LinkType,
 ):
     """The link type follows the policy of the cache the package is extracted in."""
+    mocker.patch.object(link, "clone_file_supported", return_value=False)
     mocker.patch.object(link, "hardlink_supported", return_value=hardlinks_supported)
     mocker.patch.object(link, "softlink_supported", return_value=True)
     cache = tmp_path / "pkgs"
@@ -649,6 +701,7 @@ def test_determine_link_type_default_cache_policy(
     expected: LinkType,
 ):
     """The link type follows the policy of the cache the package is extracted in."""
+    mocker.patch.object(link, "clone_file_supported", return_value=False)
     mocker.patch.object(link, "hardlink_supported", return_value=True)
     mocker.patch.object(link, "softlink_supported", return_value=True)
     cache = tmp_path / "pkgs"
