@@ -651,6 +651,7 @@ class ConfigurationFile:
                         target,
                         text,
                         _file_version(os.fstat(stream.fileno())),
+                        security,
                     )
                     return
                 temporary = candidate
