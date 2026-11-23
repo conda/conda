@@ -487,7 +487,7 @@ class InfoRenderer:
             "base": None,
             "channels": None,
             "detail": "detail_view",
-            "envs": "envs_list",
+            "envs": None,
             "system": None,
             "json_all": None,
         }
@@ -554,7 +554,7 @@ class InfoRenderer:
         Iterates through the registered components, obtains the data to render via a
         ``_<component>_component`` method and then renders it.
         """
-        from ..reporters import render
+        from ..reporters import render_data
 
         for component in components:
             style = self._component_style_map.get(component)
@@ -566,7 +566,7 @@ class InfoRenderer:
             data = data_func()
 
             if data:
-                render(data, style=style)
+                render_data(data, style=style)
 
     def _base_component(self) -> str | dict:
         if self._context.json:
