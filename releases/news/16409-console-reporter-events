@@ -1,0 +1,3 @@
+### Enhancements
+
+* Implement `conda.plugins.types.ReporterRendererBase.handle` on `conda.plugins.reporter_backends.console.ConsoleReporterRenderer`. (#16409)
