@@ -193,13 +193,14 @@ For example:
 
 .. code-block:: text
 
-   PackagesNotFoundInChannelsError: The following packages are not available
-   from current channels:
-     - flask
+   PackagesNotFoundInChannelsError: flask is not available from the configured channels. Nothing was changed.
 
-   Current channels:
-     - defaults
-     - https://conda.anaconda.org/conda-pypi
+   Cause: conda can only find packages that a configured channel provides for your platform.
+
+   Next steps:
+     - (check_package_name) Double-check the spelling of the package name.
+
+``--json`` output keeps the searched channels in ``message``.
 
 To diagnose, check your conda and rattler-solver versions:
 

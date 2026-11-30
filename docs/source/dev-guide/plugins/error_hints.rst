@@ -27,19 +27,19 @@ Example
                hint_code="check_expected_channel",
            )
 
-With that plugin installed, conda appends the hint to the normal terminal
-guidance output:
+With that plugin installed, conda appends the hint to the terminal guidance:
 
 .. code-block:: text
 
-   PackagesNotFoundInChannelsError: The following packages are not available
-   from current channels:
-     - missing-package
+   PackagesNotFoundInChannelsError: missing-package is not available from the configured channels. Nothing was changed.
+
+   Cause: conda can only find packages that a configured channel provides for your platform.
 
    Next steps:
+     - (check_package_name) Double-check the spelling of the package name.
      - (check_expected_channel) Check whether the package exists on your expected channel.
 
-The same hint is included in ``--json`` output:
+``--json`` output includes the same hints:
 
 .. code-block:: json
 
@@ -47,13 +47,19 @@ The same hint is included in ``--json`` output:
      "error": "...",
      "exception_name": "PackagesNotFoundInChannelsError",
      "guidance": {
+       "summary": "missing-package is not available from the configured channels. Nothing was changed.",
+       "cause": "conda can only find packages that a configured channel provides for your platform.",
        "hints": [
+         {
+           "hint_code": "check_package_name",
+           "text": "Double-check the spelling of the package name."
+         },
          {
            "hint_code": "check_expected_channel",
            "text": "Check whether the package exists on your expected channel."
          }
        ],
-       "hint_codes": ["check_expected_channel"]
+       "hint_codes": ["check_package_name", "check_expected_channel"]
      }
    }
 
