@@ -875,7 +875,10 @@ class PackagesNotFoundError(CondaError):
                     },
                 ],
             }
-            if len(self.packages) >= 5:
+            if len(self.packages) >= 5 and not any(
+                isinstance(package, str) and " -> " in package
+                for package in self.packages
+            ):
                 guidance["summary"] = (
                     "Many packages are unavailable. Nothing was changed."
                 )
@@ -936,7 +939,17 @@ class PackagesNotFoundInChannelsError(PackagesNotFoundError):
         channel_urls: Iterable[str],
     ):
         super().__init__(packages, channel_urls=channel_urls)
-        if self.guidance is not None and self.channel_urls and len(self.packages) < 5:
+        # Resolver chains are not package specs, so keep the message as the
+        # headline instead of building a summary from them.
+        if (
+            self.guidance is not None
+            and self.channel_urls
+            and len(self.packages) < 5
+            and not any(
+                isinstance(package, str) and " -> " in package
+                for package in self.packages
+            )
+        ):
             # The summary replaces the message in the terminal, so name what was
             # searched for. At 5+ packages, keep the bulk summary.
             names = ", ".join(str(package) for package in self.packages)

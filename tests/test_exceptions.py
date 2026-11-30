@@ -39,6 +39,7 @@ from conda.exceptions import (
     PlatformMismatchError,
     ProxyError,
     RemoveError,
+    ResolvePackageNotFound,
     SharedLinkPathClobberError,
     TooManyArgumentsError,
     UnavailableInvalidChannel,
@@ -47,6 +48,7 @@ from conda.exceptions import (
     conda_exception_handler,
     print_conda_exception,
 )
+from conda.models.match_spec import MatchSpec
 
 
 def _raise_helper(exception):
@@ -1702,6 +1704,31 @@ def test_PackagesNotFoundInChannelsError_guidance_summary(
     assert exc.guidance.summary is not None
     assert exc.guidance.summary.startswith(expected_summary)
     assert exc.dump_map()["guidance"]["summary"] == exc.guidance.summary
+
+
+@pytest.mark.parametrize("count", [1, 5])
+def test_PackagesNotFoundInChannelsError_dependency_chains_keep_message_headline(
+    count: int,
+) -> None:
+    chains = ResolvePackageNotFound(
+        [
+            (
+                MatchSpec(f"pkg{i}"),
+                MatchSpec("python >=3.11,<3.12"),
+                MatchSpec("libfoo"),
+            )
+            for i in range(count)
+        ]
+    )._formatted_chains
+
+    exc = PackagesNotFoundInChannelsError(
+        chains,
+        ["https://repo.anaconda.org/pkgs/main"],
+    )
+
+    assert exc.guidance is not None
+    assert exc.guidance.summary is None
+    assert "pkg0 -> " in str(exc)
 
 
 @pytest.mark.parametrize("count", [1, 5])
