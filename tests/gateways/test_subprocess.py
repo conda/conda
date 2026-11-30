@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: BSD-3-Clause
 import os
 import signal
+import sys
 import threading
 import time
 from textwrap import dedent
@@ -9,37 +10,12 @@ from textwrap import dedent
 import pytest
 from pytest import CaptureFixture
 
+from conda.common.compat import on_win
 from conda.gateways.subprocess import subprocess_call, subprocess_call_with_clean_env
 
 _SIGNAL_READY_ENV = "CONDA_TEST_SIGNAL_READY_FILE"
 
-_SIGNAL_HANDLER_SCRIPT_WINDOWS = dedent("""
-    import os
-    import signal
-    import sys
-    import time
-
-    def signal_handler(signum, frame):
-        sys.stdout.write(f'child_received:{signum}\\n')
-        sys.stdout.flush()
-        sys.exit(0)
-
-    signal.signal(signal.SIGBREAK, signal_handler)
-    signal.signal(signal.SIGINT, signal_handler)
-
-    ready_file = os.environ.get("CONDA_TEST_SIGNAL_READY_FILE")
-    if ready_file:
-        with open(ready_file, "w") as handle:
-            handle.write("ready")
-
-    sys.stdout.write(f'child_ready:{os.getpid()}\\n')
-    sys.stdout.flush()
-
-    for _ in range(50):
-        time.sleep(0.1)
-""")
-
-_SIGNAL_HANDLER_SCRIPT_UNIX = dedent("""
+_SIGNAL_HANDLER_SCRIPT = dedent("""
     import os
     import signal
     import sys
@@ -112,33 +88,22 @@ def test_subprocess_call_with_clean_env_deprecated():
         subprocess_call_with_clean_env('python -c "pass"')
 
 
+@pytest.mark.skipif(on_win, reason="signals are not forwarded on Windows")
 def test_subprocess_call_forwards_interrupt_signals(tmp_path):
     """Test that interrupt signals are forwarded to subprocess groups."""
-    from conda.common.compat import on_win
-
-    script = _SIGNAL_HANDLER_SCRIPT_WINDOWS if on_win else _SIGNAL_HANDLER_SCRIPT_UNIX
+    script = _SIGNAL_HANDLER_SCRIPT
     ready_file = tmp_path / "ready"
     env = os.environ.copy()
     env[_SIGNAL_READY_ENV] = str(ready_file)
-    signal_to_send = signal.SIGBREAK if on_win else signal.SIGTERM
 
     result: dict = {"response": None, "exception": None, "signal_error": None}
-
-    def raise_signal(signum):
-        if on_win:
-            if hasattr(signal, "raise_signal"):
-                signal.raise_signal(signum)
-            else:
-                os.kill(os.getpid(), signum)
-        else:
-            os.kill(os.getpid(), signum)
 
     def send_signal():
         deadline = time.monotonic() + 5
         while time.monotonic() < deadline:
             if ready_file.exists():
                 try:
-                    raise_signal(signal_to_send)
+                    os.kill(os.getpid(), signal.SIGTERM)
                 except Exception as e:
                     result["signal_error"] = e
                 return
@@ -154,6 +119,7 @@ def test_subprocess_call_forwards_interrupt_signals(tmp_path):
             env=env,
             capture_output=True,
             raise_on_error=False,
+            forward_signals=True,
         )
     except Exception as e:
         result["exception"] = e
@@ -166,3 +132,62 @@ def test_subprocess_call_forwards_interrupt_signals(tmp_path):
     assert result["response"] is not None
     assert "child_ready:" in result["response"].stdout
     assert "child_received:" in result["response"].stdout
+
+
+@pytest.mark.skipif(on_win, reason="process groups work differently on Windows")
+@pytest.mark.parametrize("forward_signals", [True, False])
+def test_subprocess_call_process_group(forward_signals: bool):
+    """Test that the subprocess only gets its own process group on request."""
+    resp = subprocess_call(
+        [sys.executable, "-c", "import os; print(os.getpgrp(), os.getsid(0))"],
+        forward_signals=forward_signals,
+    )
+    pgid, sid = map(int, resp.stdout.split())
+    assert (pgid != os.getpgrp()) is forward_signals
+    assert sid == os.getsid(0)
+
+
+@pytest.mark.skipif(on_win, reason="Windows has no controlling terminals")
+def test_subprocess_call_hands_over_terminal():
+    """Test that the subprocess is the foreground job of the terminal while it runs."""
+    import pty
+
+    child = dedent("""
+        import os
+        import time
+        fd = os.open("/dev/tty", os.O_RDWR)
+        # the terminal is handed over right after this process is started
+        deadline = time.monotonic() + 5
+        while os.tcgetpgrp(fd) != os.getpgrp() and time.monotonic() < deadline:
+            time.sleep(0.05)
+        print("child_foreground:", os.tcgetpgrp(fd) == os.getpgrp())
+    """)
+    parent = dedent(f"""
+        import os
+        import sys
+        from conda.gateways.subprocess import subprocess_call
+        subprocess_call(
+            [sys.executable, "-c", {child!r}],
+            capture_output=False,
+            forward_signals=True,
+        )
+        print("parent_foreground:", os.tcgetpgrp(0) == os.getpgrp())
+    """)
+
+    # the forked process is the session leader of a new terminal
+    pid, fd = pty.fork()
+    if pid == 0:
+        os.execv(sys.executable, [sys.executable, "-c", parent])
+    output = b""
+    try:
+        while data := os.read(fd, 1024):
+            output += data
+    except OSError:
+        # EIO: the other end of the terminal was closed
+        pass
+    finally:
+        os.close(fd)
+        os.waitpid(pid, 0)
+
+    assert b"child_foreground: True" in output
+    assert b"parent_foreground: True" in output
