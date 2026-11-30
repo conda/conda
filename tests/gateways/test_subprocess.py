@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: BSD-3-Clause
 import os
 import signal
+import subprocess
 import sys
 import threading
 import time
@@ -163,9 +164,13 @@ def test_subprocess_call_hands_over_terminal():
         print("child_foreground:", os.tcgetpgrp(fd) == os.getpgrp())
     """)
     parent = dedent(f"""
+        import fcntl
         import os
         import sys
+        import termios
         from conda.gateways.subprocess import subprocess_call
+        # make the pseudo-terminal the controlling terminal of this session
+        fcntl.ioctl(0, termios.TIOCSCTTY, 0)
         subprocess_call(
             [sys.executable, "-c", {child!r}],
             capture_output=False,
@@ -174,20 +179,20 @@ def test_subprocess_call_hands_over_terminal():
         print("parent_foreground:", os.tcgetpgrp(0) == os.getpgrp())
     """)
 
-    # the forked process is the session leader of a new terminal
-    pid, fd = pty.fork()
-    if pid == 0:
-        os.execv(sys.executable, [sys.executable, "-c", parent])
-    output = b""
+    # run this in a new session, without forking the multi-threaded test process
+    controller, terminal = pty.openpty()
     try:
-        while data := os.read(fd, 1024):
-            output += data
-    except OSError:
-        # EIO: the other end of the terminal was closed
-        pass
+        result = subprocess.run(
+            [sys.executable, "-c", parent],
+            stdin=terminal,
+            capture_output=True,
+            text=True,
+            start_new_session=True,
+            timeout=60,
+        )
     finally:
-        os.close(fd)
-        os.waitpid(pid, 0)
+        os.close(controller)
+        os.close(terminal)
 
-    assert b"child_foreground: True" in output
-    assert b"parent_foreground: True" in output
+    assert "child_foreground: True" in result.stdout, result.stderr
+    assert "parent_foreground: True" in result.stdout, result.stderr
