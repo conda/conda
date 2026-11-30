@@ -8,4 +8,6 @@
 
 ### Docs
 
+* Document how to place environments and the package cache on a Windows Dev Drive. (#15969 via #16369)
+
 ### Other

@@ -331,10 +331,6 @@ def _clone_file(src, dst):
 def _do_copy(src, dst):
     log.log(TRACE, "copying %s => %s", src, dst)
     if _win_copy_file(src, dst):
-        try:
-            copystat(src, dst)
-        except OSError as e:  # pragma: no cover
-            log.debug("%r", e)
         return
 
     # src and dst are always files. So we can bypass some checks that shutil.copy does.
@@ -393,9 +389,19 @@ def _load_win_copy_file():
             from ctypes import windll, wintypes
         except ImportError:
             return _WIN_COPYFILE_UNAVAILABLE
-        copy_file = windll.kernel32.CopyFileW
-        copy_file.restype = wintypes.BOOL
-        copy_file.argtypes = (wintypes.LPCWSTR, wintypes.LPCWSTR, wintypes.BOOL)
+        copy_file_w = windll.kernel32.CopyFileW
+        copy_file_w.restype = wintypes.BOOL
+        copy_file_w.argtypes = (wintypes.LPCWSTR, wintypes.LPCWSTR, wintypes.BOOL)
+
+        def copy_file(src, dst, fail_if_exists):
+            if not copy_file_w(src, dst, fail_if_exists):
+                return False
+            try:
+                copystat(src, dst)
+            except OSError as e:  # pragma: no cover
+                log.debug("%r", e)
+            return True
+
         return copy_file
 
     def copy_file(src, dst, fail_if_exists):
