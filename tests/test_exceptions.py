@@ -1817,12 +1817,46 @@ def test_PackagesNotFoundInChannelsError_no_channels_uses_parent_guidance() -> N
 def test_PackageNotInstalledError_guidance() -> None:
     exc = PackageNotInstalledError("/tmp/env", "numpy")
     assert exc.guidance is not None
-    assert exc.guidance.summary == "numpy is not installed in /tmp/env."
+    assert (
+        exc.guidance.summary
+        == "numpy isn't installed in /tmp/env. Nothing was changed."
+    )
+    assert exc.guidance.cause == (
+        "conda can only act on packages that are already installed "
+        "in the target environment."
+    )
     assert exc.dump_map()["guidance"]["hint_codes"] == (
         "check_prefix_contents",
         "check_target_prefix",
         "check_package_name",
     )
+    assert (
+        exc.guidance.hints[-1].text == "Double-check the spelling of the package name."
+    )
+
+
+@pytest.mark.parametrize(
+    "packages,expected_summary",
+    [
+        (
+            ["numpy", "scipy"],
+            "numpy, scipy aren't installed in /tmp/env. Nothing was changed.",
+        ),
+        (
+            [f"pkg{i}" for i in range(5)],
+            "Many packages aren't installed in /tmp/env. Nothing was changed.",
+        ),
+    ],
+)
+def test_PackageNotInstalledError_guidance_for_multiple_packages(
+    packages: list[str],
+    expected_summary: str,
+) -> None:
+    exc = PackageNotInstalledError("/tmp/env", packages)
+    assert exc.guidance is not None
+    assert exc.guidance.summary == expected_summary
+    for package in packages:
+        assert package in str(exc)
 
 
 def test_PackageNotInstalledError_guidance_quotes_prefix_with_spaces() -> None:
@@ -1842,7 +1876,10 @@ def test_PackagesNotFoundInPrefixError_inherits_guidance() -> None:
     exc = PackagesNotFoundInPrefixError(["numpy", "scipy"], prefix="/tmp/env")
     parent = PackageNotInstalledError("/tmp/env", ["numpy", "scipy"])
     assert exc.guidance is not None and parent.guidance is not None
-    assert exc.guidance.summary == "numpy, scipy are not installed in /tmp/env."
+    assert (
+        exc.guidance.summary
+        == "numpy, scipy aren't installed in /tmp/env. Nothing was changed."
+    )
     assert exc.guidance.hint_codes == parent.guidance.hint_codes
 
 
@@ -1877,11 +1914,11 @@ def test_NoChannelsConfiguredError_guidance_accepts_generator() -> None:
         ),
         (
             PackageNotInstalledError("/tmp/env", "numpy"),
-            "numpy is not installed in /tmp/env.",
+            "numpy isn't installed in /tmp/env. Nothing was changed.",
         ),
         (
             PackagesNotFoundInPrefixError(["numpy"], prefix="/tmp/env"),
-            "numpy is not installed in /tmp/env.",
+            "numpy isn't installed in /tmp/env. Nothing was changed.",
         ),
         (
             NoChannelsConfiguredError(["numpy"]),

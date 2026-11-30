@@ -997,16 +997,17 @@ class PackageNotInstalledError(PackagesNotFoundError):
             )
 
         if len(names) == 1:
-            summary = f"{names[0]} is not installed in {prefix}."
+            summary = f"{names[0]} isn't installed in {prefix}. Nothing was changed."
         elif len(names) < 5:
             joined = ", ".join(str(name) for name in names)
-            summary = f"{joined} are not installed in {prefix}."
+            summary = f"{joined} aren't installed in {prefix}. Nothing was changed."
         else:
-            summary = f"{len(names)} packages are not installed in {prefix}."
+            summary = (
+                f"Many packages aren't installed in {prefix}. Nothing was changed."
+            )
         cause = (
-            "The target environment does not contain this package."
-            if len(names) == 1
-            else "The target environment does not contain these packages."
+            "conda can only act on packages that are already installed "
+            "in the target environment."
         )
 
         # We call CondaError directly here because PackagesNotFoundError decides
@@ -1039,7 +1040,7 @@ class PackageNotInstalledError(PackagesNotFoundError):
                         "hint_code": "check_target_prefix",
                     },
                     {
-                        "text": "Check that the package name is spelled correctly.",
+                        "text": "Double-check the spelling of the package name.",
                         "hint_code": "check_package_name",
                     },
                 ],
