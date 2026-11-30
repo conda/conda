@@ -1090,6 +1090,7 @@ class PackagesNotFoundInPrefixError(PackageNotInstalledError):
 
 class NoChannelsConfiguredError(CondaError):
     def __init__(self, packages: Iterable[str] = ()):
+        packages = tuple(packages)
         packages_str = ", ".join(packages) if packages else "the requested packages"
 
         message = dals(
