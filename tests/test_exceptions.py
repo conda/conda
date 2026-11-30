@@ -381,7 +381,7 @@ def test_PackageNotFoundError(monkeypatch: MonkeyPatch, capsys: CaptureFixture) 
     assert stderr == "\n".join(
         (
             "",
-            "PackagesNotFoundError: The following packages are missing from the target environment:",
+            "PackagesNotFoundError: The following packages were not found in the searched environments:",
             "",
             "  - Potato",
             "",
@@ -1753,6 +1753,18 @@ def test_PackageNotInstalledError_guidance() -> None:
     )
 
 
+def test_PackageNotInstalledError_guidance_quotes_prefix_with_spaces() -> None:
+    from conda.utils import quote_for_shell
+
+    exc = PackageNotInstalledError("/tmp/env with spaces", "numpy")
+    assert exc.guidance is not None
+    assert (
+        f"conda list -p {quote_for_shell('/tmp/env with spaces')}"
+        in exc.guidance.hints[0].text
+    )
+    assert "conda list -p /tmp/env with spaces" not in exc.guidance.hints[0].text
+
+
 def test_PackagesNotFoundInPrefixError_inherits_guidance() -> None:
     # Alias of PackageNotInstalledError: same guidance, no duplicate copy
     exc = PackagesNotFoundInPrefixError(["numpy", "scipy"], prefix="/tmp/env")
@@ -1773,6 +1785,15 @@ def test_NoChannelsConfiguredError_guidance() -> None:
     )
     # The per-command hint carries the requested packages
     assert "conda install -c <channel> numpy" in exc.guidance.hints[0].text
+
+
+def test_NoChannelsConfiguredError_guidance_accepts_generator() -> None:
+    exc = NoChannelsConfiguredError(pkg for pkg in ("numpy", "scipy"))
+    assert exc.guidance is not None
+    assert exc.guidance.summary == (
+        "No channels are configured to search for numpy, scipy."
+    )
+    assert "conda install -c <channel> numpy scipy" in exc.guidance.hints[0].text
 
 
 @pytest.mark.parametrize(
