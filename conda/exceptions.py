@@ -1054,7 +1054,7 @@ class PackageNotInstalledError(PackagesNotFoundError):
                     {
                         "text": (
                             "List the packages installed there:\n"
-                            f"      conda list -p {prefix}"
+                            f"      conda list -p {quote_for_shell(str(prefix))}"
                         ),
                         "hint_code": "check_prefix_contents",
                     },
