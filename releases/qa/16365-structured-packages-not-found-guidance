@@ -1,0 +1,186 @@
+### Title
+
+Follow package-not-found guidance in a real shell and inspect its JSON output.
+
+### Why
+
+Missing-package errors should explain what conda searched and suggest commands
+that work when copied into a shell, including when an environment path contains
+spaces or several packages are requested.
+
+### Platforms
+
+- [ ] Windows
+- [ ] macOS
+- [ ] Linux
+
+### Prerequisites
+
+- A test installation of conda containing this change, with its base environment
+  activated so both `conda` and `python` are available.
+- Network access to conda-forge.
+- Bash or Zsh on macOS/Linux, or PowerShell on Windows.
+- A fresh terminal for the temporary environment variables below.
+
+### Steps
+
+1. Create a temporary directory, package cache and configuration file. Check the
+   cleaning preview in step 3 before deleting any cached metadata.
+
+   Bash/Zsh:
+
+   ```sh
+   QA_ROOT=$(mktemp -d)
+   export CONDA_PKGS_DIRS="$QA_ROOT/pkgs"
+   export CONDARC="$QA_ROOT/condarc"
+   printf 'channels: []\n' > "$CONDARC"
+   ```
+
+   PowerShell:
+
+   ```powershell
+   $QA_ROOT = Join-Path ([System.IO.Path]::GetTempPath()) ("conda-guidance-qa-" + [guid]::NewGuid())
+   New-Item -ItemType Directory -Path $QA_ROOT | Out-Null
+   $env:CONDA_PKGS_DIRS = "$QA_ROOT/pkgs"
+   $env:CONDARC = "$QA_ROOT/condarc"
+   Set-Content -Path $env:CONDARC -Value 'channels: []' -Encoding utf8
+   ```
+
+   The remaining conda commands work in either shell. Run each command separately.
+   Each deliberately failing command, including its `--json` version, should exit
+   with status 1. Check `$?` immediately afterwards in Bash/Zsh, or `$LASTEXITCODE`
+   in PowerShell.
+
+2. Create an empty environment with a space in a parent directory. Keep the final
+   directory name `env`, since environment names cannot contain spaces.
+
+   ```sh
+   conda create --prefix "$QA_ROOT/with spaces/env" --no-default-packages --override-channels -c None --yes
+   conda list --prefix "$QA_ROOT/with spaces/env" --full-name numpy
+   conda list --prefix "$QA_ROOT/with spaces/env" --full-name numpy --json > "$QA_ROOT/prefix.json"
+   ```
+
+   A warning about spaces during environment creation is expected. The list
+   command should report `PackageNotInstalledError`, naming `numpy` and the target
+   environment.
+   Copy and run the displayed `conda list -p ...` command without changing its
+   quoting. It should list the empty environment successfully. Follow the
+   `conda info --envs` hint and confirm that the target environment is listed.
+
+3. Search for a package that does not exist in conda-forge:
+
+   ```sh
+   conda search --override-channels -c conda-forge --skip-flexible-search conda-qa-missing-package-16365
+   conda search --override-channels -c conda-forge --skip-flexible-search conda-qa-missing-package-16365 --json > "$QA_ROOT/channels.json"
+   ```
+
+   Expect `PackagesNotFoundInChannelsError`. Its summary should name the package,
+   and its cause should list the searched conda-forge URLs. Follow all three
+   suggested commands:
+
+   ```sh
+   conda config --show channels
+   conda info
+   conda clean -i --dry-run --verbose
+   ```
+
+   Confirm the platform shown by `conda info` matches the searched subdirectory.
+   Check that every cache path in the cleaning preview is under `$QA_ROOT`.
+   Existing configuration can add other caches despite `CONDA_PKGS_DIRS`. If any
+   other cache is listed, repeat this scenario in a disposable user profile before
+   continuing. Otherwise, run the displayed `conda clean -i` command and accept its
+   prompt, then repeat the search. It should still fail with the same guidance
+   because the package does not exist.
+
+4. Request two packages with no channels available:
+
+   ```sh
+   conda create --prefix "$QA_ROOT/no-channels" --dry-run --no-default-packages --override-channels -c None zlib xz
+   conda create --prefix "$QA_ROOT/no-channels" --dry-run --no-default-packages --override-channels -c None zlib xz --json > "$QA_ROOT/no-channels.json"
+   ```
+
+   `--override-channels -c None` makes this case independent of existing channel
+   settings. Expect `NoChannelsConfiguredError` and the suggested command
+   `conda install -c <channel> zlib xz`, with separate package arguments.
+
+5. Follow the install hint, replacing `<channel>` with `conda-forge`. Add the
+   temporary prefix and `--dry-run` so the command previews changes there. Use
+   `--override-channels` to limit the solve to conda-forge:
+
+   ```sh
+   conda install --override-channels -c conda-forge zlib xz --prefix "$QA_ROOT/with spaces/env" --dry-run
+   ```
+
+   Expect a successful solve containing both packages. No packages should be
+   installed in the temporary environment.
+
+6. Follow the configuration hint, adding `--file` to target the temporary file.
+   `CONDARC` controls configuration reading, but does not redirect this write:
+
+   ```sh
+   conda config --file "$QA_ROOT/condarc" --append channels conda-forge
+   conda config --file "$QA_ROOT/condarc" --show channels
+   ```
+
+   Confirm that `conda-forge` is listed. Open the `.condarc` documentation link
+   from the final hint and check the `channels` entry in the temporary file.
+
+7. Parse the three saved JSON responses and compare them with the terminal output.
+
+   Bash/Zsh:
+
+   ```sh
+   python -m json.tool "$QA_ROOT/prefix.json"
+   python -m json.tool "$QA_ROOT/channels.json"
+   python -m json.tool "$QA_ROOT/no-channels.json"
+   ```
+
+   PowerShell:
+
+   ```powershell
+   Get-Content -Raw "$QA_ROOT/prefix.json" | ConvertFrom-Json | ConvertTo-Json -Depth 10
+   Get-Content -Raw "$QA_ROOT/channels.json" | ConvertFrom-Json | ConvertTo-Json -Depth 10
+   Get-Content -Raw "$QA_ROOT/no-channels.json" | ConvertFrom-Json | ConvertTo-Json -Depth 10
+   ```
+
+   Each response should be one JSON object with `exception_name`, the existing
+   `message` and `error` fields, and `guidance`. Check that `guidance.summary`,
+   `guidance.cause` and each `guidance.hints[].text` match the terminal guidance.
+   Each hint's `hint_code` should match the corresponding entry in
+   `guidance.hint_codes`:
+
+   | Case | Hint codes, in order |
+   | --- | --- |
+   | Prefix | `check_prefix_contents`, `check_target_prefix`, `check_package_name` |
+   | Channels | `check_channel_config`, `check_platform_subdir`, `clear_index_cache` |
+   | No channels | `add_channel_for_command`, `configure_channels_permanently`, `edit_condarc_file` |
+
+   Confirm the prefix hint preserves the quoted path and the no-channels hint
+   preserves the two separate package arguments. JSON stdout must contain no
+   progress messages or additional terminal-formatted guidance.
+
+8. Remove the empty environment, delete the temporary directory, then close the
+   terminal to discard the temporary environment variables:
+
+   ```sh
+   conda env remove --prefix "$QA_ROOT/with spaces/env" --yes
+   ```
+
+   Use `rm -r "$QA_ROOT"` in Bash/Zsh, or
+   `Remove-Item -Recurse -Force "$QA_ROOT"` in PowerShell.
+
+### Pass criteria
+
+- All three errors show a readable summary, cause and relevant next steps.
+- The copied prefix command works with spaces in the path.
+- The multi-package install hint produces a successful preview after adding a channel.
+- Configuration writes affect only the temporary file.
+- All three JSON responses parse and retain the same guidance and stable hint codes.
+- Expected failures show no traceback.
+
+### Out of scope / notes
+
+Automated tests in `tests/test_exceptions.py` and `tests/test_cli.py` cover
+construction, serialisation and rendering. This scenario checks the displayed
+commands in real shells. It does not cover plugin-provided hints or bulk package
+summaries.
