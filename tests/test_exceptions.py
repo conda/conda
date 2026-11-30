@@ -1225,9 +1225,7 @@ def test_PackagesNotFoundInChannelsError_plugin_hint(
         assert not stderr
         # Core guidance comes first, plugin hints are appended after it
         assert json_obj["guidance"]["hint_codes"] == [
-            "check_channel_config",
-            "check_platform_subdir",
-            "clear_index_cache",
+            "check_package_name",
             "anaconda_channel_suggestion",
         ]
         assert json_obj["guidance"]["hints"][-1] == {
@@ -1599,8 +1597,8 @@ def test_PackagesNotFoundError_guidance_for_bulk_missing(
         channel_urls=["https://repo.anaconda.org/pkgs/main"],
     )
     assert exc.guidance is not None
-    assert "Many packages are unavailable" in exc.guidance.summary
-    assert exc.guidance.hints[0].hint_code == "check_channel_config"
+    assert exc.guidance.summary == "Many packages are unavailable. Nothing was changed."
+    assert exc.guidance.hints[0].hint_code == "check_package_name"
 
 
 def test_PackagesNotFoundError_guidance_for_few_packages(
@@ -1618,13 +1616,10 @@ def test_PackagesNotFoundError_guidance_for_few_packages(
     # No summary on purpose: the message stays the headline
     assert exc.guidance.summary is None
     assert exc.guidance.cause == (
-        "The requested package was not found in the configured channels."
+        "conda can only find packages that a configured channel provides "
+        "for your platform."
     )
-    assert exc.dump_map()["guidance"]["hint_codes"] == (
-        "check_channel_config",
-        "check_platform_subdir",
-        "clear_index_cache",
-    )
+    assert exc.dump_map()["guidance"]["hint_codes"] == ("check_package_name",)
 
 
 def test_PackagesNotFoundError_few_packages_printed_output(
@@ -1650,10 +1645,10 @@ def test_PackagesNotFoundError_few_packages_printed_output(
         "at the top of the page.\n\n"
     ) in stderr
     assert (
-        "Cause: The requested package was not found in the configured channels."
-        in stderr
-    )
-    assert "(check_channel_config)" in stderr
+        "Cause: conda can only find packages that a configured channel provides "
+        "for your platform."
+    ) in stderr
+    assert "(check_package_name)" in stderr
     assert "Traceback" not in stderr
 
 
@@ -1675,12 +1670,24 @@ def test_PackagesNotFoundError_guidance_without_channels() -> None:
 @pytest.mark.parametrize(
     "packages,expected_summary",
     [
-        (["single-pkg"], "single-pkg is not available from the configured channels."),
+        (
+            ["single-pkg"],
+            (
+                "single-pkg is not available from the configured channels. "
+                "Nothing was changed."
+            ),
+        ),
         (
             ["pkg-a", "pkg-b"],
-            "pkg-a, pkg-b are not available from the configured channels.",
+            (
+                "pkg-a, pkg-b are not available from the configured channels. "
+                "Nothing was changed."
+            ),
         ),
-        ([f"pkg{i}" for i in range(5)], "Many packages are unavailable"),
+        (
+            [f"pkg{i}" for i in range(5)],
+            "Many packages are unavailable. Nothing was changed.",
+        ),
     ],
 )
 def test_PackagesNotFoundInChannelsError_guidance_summary(
@@ -1699,7 +1706,7 @@ def test_PackagesNotFoundInChannelsError_guidance_summary(
 
 @pytest.mark.parametrize("count", [1, 5])
 @pytest.mark.parametrize("use_only_tar_bz2", [True, False])
-def test_PackagesNotFoundInChannelsError_printed_output_lists_searched_channels(
+def test_PackagesNotFoundInChannelsError_terminal_and_json(
     monkeypatch: MonkeyPatch,
     capsys: CaptureFixture,
     count: int,
@@ -1718,18 +1725,14 @@ def test_PackagesNotFoundInChannelsError_printed_output_lists_searched_channels(
     )
     print_conda_exception(exc)
     stderr = capsys.readouterr().err
-    assert (
-        "\n\nSearched channels:\n"
-        "  - https://repo.anaconda.org/pkgs/main/osx-arm64\n"
-        "  - https://repo.anaconda.org/pkgs/main/noarch\n\n"
-    ) in stderr
-    if use_only_tar_bz2:
-        assert (
-            "\n\nNote: 'use_only_tar_bz2' is enabled, which may omit "
-            "some packages from the index.\n\nNext steps:"
-        ) in stderr
+    if count < 5:
+        assert "pkg0 is not available from the configured channels." in stderr
     else:
-        assert "\n\nNext steps:" in stderr
+        assert "Many packages are unavailable." in stderr
+    assert "Nothing was changed." in stderr
+    assert "Searched channels:" not in stderr
+    assert "https://repo.anaconda.org/pkgs/main/osx-arm64" not in stderr
+    assert "use_only_tar_bz2" not in stderr
     assert "Traceback" not in stderr
 
     monkeypatch.setenv("CONDA_JSON", "yes")
@@ -1742,18 +1745,21 @@ def test_PackagesNotFoundInChannelsError_printed_output_lists_searched_channels(
         "https://repo.anaconda.org/pkgs/main/osx-arm64",
         "https://repo.anaconda.org/pkgs/main/noarch",
     ]
+    assert "Current channels:" in data["message"]
+    assert "https://repo.anaconda.org/pkgs/main/osx-arm64" in data["message"]
+    assert data["guidance"]["cause"] == (
+        "conda can only find packages that a configured channel provides "
+        "for your platform."
+    )
+    assert "Searched channels:" not in data["guidance"]["cause"]
     assert (
-        "\n\nSearched channels:\n"
-        "  - https://repo.anaconda.org/pkgs/main/osx-arm64\n"
-        "  - https://repo.anaconda.org/pkgs/main/noarch"
-    ) in data["guidance"]["cause"]
-    assert (
-        "\n\nNote: 'use_only_tar_bz2' is enabled" in data["guidance"]["cause"]
+        "Note: 'use_only_tar_bz2' is enabled" in data["message"]
     ) is use_only_tar_bz2
+    assert "'use_only_tar_bz2' is enabled" not in data["guidance"]["cause"]
 
 
 @pytest.mark.parametrize("use_only_tar_bz2", [True, False])
-def test_PackagesNotFoundInChannelsError_use_only_tar_bz2_note_in_cause(
+def test_PackagesNotFoundInChannelsError_use_only_tar_bz2_note_stays_in_message(
     monkeypatch: MonkeyPatch,
     use_only_tar_bz2: bool,
 ) -> None:
@@ -1767,7 +1773,8 @@ def test_PackagesNotFoundInChannelsError_use_only_tar_bz2_note_in_cause(
     )
     assert exc.guidance is not None
     assert exc.guidance.cause is not None
-    assert ("'use_only_tar_bz2' is enabled" in exc.guidance.cause) is use_only_tar_bz2
+    assert "'use_only_tar_bz2' is enabled" not in exc.guidance.cause
+    assert ("'use_only_tar_bz2' is enabled" in str(exc)) is use_only_tar_bz2
 
 
 def test_PackagesNotFoundInChannelsError_no_channels_uses_parent_guidance() -> None:

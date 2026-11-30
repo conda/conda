@@ -863,45 +863,24 @@ class PackagesNotFoundError(CondaError):
 
         guidance = None
         if channel_urls:
-            hints = [
-                {
-                    "text": (
-                        "Verify the expected channels are listed:\n"
-                        "      conda config --show channels"
-                    ),
-                    "hint_code": "check_channel_config",
-                },
-                {
-                    "text": (
-                        "Confirm the platform (subdir) matches your system:\n"
-                        "      conda info"
-                    ),
-                    "hint_code": "check_platform_subdir",
-                },
-                {
-                    "text": (
-                        "Clear the index cache, then retry:\n      conda clean -i"
-                    ),
-                    "hint_code": "clear_index_cache",
-                },
-            ]
-            if len(self.packages) == 1:
-                cause = (
-                    "The requested package was not found in the configured channels."
-                )
-            else:
-                cause = (
-                    f"{len(self.packages)} requested packages were not found in "
-                    "the configured channels."
-                )
-            guidance = {"cause": cause, "hints": hints}
+            guidance = {
+                "cause": (
+                    "conda can only find packages that a configured channel "
+                    "provides for your platform."
+                ),
+                "hints": [
+                    {
+                        "text": "Double-check the spelling of the package name.",
+                        "hint_code": "check_package_name",
+                    },
+                ],
+            }
             if len(self.packages) >= 5:
                 guidance["summary"] = (
-                    "Many packages are unavailable at once. The cause is often "
-                    "channel configuration, an incomplete package index, or a "
-                    "platform mismatch."
+                    "Many packages are unavailable. Nothing was changed."
                 )
-            # No summary below 5: the message lists packages and channels.
+            # The base error has no summary below 5, so the message lists the
+            # packages and channels. Subclasses can add a shorter summary.
         else:
             # No channels searched, no prefix known: generic guidance, and
             # no summary so the message stays the headline.
@@ -956,36 +935,19 @@ class PackagesNotFoundInChannelsError(PackagesNotFoundError):
         packages: Iterable[MatchSpec | PackageRecord | str],
         channel_urls: Iterable[str],
     ):
-        from .common.io import dashlist
-
         super().__init__(packages, channel_urls=channel_urls)
-        if self.guidance is not None and self.channel_urls:
-            # The summary replaces the message on the terminal, so carry the
-            # searched channels (and the tar_bz2 note) in the cause instead.
-            cause = (
-                f"{self.guidance.cause}\n\n"
-                f"Searched channels:{dashlist(self.channel_urls)}"
+        if self.guidance is not None and self.channel_urls and len(self.packages) < 5:
+            # The summary replaces the message in the terminal, so name what was
+            # searched for. At 5+ packages, keep the bulk summary.
+            names = ", ".join(str(package) for package in self.packages)
+            verb = "is" if len(self.packages) == 1 else "are"
+            self._guidance = replace(
+                self.guidance,
+                summary=(
+                    f"{names} {verb} not available from the configured channels. "
+                    "Nothing was changed."
+                ),
             )
-            from .base.context import context
-
-            if context.use_only_tar_bz2:
-                cause += (
-                    "\n\nNote: 'use_only_tar_bz2' is enabled, which may omit "
-                    "some packages from the index."
-                )
-            if len(self.packages) < 5:
-                # Name what was searched for; 5+ keeps the bulk summary.
-                names = ", ".join(str(package) for package in self.packages)
-                verb = "is" if len(self.packages) == 1 else "are"
-                self._guidance = replace(
-                    self.guidance,
-                    summary=(
-                        f"{names} {verb} not available from the configured channels."
-                    ),
-                    cause=cause,
-                )
-            else:
-                self._guidance = replace(self.guidance, cause=cause)
 
 
 class PackageNotInstalledError(PackagesNotFoundError):
