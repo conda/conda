@@ -12,6 +12,7 @@ from collections import defaultdict
 from itertools import chain
 from logging import getLogger
 from os.path import basename, dirname, getsize, isdir, isfile, join, normpath
+from pathlib import Path
 from stat import S_IMODE
 from typing import TYPE_CHECKING
 from uuid import uuid4
@@ -652,11 +653,9 @@ class PrefixReplaceLinkAction(LinkPathAction):
         self._execute_successful = True
 
 
-def _path_parts(path):
-    return tuple(part for part in path.replace("\\", "/").split("/") if part)
-
-
 class BulkClonePathAction(MultiPathAction):
+    """Clone complete package subtrees while retaining per-file action bookkeeping."""
+
     def __init__(self, *actions):
         self._actions = actions
         self._file_actions = tuple(
@@ -689,6 +688,8 @@ class BulkClonePathAction(MultiPathAction):
         )
         directory_mode = None
         if safe_directories:
+            # Clones retain source permissions. Sample normal destination directory
+            # permissions without temporarily changing the process-wide umask.
             mode_probe = join(self.target_prefix, f".tmp.clone-mode.{uuid4().hex}")
             os.mkdir(mode_probe)
             try:
@@ -706,11 +707,6 @@ class BulkClonePathAction(MultiPathAction):
                 cloned_actions,
                 directory_mode,
             )
-
-        # Mark every file created by a directory clone before running any
-        # fixups so normal per-path rollback remains complete on later failure.
-        for action in cloned_actions:
-            action._execute_successful = True
 
         for action in self._actions:
             if action not in cloned_actions:
@@ -730,23 +726,41 @@ class BulkClonePathAction(MultiPathAction):
         for action in self._actions:
             action.cleanup()
 
-    def _build_clone_plan(self):
-        expected_directories = defaultdict(set)
-        expected_files = defaultdict(set)
-        seen_paths = set()
-        eligible_paths = set()
-        actions_by_directory = defaultdict(list)
-        duplicate_paths = set()
+    def _build_clone_plan(
+        self,
+    ) -> tuple[
+        dict[tuple[str, ...], set[str]],
+        set[tuple[str, ...]],
+        dict[tuple[str, ...], list[LinkPathAction]],
+    ]:
+        """Compare manifest entries with the extracted tree to find complete subtrees.
+
+        Directory keys contain relative path components, with ``()`` denoting the
+        package root. A directory is safe only when its files are eligible and
+        all its children are safe, so eligibility is computed from the leaves up.
+
+        Returns:
+            Expected child directory names, safe directories, and eligible file
+            actions grouped by ancestor directory.
+        """
+        expected_directories: defaultdict[tuple[str, ...], set[str]] = defaultdict(set)
+        expected_files: defaultdict[tuple[str, ...], set[str]] = defaultdict(set)
+        seen_paths: set[tuple[str, ...]] = set()
+        eligible_paths: set[tuple[str, ...]] = set()
+        actions_by_directory: defaultdict[tuple[str, ...], list[LinkPathAction]] = (
+            defaultdict(list)
+        )
+        duplicate_paths: set[tuple[str, ...]] = set()
 
         for action in self._file_actions:
-            source_parts = _path_parts(action.source_short_path)
+            source_parts = Path(action.source_short_path).parts
             if not source_parts:
                 continue
             if source_parts in seen_paths:
                 duplicate_paths.add(source_parts)
             seen_paths.add(source_parts)
-            for index in range(len(source_parts) - 1):
-                expected_directories[source_parts[:index]].add(source_parts[index])
+            for index, source_part in enumerate(source_parts[:-1]):
+                expected_directories[source_parts[:index]].add(source_part)
             expected_files[source_parts[:-1]].add(source_parts[-1])
             if (
                 action.source_short_path == action.target_short_path
@@ -759,12 +773,12 @@ class BulkClonePathAction(MultiPathAction):
                     actions_by_directory[source_parts[:index]].append(action)
 
         eligible_paths.difference_update(duplicate_paths)
-        actual_directories = defaultdict(set)
-        actual_files = defaultdict(set)
+        actual_directories: defaultdict[tuple[str, ...], set[str]] = defaultdict(set)
+        actual_files: defaultdict[tuple[str, ...], set[str]] = defaultdict(set)
         package_dir = self.package_info.extracted_package_dir
         for root, directories, files in os.walk(package_dir):
             relative_root = os.path.relpath(root, package_dir)
-            root_parts = () if relative_root == "." else _path_parts(relative_root)
+            root_parts = Path(relative_root).parts
             expected_children = expected_directories[root_parts]
             traversable = []
             for directory in directories:
@@ -777,13 +791,13 @@ class BulkClonePathAction(MultiPathAction):
             directories[:] = traversable
             actual_files[root_parts].update(files)
 
-        all_directories = set(expected_directories) | set(expected_files)
+        all_directories = {*expected_directories, *expected_files}
         all_directories.update(
             parent + (child,)
             for parent, children in expected_directories.items()
             for child in children
         )
-        safe_directories = set()
+        safe_directories: set[tuple[str, ...]] = set()
         for directory in sorted(all_directories, key=len, reverse=True):
             if actual_directories[directory] != expected_directories[directory]:
                 continue
@@ -822,6 +836,10 @@ class BulkClonePathAction(MultiPathAction):
         if directory in safe_directories and not lexists(target_dir):
             mkdir_p(dirname(target_dir))
             if clone_directory(source_dir, target_dir):
+                # Record created files before metadata updates so rollback also
+                # removes them if this subtree or a later clone fails.
+                for action in clone_actions:
+                    action._execute_successful = True
                 try:
                     for root, _, _ in os.walk(source_dir):
                         relative_root = os.path.relpath(root, source_dir)
