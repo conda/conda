@@ -26,9 +26,11 @@ from conda.core.package_cache_data import (
     ProgressiveFetchExtract,
 )
 from conda.core.path_actions import CacheUrlAction
+from conda.exceptions import SpecNotFoundInPackageCache
 from conda.gateways.disk.create import copy
 from conda.gateways.disk.permissions import make_read_only
 from conda.gateways.disk.read import isfile, listdir, yield_lines
+from conda.misc import _get_package_record_from_specs
 from conda.models.enums import LinkType
 from conda.models.match_spec import MatchSpec
 from conda.models.records import PrefixRecord
@@ -1081,3 +1083,111 @@ def test_cover_extract_bad_package(tmp_path):
     with open(fullpath, "w") as archive:
         archive.write("")
     PackageCacheData.first_writable()._make_single_record(str(fullpath))
+
+
+def test_progressive_fetch_extract_init_sanitizes_credentials(mocker):
+    auth_url = "https://user:password@example.test/t/my-token/linux-64/demo-1.0-0.conda"
+    digest = "a" * 64
+    spec = MatchSpec({"url": auth_url}, sha256=digest)
+    rec = PackageRecord(
+        name="normal-pkg",
+        version="2.0.0",
+        build="0",
+        build_number=0,
+        channel="conda-forge",
+        subdir="linux-64",
+        fn="normal-pkg-2.0.0-0.conda",
+    )
+
+    debug_spy = mocker.spy(package_cache_data.log, "debug")
+    ProgressiveFetchExtract([spec, rec])
+
+    init_msg = next(
+        args[0] % args[1:]
+        for args, _ in debug_spy.call_args_list
+        if "instantiating ProgressiveFetchExtract with" in args[0]
+    )
+
+    assert "user:password" not in init_msg
+    assert "password" not in init_msg
+    assert "my-token" not in init_msg
+
+    assert "demo-1.0-0.conda" in init_msg
+    assert f"sha256={digest}" in init_msg
+    assert rec.dist_str() in init_msg
+
+    assert spec.get("url") == auth_url
+    assert spec.get("sha256") == digest
+
+
+def test_get_package_record_from_specs_partial_cache_miss_sanitizes_credentials(mocker):
+    auth_url = "https://user:password@example.test/t/my-token/linux-64/demo-1.0-0.conda"
+    digest = "a" * 64
+    missing_spec = MatchSpec({"url": auth_url}, sha256=digest)
+    found_spec = MatchSpec("found-pkg=1.0.0")
+    found_rec = PackageRecord(
+        name="found-pkg", version="1.0.0", build="0", build_number=0
+    )
+
+    def mock_query_all(spec):
+        if spec == found_spec:
+            yield found_rec
+
+    mocker.patch.object(PackageCacheData, "query_all", side_effect=mock_query_all)
+
+    with pytest.raises(SpecNotFoundInPackageCache) as excinfo:
+        _get_package_record_from_specs([found_spec, missing_spec])
+
+    msg = str(excinfo.value)
+    assert "user:password" not in msg
+    assert "password" not in msg
+    assert "my-token" not in msg
+
+    assert "demo-1.0-0.conda" in msg
+    assert f"sha256={digest}" in msg
+
+    assert missing_spec.get("url") == auth_url
+    assert missing_spec.get("sha256") == digest
+
+
+def test_progressive_fetch_extract_progress_labels():
+    native_spec = MatchSpec({"url": "https://example.test/linux-64/demo-1.0-0.conda"})
+    pbar_native = ProgressiveFetchExtract._progress_bar(native_spec)
+    assert pbar_native.description == "%-20.20s | " % "demo-1.0-0.conda"
+
+    wheel_spec = MatchSpec(
+        {"url": "file:///tmp/channel/noarch/profiletools-0.2.0-py3-none-any.whl"}
+    )
+    pbar_wheel = ProgressiveFetchExtract._progress_bar(wheel_spec)
+    assert (
+        pbar_wheel.description == "%-20.20s | " % "profiletools-0.2.0-py3-none-any.whl"
+    )
+
+    auth_query_spec = MatchSpec(
+        {
+            "url": "https://user:password@example.test/t/token123/linux-64/testpkg-1.0.conda?download=direct#sha256=123"
+        }
+    )
+    pbar_auth = ProgressiveFetchExtract._progress_bar(auth_query_spec)
+    assert pbar_auth.description == "%-20.20s | " % "testpkg-1.0.conda"
+    assert "user" not in pbar_auth.description
+    assert "password" not in pbar_auth.description
+    assert "token123" not in pbar_auth.description
+    assert "download" not in pbar_auth.description
+    assert "sha256" not in pbar_auth.description
+
+    long_name = "extremely_long_package_name_exceeding_twenty_chars-1.0.0.conda"
+    long_spec = MatchSpec({"url": f"https://example.test/linux-64/{long_name}"})
+    pbar_long = ProgressiveFetchExtract._progress_bar(long_spec)
+    assert pbar_long.description == "%-20.20s | " % long_name
+    assert len(pbar_long.description.split(" | ")[0]) == 20
+
+    rec = PackageRecord(
+        name="numpy",
+        version="1.24.0",
+        build="py310h000000_0",
+        build_number=0,
+        size=1048576,
+    )
+    pbar_rec = ProgressiveFetchExtract._progress_bar(rec)
+    assert pbar_rec.description == "%-20.20s | %-9s | " % ("numpy-1.24.0", "1.0 MB")

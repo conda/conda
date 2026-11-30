@@ -192,7 +192,7 @@ def _get_package_record_from_specs(specs: list[str]) -> Iterable[PackageCacheRec
 
     # Assert that every spec has a PackageCacheRecord
     specs_with_missing_pcrecs = [
-        str(spec) for spec, pcrec in specs_pcrecs if pcrec is None
+        spec._to_display_str() for spec, pcrec in specs_pcrecs if pcrec is None
     ]
     if specs_with_missing_pcrecs:
         if len(specs_with_missing_pcrecs) == len(specs_pcrecs):

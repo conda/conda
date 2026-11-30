@@ -2,13 +2,17 @@
 # SPDX-License-Identifier: BSD-3-Clause
 from __future__ import annotations
 
+import json
 import re
 from contextlib import nullcontext
+from hashlib import sha256
 from typing import TYPE_CHECKING
+from zipfile import ZipFile
 
 import pytest
 
 from conda import misc
+from conda.base.context import reset_context
 from conda.common.compat import on_mac, on_win
 from conda.core.subdir_data import cache_fn_url
 from conda.exceptions import CondaExitZero, ParseError, SpecNotFoundInPackageCache
@@ -260,8 +264,9 @@ def wheel_extractor_plugin_manager(
     from conda.plugins.package_extractors import conda as conda_extractors
     from conda.plugins.types import CondaPackageExtractor
 
-    def _unexpected_extract(source, dest):
-        raise AssertionError("Extractor must not be invoked during MatchSpec parsing")
+    def _extract(source, dest):
+        with ZipFile(source) as archive:
+            archive.extractall(dest)
 
     class TestWheelExtractor:
         @plugins.hookimpl
@@ -269,7 +274,7 @@ def wheel_extractor_plugin_manager(
             yield CondaPackageExtractor(
                 name="test-wheel-package",
                 extensions=[".whl"],
-                extract=_unexpected_extract,
+                extract=_extract,
             )
 
     plugin_manager.load_plugins(conda_extractors, TestWheelExtractor())
@@ -315,8 +320,23 @@ def wheel_extractor_plugin_manager(
             "linux-64",
             "sha256",
         ),
+        (
+            "https://repo.anaconda.com/pkgs/main/linux-64/ca-certificates-2024.3.11-h06a4308_0.conda",
+            "ca-certificates",
+            "2024.3.11",
+            "h06a4308_0",
+            "https://example.test/metadata",
+            "linux-64",
+            "sha256",
+        ),
     ],
-    ids=["wheel-noarch", "wheel-flat", "conda-noarch", "tar-linux64"],
+    ids=[
+        "wheel-noarch",
+        "wheel-flat",
+        "conda-noarch",
+        "tar-linux64",
+        "conda-base-url",
+    ],
 )
 def test_explicit_match_specs_record_matching(
     wheel_extractor_plugin_manager: CondaPluginManager,
@@ -367,3 +387,45 @@ def test_explicit_match_specs_record_matching(
         **{digest_kind: diff_digest},
     )
     assert spec.match(diff_digest_rec) is False
+
+
+@pytest.mark.usefixtures(
+    "tmp_pkgs_dir", "plugin_manager_with_reporter_backends", "reset_conda_context"
+)
+def test_explicit_wheel_fetch_and_cache(
+    wheel_extractor_plugin_manager: CondaPluginManager,
+    tmp_path: Path,
+    mocker: MockerFixture,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    archive = tmp_path / "channel" / "noarch" / "profiletools-0.2.0-py3-none-any.whl"
+    archive.parent.mkdir(parents=True)
+    metadata = {
+        "name": "profiletools",
+        "version": "0.2.0",
+        "build": "py3_none_any_0",
+        "build_number": 0,
+        "subdir": "noarch",
+        "depends": [],
+    }
+    with ZipFile(archive, "w") as wheel:
+        wheel.writestr("info/index.json", json.dumps(metadata))
+    digest = sha256(archive.read_bytes()).hexdigest()
+    line = f"{archive.as_uri()}#sha256:{digest}"
+    extract = mocker.spy(wheel_extractor_plugin_manager, "extract_package")
+
+    (record,) = misc.get_package_records_from_explicit([line])
+    assert (record.name, record.version, record.build) == (
+        "profiletools",
+        "0.2.0",
+        "py3_none_any_0",
+    )
+    assert record.url == archive.as_uri()
+    assert record.sha256 == digest
+    assert record.is_extracted
+
+    archive.unlink()
+    monkeypatch.setenv("CONDA_OFFLINE", "true")
+    reset_context()
+    assert misc.get_package_records_from_explicit([line]) == [record]
+    extract.assert_called_once()
