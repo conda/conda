@@ -1886,23 +1886,51 @@ def test_PackagesNotFoundInPrefixError_inherits_guidance() -> None:
 def test_NoChannelsConfiguredError_guidance() -> None:
     exc = NoChannelsConfiguredError(["numpy"])
     assert exc.guidance is not None
-    assert exc.guidance.summary == ("No channels are configured to search for numpy.")
+    assert (
+        exc.guidance.summary
+        == "conda needs at least one channel for numpy, and none are configured."
+    )
+    assert exc.guidance.cause == "A channel tells conda where to find package metadata."
     assert exc.dump_map()["guidance"]["hint_codes"] == (
-        "add_channel_for_command",
         "configure_channels_permanently",
-        "edit_condarc_file",
+        "add_channel_for_command",
     )
     # The per-command hint carries the requested packages
-    assert "conda install -c <channel> numpy" in exc.guidance.hints[0].text
+    assert "conda install -c <channel> numpy" in exc.guidance.hints[1].text
 
 
 def test_NoChannelsConfiguredError_guidance_accepts_generator() -> None:
     exc = NoChannelsConfiguredError(pkg for pkg in ("numpy", "scipy"))
     assert exc.guidance is not None
     assert exc.guidance.summary == (
-        "No channels are configured to search for numpy, scipy."
+        "conda needs at least one channel for numpy, scipy, and none are configured."
     )
-    assert "conda install -c <channel> numpy scipy" in exc.guidance.hints[0].text
+    assert "conda install -c <channel> numpy scipy" in exc.guidance.hints[1].text
+
+
+def test_NoChannelsConfiguredError_guidance_without_packages() -> None:
+    exc = NoChannelsConfiguredError()
+    assert exc.guidance is not None
+    assert (
+        exc.guidance.summary
+        == "conda needs at least one channel, and none are configured."
+    )
+
+
+@pytest.mark.parametrize(
+    "packages,expected_command",
+    [
+        (["numpy", "scipy"], "conda install -c <your-channel> numpy scipy"),
+        ((), "conda install -c <your-channel> <package>"),
+    ],
+)
+def test_NoChannelsConfiguredError_message_uses_space_separated_packages(
+    packages: list[str] | tuple[str, ...],
+    expected_command: str,
+) -> None:
+    exc = NoChannelsConfiguredError(packages)
+    assert expected_command in str(exc)
+    assert "conda install -c <your-channel> numpy, scipy" not in str(exc)
 
 
 @pytest.mark.parametrize(
@@ -1922,7 +1950,7 @@ def test_NoChannelsConfiguredError_guidance_accepts_generator() -> None:
         ),
         (
             NoChannelsConfiguredError(["numpy"]),
-            "No channels are configured to search for numpy.",
+            "conda needs at least one channel for numpy, and none are configured.",
         ),
     ],
 )

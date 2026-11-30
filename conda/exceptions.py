@@ -1067,6 +1067,7 @@ class NoChannelsConfiguredError(CondaError):
     def __init__(self, packages: Iterable[str] = ()):
         packages = tuple(packages)
         packages_str = ", ".join(packages) if packages else "the requested packages"
+        packages_command = " ".join(packages) if packages else "<package>"
 
         message = dals(
             """
@@ -1077,7 +1078,7 @@ class NoChannelsConfiguredError(CondaError):
             To fix this issue, you may do one of the following:
 
               1. Add a channel for this command:
-                 conda install -c <your-channel> %(packages_str)s
+                 conda install -c <your-channel> %(packages_command)s
 
               2. Configure channels permanently:
                  conda config --append channels <your-channel>
@@ -1089,25 +1090,23 @@ class NoChannelsConfiguredError(CondaError):
             """
         )
 
+        if packages:
+            summary = (
+                f"conda needs at least one channel for {', '.join(packages)}, "
+                "and none are configured."
+            )
+        else:
+            summary = "conda needs at least one channel, and none are configured."
+
         super().__init__(
             message,
             packages=list(packages),
             packages_str=packages_str,
+            packages_command=packages_command,
             guidance={
-                "summary": f"No channels are configured to search for {packages_str}.",
-                "cause": (
-                    "Conda requires at least one configured channel to search "
-                    "for packages, but none are configured."
-                ),
+                "summary": summary,
+                "cause": "A channel tells conda where to find package metadata.",
                 "hints": [
-                    {
-                        "text": (
-                            "Add a channel for this command:\n"
-                            "      conda install -c <channel> "
-                            f"{' '.join(packages) if packages else '<package>'}"
-                        ),
-                        "hint_code": "add_channel_for_command",
-                    },
                     {
                         "text": (
                             "Configure a channel for future commands:\n"
@@ -1117,11 +1116,11 @@ class NoChannelsConfiguredError(CondaError):
                     },
                     {
                         "text": (
-                            "Or add a channels entry to your .condarc file; "
-                            "see https://docs.conda.io/projects/conda/en/stable/"
-                            "user-guide/configuration/use-condarc.html"
+                            "Add a channel for this command:\n"
+                            "      conda install -c <channel> "
+                            f"{' '.join(packages) if packages else '<package>'}"
                         ),
-                        "hint_code": "edit_condarc_file",
+                        "hint_code": "add_channel_for_command",
                     },
                 ],
             },
