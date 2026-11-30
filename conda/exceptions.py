@@ -860,7 +860,7 @@ class PackagesNotFoundError(CondaError):
         else:
             message = dals(
                 """
-                The following packages are missing from the target environment:
+                The following packages were not found in the searched environments:
                 %(packages_formatted)s
                 """
             )
