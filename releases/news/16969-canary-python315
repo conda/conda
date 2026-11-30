@@ -1,0 +1,19 @@
+### Enhancements
+
+* <news item>
+
+### Bug fixes
+
+* <news item>
+
+### Deprecations
+
+* <news item>
+
+### Docs
+
+* <news item>
+
+### Other
+
+* Add python 3.15 to the canary build variants, resolving bundled plugins from `conda-forge` until `defaults` provides them. (#16589 via #16969)

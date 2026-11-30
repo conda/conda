@@ -21,7 +21,9 @@ conda/infrastructure:
     dst: .github/workflows/build.yml
     with:
       win_arm64: true
-      conda_build_arguments: ${{ matrix.subdir == 'win-arm64' && '--override-channels -c conda-forge' || '' }}
+      # conda-forge is appended after defaults so py315 builds of the bundled
+      # plugins resolve; remove once defaults ships them for python 3.15.
+      conda_build_arguments: ${{ matrix.subdir == 'win-arm64' && '--override-channels -c conda-forge' || '-c conda-forge' }}
   # For noarch packages, add:
   #   with:
   #     noarch: true
