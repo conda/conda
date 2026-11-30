@@ -1,0 +1,32 @@
+### Title
+`conda run` forwards signals and keeps terminal job control
+
+### Why
+`conda run` now runs the command in its own process group, forwards the signals it receives to that group, and hands it the terminal. A mistake here leaves the command running after `conda run` exits, or breaks Ctrl+C, Ctrl+Z, and terminal input for the command. (#10351, #11420 via #15429)
+
+### Platforms
+- [ ] macOS
+- [ ] Linux
+
+### Prerequisites
+A conda build that includes this change, and an interactive `bash` or `zsh` in a terminal. Run `conda` as `python -m conda` in the steps that use `$!`, because `$!` is the PID of a subshell when `conda` is a shell function.
+
+### Steps
+1. `python -m conda run --no-capture-output python -u -c $'import time\nfor x in range(20): print(x); time.sleep(1)' & PID=$!; sleep 5; kill -TERM $PID`
+   The counting stops when the signal is sent, and the job is reported with exit code 143.
+2. `conda run --no-capture-output python -u -c $'import time\nfor x in range(20): print(x); time.sleep(1)'`, then press Ctrl+C after a few numbers.
+   The counting stops with a `KeyboardInterrupt` traceback, and `echo $?` prints 130.
+3. Repeat step 2 without `--no-capture-output` and wait a few seconds before pressing Ctrl+C.
+   The prompt returns at once, `echo $?` prints 130, and `pgrep -f "range(20)"` finds nothing.
+4. Run the command from step 2 again and press Ctrl+Z.
+   The shell reports the job as suspended and the counting stops. Run `fg`. The counting resumes. Press Ctrl+C to stop it.
+5. `conda run --no-capture-output python -c "print('got', input())"`, then type `hello` and press Enter.
+   `got hello` is printed.
+6. `conda run --no-capture-output bash -i`, then run `sleep 100`, press Ctrl+Z, and run `jobs`.
+   Bash starts without a "no job control" warning, and `jobs` lists the stopped `sleep`. Run `kill -9 %1`, then `exit`. The original shell prompt returns.
+
+### Pass criteria
+Each step matches the result written under it, and no `python` or `sleep` process from these steps is left running afterwards.
+
+### Out of scope / notes
+Windows is unchanged. Automated coverage is in `tests/gateways/test_subprocess.py` and `tests/cli/test_main_run.py`, but Ctrl+Z and interactive input are only covered by these steps.
