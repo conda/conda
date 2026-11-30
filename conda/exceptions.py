@@ -1128,7 +1128,7 @@ class NoChannelsConfiguredError(CondaError):
                         "text": (
                             "Add a channel for this command:\n"
                             "      conda install -c <channel> "
-                            f"{packages_str if packages else '<package>'}"
+                            f"{' '.join(packages) if packages else '<package>'}"
                         ),
                         "hint_code": "add_channel_for_command",
                     },
