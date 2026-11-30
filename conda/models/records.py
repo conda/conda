@@ -17,6 +17,7 @@ from __future__ import annotations
 
 from os.path import basename, join
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from boltons.timeutils import dt_to_timestamp, isoparse
 
@@ -28,15 +29,25 @@ from ..auxlib.entity import (
     EnumField,
     IntegerField,
     ListField,
+    MapField,
     NumberField,
     StringField,
 )
 from ..base.context import context
 from ..common.compat import isiterable
 from ..exceptions import PathNotFoundError
+from .build_string import BuildString
 from .channel import Channel
 from .enums import FileMode, LinkType, NoarchType, PackageType, PathEnum, Platform
 from .match_spec import MatchSpec
+from .version import VersionOrder
+
+if TYPE_CHECKING:
+    from typing import Any
+
+
+def _safe_opt_str(val: Any) -> tuple[int, str]:
+    return (0, "") if val is None else (1, str(val))
 
 
 class LinkTypeField(EnumField):
@@ -93,6 +104,14 @@ class TimestampField(NumberField):
                 return int(dt_to_timestamp(isoparse(instance.date)))
             except (AttributeError, ValueError):
                 return 0
+
+
+class IndexedTimestampField(TimestampField):
+    def __get__(self, instance, instance_type):
+        try:
+            return NumberField.__get__(self, instance, instance_type)
+        except AttributeError:
+            return 0
 
 
 class Link(DictSafeMixin, Entity):
@@ -382,6 +401,59 @@ class PackageRecord(DictSafeMixin, Entity):
     def __eq__(self, other):
         return self._pkey == other._pkey
 
+    @property
+    def _sort_key(self) -> tuple:
+        """tuple: The components used for sorting PackageRecord instances.
+
+        Includes (in precedence order):
+        - package name
+        - VersionOrder(version)
+        - build_number (authoritative integer)
+        - BuildString(build) (variant suffix and numeric tokens)
+        - raw version string (deterministic tie-breaker for equivalent VersionOrder)
+        - channel canonical_name (preserving None vs empty string distinction)
+        - subdir (preserving None vs empty string distinction)
+        - fn (if separate_format_cache is enabled)
+        """
+        try:
+            return self.__sort_key
+        except AttributeError:
+            key = [
+                self.name,
+                VersionOrder(self.version),
+                self.build_number,
+                self.build
+                if isinstance(self.build, BuildString)
+                else BuildString(self.build),
+                self.version,
+                _safe_opt_str(self.channel_name),
+                _safe_opt_str(self.subdir),
+            ]
+            if context.separate_format_cache:
+                key.append(_safe_opt_str(self.fn))
+            self.__sort_key = tuple(key)
+            return self.__sort_key
+
+    def __lt__(self, other: Any) -> bool:
+        if not isinstance(other, PackageRecord):
+            return NotImplemented
+        return self._sort_key < other._sort_key
+
+    def __le__(self, other: Any) -> bool:
+        if not isinstance(other, PackageRecord):
+            return NotImplemented
+        return self._sort_key <= other._sort_key
+
+    def __gt__(self, other: Any) -> bool:
+        if not isinstance(other, PackageRecord):
+            return NotImplemented
+        return self._sort_key > other._sort_key
+
+    def __ge__(self, other: Any) -> bool:
+        if not isinstance(other, PackageRecord):
+            return NotImplemented
+        return self._sort_key >= other._sort_key
+
     def dist_str(self, canonical_name: bool = True) -> str:
         return "{}{}::{}-{}-{}".format(
             self.channel.canonical_name if canonical_name else self.channel.name,
@@ -410,6 +482,9 @@ class PackageRecord(DictSafeMixin, Entity):
     constrains = ListField(str, default=())
 
     flags = ListField(str, default=(), required=False, default_in_dump=False)
+    extra_depends = MapField(
+        required=False, nullable=True, default=None, default_in_dump=False
+    )
 
     track_features = _FeaturesField(required=False, default=(), default_in_dump=False)
     features = _FeaturesField(required=False, default=(), default_in_dump=False)
@@ -436,6 +511,7 @@ class PackageRecord(DictSafeMixin, Entity):
         return self.package_type in PackageType.unmanageable_package_types()
 
     timestamp = TimestampField()
+    indexed_timestamp = IndexedTimestampField()
 
     @property
     def combined_depends(self):
@@ -606,6 +682,23 @@ class PackageCacheRecord(PackageRecord):
     def tarball_basename(self):
         """str: The basename of the local package file."""
         return basename(self.package_tarball_full_path)
+
+    def matches_metadata(self, package_ref: PackageRecord | MatchSpec) -> bool:
+        """Match available size and MD5 against the requested package.
+
+        Accept missing values and the requested package's legacy archive metadata.
+        """
+        for key in ("size", "md5"):
+            expected = package_ref.get(key)
+            if expected is None:
+                continue
+            cached = self.get(key)
+            if cached is not None and cached not in (
+                expected,
+                package_ref.get(f"legacy_bz2_{key}"),
+            ):
+                return False
+        return True
 
     def _calculate_md5sum(self):
         memoized_md5 = getattr(self, "_memoized_md5", None)

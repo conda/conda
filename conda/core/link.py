@@ -43,7 +43,7 @@ from ..exceptions import (
     DisallowedPackageError,
     EnvironmentNotWritableError,
     KnownPackageClobberError,
-    LinkError,
+    LinkScriptError,
     RemoveError,
     SharedLinkPathClobberError,
     SpecNotFoundInPackageCache,
@@ -61,7 +61,7 @@ from ..gateways.subprocess import subprocess_call
 from ..models.enums import LinkType
 from ..models.version import VersionOrder
 from ..reporters import confirm_yn, get_spinner
-from ..resolve import MatchSpec
+from ..models.match_spec import MatchSpec
 from ..utils import get_comspec, human_bytes, wrap_subprocess_call
 from .package_cache_data import PackageCacheData
 from .portability import batch_codesign_calls
@@ -315,7 +315,7 @@ class UnlinkLinkTransaction:
                 try:
                     maybe_raise(CondaMultiError(exceptions), context)
                 except:
-                    rm_rf(self.transaction_context["temp_dir"])
+                    self._cleanup_transaction_artifacts()
                     raise
                 log.info(exceptions)
         try:
@@ -328,9 +328,15 @@ class UnlinkLinkTransaction:
                 )
             )
         except CondaSystemExit:
-            rm_rf(self.transaction_context["temp_dir"])
+            self._cleanup_transaction_artifacts()
             raise
         self._verified = True
+
+    def _cleanup_transaction_artifacts(self):
+        """Remove the temp dir and any prefixes this transaction created."""
+        rm_rf(self.transaction_context["temp_dir"])
+        for prefix in self.transaction_context.get("created_prefixes", ()):
+            rm_rf(prefix)
 
     def _verify_pre_link_message(self, all_link_groups):
         flag_pre_link = False
@@ -359,14 +365,19 @@ class UnlinkLinkTransaction:
         if context.dry_run:
             raise RuntimeError("Cannot run .execute() with dry-run enabled.")
 
+        succeeded = False
         try:
             # innermost dict.values() is an iterable of PrefixActionGroup
             # instances; zip() is an iterable of each PrefixActionGroup
             self._execute(
                 tuple(chain(*chain(*zip(*self.prefix_action_groups.values()))))
             )
+            succeeded = True
         finally:
             rm_rf(self.transaction_context["temp_dir"])
+            if not succeeded:
+                for prefix in self.transaction_context.get("created_prefixes", ()):
+                    rm_rf(prefix)
 
     def _get_pfe(self):
         from .package_cache_data import ProgressiveFetchExtract
@@ -406,6 +417,8 @@ class UnlinkLinkTransaction:
                     "Check that you have sufficient permissions."
                     ""
                 )
+            # Remember prefixes we created in case we need to rollback changes.
+            transaction_context.setdefault("created_prefixes", set()).add(target_prefix)
 
         # gather information from disk and caches
         prefix_data = PrefixData(target_prefix)
@@ -414,7 +427,8 @@ class UnlinkLinkTransaction:
         # TODO: figure out if this filter shouldn't be an assert not None
         prefix_recs_to_unlink = tuple(lpd for lpd in prefix_recs_to_unlink if lpd)
         pkg_cache_recs_to_link = tuple(
-            PackageCacheData.get_entry_to_link(prec) for prec in link_precs
+            PackageCacheData.get_entry_to_link(prec, target_prefix)
+            for prec in link_precs
         )
         if not all(pkg_cache_recs_to_link):
             raise SpecNotFoundInPackageCache("Some records cannot be found in cache.")
@@ -502,6 +516,7 @@ class UnlinkLinkTransaction:
                     target_prefix,
                     lt,
                     specs,
+                    packages_info_to_link,
                     link_action_groups,
                 ),
                 target_prefix,
@@ -980,7 +995,9 @@ class UnlinkLinkTransaction:
                     # post link scripts may employ entry points.  Do them before post-link.
                     if install_side:
                         for axngroup in entry_point_actions:
-                            UnlinkLinkTransaction._execute_actions(axngroup)
+                            exc = UnlinkLinkTransaction._execute_actions(axngroup)
+                            if exc:
+                                exceptions.append(exc)
 
                     # Run post-link or post-unlink scripts and registering AFTER link/unlink,
                     #    because they may depend on files in the prefix.  Additionally, run
@@ -1055,10 +1072,9 @@ class UnlinkLinkTransaction:
 
                 if prec:
                     log.error(
-                        "An error occurred while {} package '{}'.".format(
-                            "uninstalling" if is_unlink else "installing",
-                            prec.dist_str(),
-                        )
+                        "An error occurred while %s package '%s'.",
+                        "uninstalling" if is_unlink else "installing",
+                        prec.dist_str(),
                     )
 
                 # reverse all executed packages except the one that failed
@@ -1267,6 +1283,7 @@ class UnlinkLinkTransaction:
         target_prefix,
         requested_link_type,
         requested_spec,
+        packages_info_to_link,
         link_action_groups,
     ):
         required_quad = (
@@ -1275,7 +1292,9 @@ class UnlinkLinkTransaction:
             target_prefix,
             requested_link_type,
         )
-        return CreatePythonEntryPointAction.create_actions(*required_quad)
+        return CreatePythonEntryPointAction.create_actions(
+            *required_quad, source_package_infos=packages_info_to_link
+        )
 
     @staticmethod
     def _make_compile_actions(
@@ -1633,7 +1652,7 @@ def run_script(
             script_caller, command_args = wrap_subprocess_call(
                 context.root_prefix,
                 prefix,
-                context.dev,
+                context._dev,
                 False,
                 ("@CALL", path),
             )
@@ -1645,7 +1664,7 @@ def run_script(
             script_caller, command_args = wrap_subprocess_call(
                 context.root_prefix,
                 prefix,
-                context.dev,
+                context._dev,
                 False,
                 (".", path),
             )
@@ -1675,7 +1694,10 @@ def run_script(
             if action in ("pre-link", "post-link"):
                 if "openssl" in prec.dist_str():
                     # this is a hack for conda-build string parsing in the conda_build/build.py
-                    #   create_env function
+                    #   create_env function. LinkScriptError now carries the same
+                    #   information in structured form (action, prec, path); this
+                    #   message format can be dropped once conda-build dispatches
+                    #   on the exception type instead.
                     message = f"{action} failed for: {prec}"
                 else:
                     message = dals(
@@ -1698,7 +1720,7 @@ def run_script(
                         response.stderr,
                         response.rc,
                     )
-                raise LinkError(message)
+                raise LinkScriptError(message, action=action, prec=prec, path=path)
             else:
                 log.warning(
                     "%s script failed for package %s\n"

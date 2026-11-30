@@ -27,8 +27,10 @@ version = release = conda.__version__
 # ones.
 extensions = [
     "autoapi.extension",
+    "conda_cheatsheet",
     "conda_umls",
     "conda_sphinx_theme.version_anchors",
+    "nav_glossary",
     "myst_parser",
     "sphinx.ext.autodoc",
     "sphinx.ext.autosectionlabel",
@@ -122,8 +124,9 @@ html_context = {
 # -- sphinxcontrib.plantuml ------------------------------------------------
 
 plantuml_output_format = "svg_img"
-plantuml_jarfile_path = Path(__file__).parent.parent / "_build" / "plantuml.jar"
-plantuml = f"java -Djava.awt.headless=true -jar {plantuml_jarfile_path}"
+plantuml = (
+    f"java -Djava.awt.headless=true -jar {Path(sys.prefix) / 'lib' / 'plantuml.jar'}"
+)
 
 
 # -- For sphinx.ext.intersphinx --------------------------------------------
@@ -202,6 +205,9 @@ link_github = True
 # -- For sphinx_reredirects ------------------------------------------------
 
 redirects = {
+    # legacy specs/ pages now live under deep-dives/
+    "dev-guide/specs/index": "../deep-dives/index.html",
+    "dev-guide/specs/solver-state": "../deep-dives/solver-state.html",
     # internal redirects
     "admin": "user-guide/configuration/admin-multi-user-install.html",
     "api/api": "../dev-guide/api/conda/index.html",

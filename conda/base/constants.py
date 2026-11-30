@@ -107,14 +107,13 @@ PLATFORMS: Final = (
 KNOWN_SUBDIRS: Final = ("noarch", *PLATFORMS)
 PLATFORM_DIRECTORIES = KNOWN_SUBDIRS
 
-# Windows subdir -> path under CONDA_PACKAGE_ROOT to the entry point stub exe.
-# Future source of truth: https://github.com/conda/conda-launchers
+# Paths relative to the prefix containing the conda-launchers package.
 WINDOWS_LAUNCHER_STUB_PATH: Final = {
-    "win-32": "shell/cli-32.exe",
-    "win-64": "shell/cli-64.exe",
-    "win-arm64": "shell/cli-64.exe",  # rely on arm64 emulation for now
-    # "win-arm64": "shell/cli-arm64.exe",  # add native arm64 support when available
+    "win-32": "share/conda-launchers/cli-32.exe",
+    "win-64": "share/conda-launchers/cli-64.exe",
+    "win-arm64": "share/conda-launchers/cli-arm64.exe",
 }
+
 
 RECOGNIZED_URL_SCHEMES: Final = ("http", "https", "ftp", "s3", "file")
 
@@ -329,8 +328,8 @@ class SatSolverChoice(ValueEnum):
     PYSAT = "pysat"
 
 
-DEFAULT_SOLVER: Final = "libmamba"
-"""The name of the default solver, currently "libmamba"."""
+DEFAULT_SOLVER: Final = "rattler"
+"""The name of the default solver, currently "rattler"."""
 
 CLASSIC_SOLVER: Final = "classic"
 
@@ -384,6 +383,7 @@ PACKAGE_CACHE_MAGIC_FILE: Final[PathType] = "urls.txt"
 PREFIX_MAGIC_FILE: Final[PathType] = join("conda-meta", "history")
 PREFIX_FROZEN_FILE: Final[PathType] = join("conda-meta", "frozen")
 PREFIX_CREATION_TIMESTAMP_FILE: Final[PathType] = join("conda-meta", "created_at")
+PREFIX_LAST_ACTIVATED_FILE: Final[PathType] = join("conda-meta", "last_activated")
 
 PREFIX_STATE_FILE: Final[PathType] = join("conda-meta", "state")
 PREFIX_PINNED_FILE: Final[PathType] = join("conda-meta", "pinned")

@@ -119,10 +119,13 @@ a list of channel names and/or channel URLs.
 
 .. versionadded:: 23.3.0
 
+.. versionadded:: 26.9.0
+   Support for channel-specific ``exclude_newer`` settings.
+
 With ``channel_settings``, it is possible to add extra configuration options
-for individual channels. This is currently used to register additional authentication
-handlers for conda via the :doc:`/dev-guide/plugins/auth_handlers` plugin hook, but may also
-accommodate more use cases in the future.
+for individual channels. This is used to register additional authentication
+handlers for conda via the :doc:`/dev-guide/plugins/auth_handlers` plugin hook
+and to set channel-specific ``exclude_newer`` policies.
 
 Here is an example of how it may be defined provided there was an available authentication
 handler called, "test-auth-handler" registered via the aforementioned plugin hook:
@@ -135,12 +138,18 @@ handler called, "test-auth-handler" registered via the aforementioned plugin hoo
        user: my-user-account
      - channel: https://some.base-url-prefix/*
        auth: another-auth-handler
+     - channel: conda-forge
+       exclude_newer: 7d
+     - channel: defaults
+       exclude_newer: 14d
 
 .. note::
 
    Each entry in ``channel_settings`` needs to define the ``channel`` attribute so that
-   the configuration knows which channel these settings are associated with. The ``channel``
-   attribute may specify a glob-like URL pattern for matching. Note that in this case, the HTTP
+   the configuration knows which channel these settings are associated with. The
+   ``channel`` attribute may be a channel name, a multichannel name such as
+   ``defaults``, a channel URL, or a glob-like URL pattern. Multichannel settings
+   apply to their resolved member channels. For glob-like URL patterns, the HTTP
    schema must match exactly to the channel URL, so a pattern like ``*`` is not valid.
 
 
@@ -290,9 +299,21 @@ to include the activated environment. The default is ``True``.
 ``add_pip_as_python_dependency``: Add pip as Python dependency
 --------------------------------------------------------------
 
-Add pip as a dependency of Python.
-This ensures that pip is always installed any time Python is installed.
+Add ``pip`` as a dependency of ``python``.
+This ensures that ``pip`` is always installed any time ``python`` is installed.
 The default is ``True``.
+
+A future conda release may change that default to ``False``
+(see https://github.com/conda/conda/issues/16404).
+The setting itself will remain supported. If you still want ``pip`` after
+the default changes, either install it explicitly::
+
+  conda create --name myenv python pip
+
+or keep the current automatic behavior by setting
+``add_pip_as_python_dependency`` to ``True``::
+
+  conda config --set add_pip_as_python_dependency True
 
 **Example:**
 
@@ -378,7 +399,7 @@ connection's normal security and is not recommended:
   ssl_verify: False
 
 .. versionadded:: 23.9.0
-   The ``ssl_verify: truststore`` setting is only available with conda 23.9.0 or later and using Python 3.10 or later.
+   The ``ssl_verify: truststore`` setting is only available with conda 23.9.0 or later.
 
 If the certificate authority is already trusted by the operating
 system, for instance because it was installed by a system
@@ -436,6 +457,8 @@ The default is ``False``.
 
   allow_softlinks: False
 
+You can also set this with the ``CONDA_ALLOW_SOFTLINKS`` environment variable.
+
 .. _set-ch-alias:
 
 .. _channel-alias:
@@ -483,6 +506,8 @@ is the same as::
 
   conda install --channel https://your.repo.com/jsmith <package>
 
+You can also set this with the ``CONDA_CHANNEL_ALIAS`` environment variable.
+
 .. _config-add-default-pkgs:
 
 ``create_default_packages``: Always add packages by default
@@ -503,6 +528,11 @@ include any packages.
     - ipython
     - scipy=0.15.0
 
+You can also set this with the ``CONDA_CREATE_DEFAULT_PACKAGES`` environment
+variable, as a comma-separated list::
+
+  CONDA_CREATE_DEFAULT_PACKAGES=pip,ipython,scipy=0.15.0
+
 .. _track-features:
 
 ``track_features``: Track features
@@ -519,9 +549,14 @@ the ``create_default_packages`` list.
   track_features:
     - mkl
 
+You can also set this with the ``CONDA_TRACK_FEATURES`` environment variable,
+as a comma-separated list::
+
+  CONDA_TRACK_FEATURES=mkl,debug
+
 .. _disable-updating:
 
-``update_dependencies``: Disable updating of dependencies
+``update_modifier``: Control how dependencies are updated
 ---------------------------------------------------------
 
 By default, ``conda install`` updates the given package to the
@@ -530,17 +565,32 @@ that package. However, if dependencies that satisfy the package's
 requirements are already installed, conda will not update those
 packages to the latest version.
 
-In this case, if you would prefer that conda update all dependencies
-to the latest version that is compatible with the environment,
-set ``update_dependencies`` to ``True``.
+If you would prefer that conda update all dependencies to the latest
+version that is compatible with the environment, set ``update_modifier``
+to ``update_deps``. This is the same as passing ``--update-deps`` to
+``conda install`` or ``conda update``.
 
-The default is ``False``.
+The accepted values are:
+
+* ``update_specs``: update only the requested packages and the dependencies
+  they need. This is the default.
+* ``update_deps``: also update dependencies that have newer compatible
+  versions available.
+* ``freeze_installed``: do not update or change already-installed
+  dependencies. This is the same as ``--freeze-installed``.
+* ``update_all``: update every installed package in the environment. This is
+  the same as ``--update-all``.
+* ``specs_satisfied_skip_solve``: exit early without running the solver if the
+  requested specifications are already satisfied. This is the same as
+  ``--satisfied-skip-solve``.
 
 **Example:**
 
 .. code-block:: yaml
 
-   update_dependencies: True
+   update_modifier: update_deps
+
+You can also set this with the ``CONDA_UPDATE_MODIFIER`` environment variable.
 
 .. note::
 
@@ -554,6 +604,71 @@ The default is ``False``.
 To avoid updating only specific packages in an environment, a
 better option may be to pin them. For more information, see
 :ref:`pinning-packages`.
+
+.. _exclude-newer:
+
+``exclude_newer``: Exclude newer packages
+-----------------------------------------
+
+.. versionadded:: 26.9.0
+
+Exclude package records with timestamps after the configured cutoff. For a
+one-off solve, the same value can be provided with the ``--exclude-newer``
+option for ``conda create``, ``conda install``, or ``conda update``. A configured
+``exclude_newer`` policy also filters ``conda search`` results.
+
+Values may be compact durations such as ``7d``, ``3d12h``, or ``1w``,
+ISO 8601 durations such as ``P7D``, RFC 3339 timestamps such as
+``2026-04-01T12:00:00Z``, ISO 8601 dates such as ``2026-04-01``, or a
+plain number of seconds. Date-only values are interpreted as the start of the
+next day in UTC. Set this value to ``0`` for no delay, using the current time as
+the cutoff. Leave it empty to disable the policy, which is the default.
+
+Conda prefers the channel-provided ``indexed_timestamp`` and falls back to
+``timestamp`` if ``indexed_timestamp`` is absent or zero. The fallback is a
+builder-controlled build time, not a publication time. Accurate build timestamps
+can still delay newly built malicious packages, but cannot enforce a reliable
+full cooldown after publication. Records without a usable timestamp remain
+eligible. See :ref:`installing-packages-with-an-upload-cutoff` for security
+benefits, tradeoffs, and limitations.
+
+**Example:**
+
+.. code-block:: yaml
+
+  exclude_newer: 7d
+
+You can also set this with the ``CONDA_EXCLUDE_NEWER`` environment variable.
+
+Channel-specific cutoffs can be set with ``exclude_newer`` entries in
+:ref:`channel_settings <channel-settings>`, and per-package overrides can be set
+with :ref:`exclude_newer_package <exclude-newer-package>`. Package-specific
+overrides take precedence over channel-specific cutoffs, and channel-specific
+cutoffs take precedence over the global ``exclude_newer`` value. Channel and
+package-specific overrides are configured in ``.condarc`` only; the
+``--exclude-newer`` command option sets a global cutoff for that command.
+
+.. _exclude-newer-package:
+
+``exclude_newer_package``: Exclude newer packages by package name
+-----------------------------------------------------------------
+
+.. versionadded:: 26.9.0
+
+Override the ``exclude_newer`` policy for individual package names. Values may
+use the same duration, timestamp, date, or seconds formats as
+``exclude_newer``. Set a package value to ``false`` to exempt that package from
+the policy.
+
+**Example:**
+
+.. code-block:: yaml
+
+  exclude_newer_package:
+    openssl: false
+    numpy: 30d
+
+This setting is a mapping, so it cannot be set with an environment variable.
 
 .. _disallow-install:
 
@@ -569,6 +684,12 @@ allow installation of all packages.
 
   disallow:
     - anaconda
+
+You can also set this with the ``CONDA_DISALLOW`` environment variable. Because
+package specifications can contain commas, such as ``numpy>=1.20,<2``, entries
+are separated with ``&`` instead::
+
+  CONDA_DISALLOW='anaconda&numpy>=1.20,<2'
 
 .. _add-anaconda-token:
 
@@ -589,6 +710,8 @@ The default is ``True``.
 .. code-block:: yaml
 
   add_anaconda_token: False
+
+You can also set this with the ``CONDA_ADD_ANACONDA_TOKEN`` environment variable.
 
 .. note::
 
@@ -618,7 +741,9 @@ directory, for which the normal ``root_dir/pkgs`` is used.
     - ~/my-envs
     - /opt/anaconda/envs
 
-The ``CONDA_ENVS_PATH`` environment variable overwrites the ``envs_dirs`` setting:
+The ``CONDA_ENVS_PATH`` environment variable overwrites the ``envs_dirs`` setting.
+``CONDA_ENVS_DIRS`` is accepted as well. Directories are separated with the
+path separator of your operating system:
 
 * For macOS and Linux:
   ``CONDA_ENVS_PATH=~/my-envs:/opt/anaconda/envs``
@@ -647,13 +772,14 @@ directory, for which the normal ``root_dir/pkgs`` is used.
     - /opt/anaconda/pkgs
 
 The ``CONDA_PKGS_DIRS`` environment variable overwrites the
-``pkgs_dirs`` setting:
+``pkgs_dirs`` setting. Unlike ``CONDA_ENVS_PATH``, multiple directories are
+separated with commas on every operating system:
 
 * For macOS and Linux:
-  ``CONDA_PKGS_DIRS=/opt/anaconda/pkgs``
+  ``CONDA_PKGS_DIRS=/opt/anaconda/pkgs,/shared/pkgs``
 
 * For Windows:
-  ``set CONDA_PKGS_DIRS=C:\Anaconda\pkgs``
+  ``set CONDA_PKGS_DIRS=C:\Anaconda\pkgs,D:\shared\pkgs``
 
 .. _use-only-tar-bz2:
 
@@ -674,6 +800,8 @@ The default is ``False``.
 .. code-block:: yaml
 
   use_only_tar_bz2: True
+
+You can also set this with the ``CONDA_USE_ONLY_TAR_BZ2`` environment variable.
 
 .. note::
 
@@ -704,6 +832,8 @@ or specify it on the command line with the ``--console`` option
 .. code-block:: commandline
 
    conda info --console=colors
+
+You can also set this with the ``CONDA_CONSOLE`` environment variable.
 
 .. _override-virtual-packages:
 
@@ -737,6 +867,35 @@ Your ``override_virtual_packages`` dictionary could look like the following:
       glbc: "2.17"
       osx: "11.0"
       archspec: "x86_64"
+
+.. _repodata-use-shards:
+
+``repodata_use_shards``: Disable sharded repodata
+-------------------------------------------------
+
+.. versionadded:: 26.5.0
+
+Sharded repodata splits a channel's package metadata into multiple small files,
+one per package name, which dramatically speeds up conda operations. This happens
+because conda only fetches the metadata that a solve needs instead of the whole
+``repodata.json`` file. This makes environment creation and updates noticeably
+faster on channels that provide shards. See `CEP 16 <https://conda.org/learn/ceps/cep-0016>`_ for the
+format and the :doc:`developer guide </dev-guide/deep-dives/sharded>`
+for how conda uses it.
+
+Sharded repodata is used by default whenever a channel provides it, and channels
+without shards fall back to ``repodata.json`` on their own. There is usually
+no reason to turn it off. However, if you need to, set ``repodata_use_shards``
+to ``false`` to always fetch the full ``repodata.json``:
+
+.. code-block:: yaml
+
+  repodata_use_shards: false
+
+For a single command, pass ``--no-repodata-use-shards`` to any command that
+accepts channel options, such as ``conda create``, ``conda install``, or
+``conda search``. The matching ``--repodata-use-shards`` option turns it back
+on for that command.
 
 Conda-build configuration
 =========================
@@ -850,8 +1009,8 @@ with the following config entry:
 ``no_verify``: Disable recipe and package verification (conda-build 3.0+)
 -------------------------------------------------------------------------
 
-By default, conda-build uses conda-verify to ensure that your recipe
-and package meet some minimum sanity checks. You can disable these:
+By default, conda-build enables optional recipe and package verification.
+You can disable it:
 
 .. code-block:: yaml
 

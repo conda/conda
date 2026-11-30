@@ -17,12 +17,14 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from ..base.constants import (
+    DEFAULT_JSON_REPORTER_BACKEND,
     REPODATA_FN,
     UpdateModifier,
 )
 from ..base.context import context
 from ..common.configuration import DEFAULT_CONDARC_FILENAME
 from ..common.constants import NULL
+from ..common.terminal import is_interactive_tty
 from ..core.index import Index
 from ..core.link import PrefixSetup, UnlinkLinkTransaction
 from ..core.prefix_data import PrefixData
@@ -37,6 +39,7 @@ from ..exceptions import (
     CondaValueError,
     DirectoryNotACondaEnvironmentError,
     DryRunExit,
+    EnvironmentIsFrozenError,
     NoBaseEnvironmentError,
     PackageNotInstalledError,
     PackagesNotFoundError,
@@ -57,7 +60,7 @@ from ..models.channel import all_channel_urls
 from ..models.environment import Environment
 from ..models.match_spec import MatchSpec
 from ..models.prefix_graph import PrefixGraph
-from ..reporters import confirm_yn, get_spinner
+from ..reporters import confirm_yn, get_spinner, prompt
 from . import common
 from .common import check_non_admin
 from .main_config import set_keys
@@ -131,6 +134,7 @@ def clone(src_arg, dst_prefix, json=False, quiet=False, index_args=None):
         )
 
 
+@deprecated("27.3", "27.9")
 def get_revision(arg, json=False):
     try:
         return int(arg)
@@ -231,7 +235,12 @@ class Repodatas:
         self.success = True
 
 
-def validate_install_command(prefix: str, command: str = "install"):
+def validate_install_command(
+    prefix: str,
+    command: str = "install",
+    *,
+    frozen_override_prompt: str | None = None,
+):
     """Executes a set of validations that are required before any installation
     command is executed. This includes:
       * ensure the configuration is valid
@@ -241,6 +250,7 @@ def validate_install_command(prefix: str, command: str = "install"):
     Args:
         prefix: The prefix where the environment will be created
         command: Type of operation being performed
+        frozen_override_prompt: Question to ask before overriding a freeze for this operation.
 
     Raises:
         error if the configuration for the install is bad
@@ -254,6 +264,13 @@ def validate_install_command(prefix: str, command: str = "install"):
         raise CondaValueError("cannot use CONDA_FORCE_32BIT=1 in base env")
 
     if command in ("install", "update", "remove"):
+        if frozen_override_prompt is not None and (
+            context.dry_run or context.download_only
+        ):
+            # A plugin preview or cache download does not modify the target environment.
+            prefix_data.assert_environment()
+            return
+
         try:
             prefix_data.assert_writable()
         except DirectoryNotACondaEnvironmentError as exc:
@@ -263,7 +280,25 @@ def validate_install_command(prefix: str, command: str = "install"):
             if not path_is_clean(prefix):
                 raise
         if context.protect_frozen_envs:
-            prefix_data.assert_not_frozen()
+            try:
+                prefix_data.assert_not_frozen()
+            except EnvironmentIsFrozenError as exc:
+                if (
+                    frozen_override_prompt is None
+                    or context.console == DEFAULT_JSON_REPORTER_BACKEND
+                    or not is_interactive_tty()
+                ):
+                    raise
+                try:
+                    choice = prompt(
+                        f"{exc}\n\n{frozen_override_prompt}",
+                        choices=("yes", "no"),
+                        default="no",
+                    )
+                except KeyboardInterrupt:
+                    choice = None
+                if choice != "yes":
+                    raise
 
 
 def ensure_update_specs_exist(prefix: str, specs: list[str]):
@@ -296,7 +331,11 @@ def install(args, parser, command="install"):
     index_args = get_index_args(args=args)
 
     # common validations for all types of installs
-    validate_install_command(prefix=prefix, command=command)
+    validate_install_command(
+        prefix=prefix,
+        command=command,
+        frozen_override_prompt=getattr(args, "_frozen_override_prompt", None),
+    )
 
     if context.use_only_tar_bz2:
         args.repodata_fns = ("repodata.json",)
@@ -306,18 +345,24 @@ def install(args, parser, command="install"):
         add_default_packages=command == "create" and not args.no_default_packages,
     )
 
-    # for 'conda update' make sure:
-    # 1) there are no explicit_packages specified
-    # 2) the requested specs actually exist in the prefix
-    #    and that they are name-only specs
-    if isupdate:
-        if env.explicit_packages:
-            raise CondaUpdatePackageError(env.explicit_packages)
-        if env.config.update_modifier != UpdateModifier.UPDATE_ALL:
-            ensure_update_specs_exist(prefix=env.prefix, specs=env.requested_packages)
+    if isupdate and env.explicit_packages:
+        raise CondaUpdatePackageError(env.explicit_packages)
+
+    if environment_validator := getattr(args, "_validate_environment", None):
+        environment_validator(env)
+
+    # for 'conda update' make sure the requested specs exist in the prefix
+    # and are name-only specs
+    if isupdate and env.config.update_modifier != UpdateModifier.UPDATE_ALL:
+        ensure_update_specs_exist(prefix=env.prefix, specs=env.requested_packages)
+
+    if explicit_validator := getattr(args, "_validate_explicit_packages", None):
+        explicit_validator(env.explicit_packages)
 
     # install explicit specs
     if len(env.explicit_packages) > 0 and len(env.requested_packages) == 0:
+        if context.download_only:
+            raise CondaExitZero("Explicit packages downloaded to the package cache.")
         return install_explicit_packages(env.explicit_packages, env.prefix)
 
     repodata_fns = args.repodata_fns
@@ -358,7 +403,11 @@ def install(args, parser, command="install"):
                 unlink_link_transaction = solver.solve_for_transaction(
                     deps_modifier=deps_modifier,
                     update_modifier=update_modifier,
-                    force_reinstall=context.force_reinstall or context.force,
+                    force_reinstall=(
+                        getattr(args, "force_reinstall", False)
+                        or context.force_reinstall
+                        or context.force
+                    ),
                     should_retry_solve=(
                         _should_retry_unfrozen or repodata != repodata_fns[-1]
                     ),
@@ -370,7 +419,11 @@ def install(args, parser, command="install"):
                     unlink_link_transaction = solver.solve_for_transaction(
                         deps_modifier=deps_modifier,
                         update_modifier=UpdateModifier.UPDATE_SPECS,
-                        force_reinstall=context.force_reinstall or context.force,
+                        force_reinstall=(
+                            getattr(args, "force_reinstall", False)
+                            or context.force_reinstall
+                            or context.force
+                        ),
                         should_retry_solve=(repodata != repodata_fns[-1]),
                     )
                 else:
@@ -414,20 +467,33 @@ def install(args, parser, command="install"):
             for fpath, file_env in fpath_envs_map.items()
             if file_env.external_packages
         ]
+        pip_sources = []
         for fpath, file_env in external_envs:
             for installer_type, pkg_specs in file_env.external_packages.items():
-                installer = get_installer(installer_type, file=fpath)
                 if installer_type == "pip":
-                    workdir = get_pip_workdir(fpath)
-                    result = installer.install(
-                        prefix, list(pkg_specs), args, file_env, workdir=workdir
-                    )
-                else:
-                    result = installer.install(prefix, list(pkg_specs), args, file_env)
+                    pip_sources.append((fpath, list(pkg_specs), get_pip_workdir(fpath)))
+                    continue
+
+                installer = get_installer(installer_type, file=fpath)
+                result = installer.install(prefix, list(pkg_specs), args, file_env)
                 if result is not None:
                     installer_results[installer_type.upper()] = result
 
-            conda_actions.update(installer_results)
+        if pip_sources:
+            installer = get_installer("pip", file=pip_sources[0][0])
+            result = installer.install(
+                prefix,
+                [],
+                args,
+                env,
+                requirements_sources=[
+                    (pkg_specs, workdir) for _, pkg_specs, workdir in pip_sources
+                ],
+            )
+            if result is not None:
+                installer_results["PIP"] = result
+
+        conda_actions.update(installer_results)
 
     if env.variables:
         PrefixData(prefix).set_environment_env_vars(env.variables)
@@ -492,9 +558,8 @@ def install_revision(args, parser):
                     prefix=prefix,
                     repodata_fn=repodata,
                 )
-            revision_idx = get_revision(args.revision)
-            with get_spinner(f"Reverting to revision {revision_idx}"):
-                unlink_link_transaction = revert_actions(prefix, revision_idx, index)
+            with get_spinner(f"Reverting to revision {args.revision}"):
+                unlink_link_transaction = revert_actions(prefix, args.revision, index)
 
     handle_txn(unlink_link_transaction, prefix, args, newenv=False)
 
@@ -548,6 +613,7 @@ def handle_txn(
     newenv,
     remove_op=False,
     defer_json_success=False,
+    confirm=True,
 ) -> dict | None:
     """
     Handles executing an unlink_link_transaction, and reporting changes. If `defer_json_success`
@@ -561,7 +627,12 @@ def handle_txn(
     :param remove_op: defaults to false, boolean noting that the user is requesting to remove
                       a package from the environment
     :param defer_json_success: when true, will return the set of actions executed in dict form
+    :param confirm: defaults to true; when false, skip the transaction summary and the
+                    confirmation prompt
     """
+    if transaction_validator := getattr(args, "_validate_transaction", None):
+        transaction_validator(unlink_link_transaction)
+
     if unlink_link_transaction.nothing_to_do:
         if remove_op:
             # No packages found to remove from environment
@@ -577,7 +648,7 @@ def handle_txn(
                 print("\n# All requested packages already installed.\n")
             return None
 
-    if not context.json:
+    if not context.json and confirm:
         unlink_link_transaction.print_transaction_summary()
         confirm_yn()
 

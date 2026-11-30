@@ -4,8 +4,10 @@
 from __future__ import annotations
 
 import json
+import os
 import re
 from collections.abc import Iterable
+from datetime import datetime
 from os.path import isdir
 from pathlib import Path
 from types import SimpleNamespace
@@ -13,9 +15,9 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from conda.base.constants import PREFIX_FROZEN_FILE
+from conda.base.constants import PREFIX_FROZEN_FILE, PREFIX_LAST_ACTIVATED_FILE
 from conda.base.context import context
-from conda.cli.main_info import iter_info_components
+from conda.cli.main_info import get_installer_info, iter_info_components
 from conda.common.path import paths_equal
 from conda.core.envs_manager import list_all_known_prefixes
 from conda.core.prefix_data import PrefixData
@@ -110,16 +112,19 @@ def test_info_envs(conda_cli: CondaCLIFixture):
     assert not err
 
 
-def test_info_envs_frozen(conda_cli: CondaCLIFixture, tmp_env, test_recipes_channel):
-    with tmp_env() as prefix:
-        Path(prefix, PREFIX_FROZEN_FILE).touch()
-        prefixes = list_all_known_prefixes()
+def test_info_envs_frozen(conda_cli: CondaCLIFixture, tmp_env, tmp_envs_dir):
+    with tmp_env(prefix=tmp_envs_dir / "frozen-env") as prefix:
+        (prefix / PREFIX_FROZEN_FILE).touch()
 
         stdout, stderr, err = conda_cli("info", "--envs")
-        assert stdout == ConsoleReporterRenderer.envs_list(prefixes)
-        assert " + " in stdout
         assert not stderr
         assert not err
+        frozen_row = next(
+            (line for line in stdout.splitlines() if str(prefix) in line),
+            None,
+        )
+        assert frozen_row is not None, f"env: {prefix} not listed in: {stdout}"
+        assert frozen_row.split()[1] == "+"
 
 
 # conda info --system [--json]
@@ -162,6 +167,60 @@ def test_info_detail(conda_cli: CondaCLIFixture):
     assert DETAIL_KEYS <= set(parsed.keys())
     assert not stderr
     assert not err
+
+
+def test_info_installer(
+    conda_cli: CondaCLIFixture,
+    mocker: MockerFixture,
+) -> None:
+    installer = {
+        "name": "Miniconda3",
+        "version": "26.7.0",
+        "platform": "linux-64",
+        "type": "sh",
+    }
+    mocker.patch("conda.cli.main_info.get_installer_info", return_value=installer)
+
+    stdout, stderr, err = conda_cli("info")
+    assert "distribution : Miniconda3 26.7.0 (sh, linux-64)" in stdout
+    assert not stderr
+    assert not err
+
+    stdout, stderr, err = conda_cli("info", "--json")
+    assert json.loads(stdout)["installer"] == installer
+    assert not stderr
+    assert not err
+
+
+def test_get_installer_info(tmp_path: Path) -> None:
+    installer = {
+        "name": "Miniconda3",
+        "version": "26.7.0",
+        "platform": "linux-64",
+        "type": "sh",
+    }
+    Path(tmp_path, ".installer.info").write_text(json.dumps(installer))
+
+    assert get_installer_info(str(tmp_path)) == installer
+
+
+def test_get_installer_info_missing(tmp_path: Path) -> None:
+    assert get_installer_info(str(tmp_path)) is None
+
+
+@pytest.mark.parametrize(
+    "contents",
+    (
+        "not json",
+        "[]",
+        '{"name": "Miniconda3"}',
+        '{"name": "Miniconda3", "version": 1, "platform": "linux-64", "type": "sh"}',
+    ),
+)
+def test_get_installer_info_invalid(tmp_path: Path, contents: str) -> None:
+    Path(tmp_path, ".installer.info").write_text(contents)
+
+    assert get_installer_info(str(tmp_path)) is None
 
 
 # conda info --all [--json]
@@ -211,6 +270,7 @@ def test_info_json(conda_cli: CondaCLIFixture):
         "name": str,
         "created": (str, type(None)),
         "last_modified": str,
+        "last_activated": (str, type(None)),
         "active": bool,
         "base": bool,
         "frozen": bool,
@@ -242,6 +302,38 @@ def test_info_envs_json(conda_cli: CondaCLIFixture):
     first_envs_details = parsed["envs_details"][first_env]
     assert isinstance(first_envs_details, dict)
     assert "size" not in first_envs_details
+
+
+def test_info_envs_json_last_activated(
+    conda_cli: CondaCLIFixture,
+    tmp_envs_dir,
+):
+    prefix = tmp_envs_dir / "myenv"
+    (prefix / "conda-meta").mkdir(parents=True)
+    (prefix / "conda-meta" / "history").touch()
+    last_file = prefix / PREFIX_LAST_ACTIVATED_FILE
+
+    def get_envs_details(prefix) -> dict:
+        stdout, stderr, err = conda_cli("info", "--envs", "--json")
+        details = next(
+            details
+            for env_prefix, details in json.loads(stdout)["envs_details"].items()
+            if paths_equal(env_prefix, str(prefix))
+        )
+        assert not stderr
+        assert not err
+        return details
+
+    details = get_envs_details(prefix)
+    assert details["last_activated"] is None
+
+    epoch = 1234567890.0
+    last_file.touch()
+    os.utime(last_file, (epoch, epoch))
+
+    details = get_envs_details(prefix)
+    parsed = datetime.fromisoformat(details["last_activated"])
+    assert parsed.timestamp() == epoch
 
 
 def test_info_envs_size(conda_cli: CondaCLIFixture):

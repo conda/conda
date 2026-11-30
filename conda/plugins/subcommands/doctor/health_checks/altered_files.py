@@ -8,6 +8,11 @@ from logging import getLogger
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from conda.plugins.subcommands.doctor.health_checks.utils import (
+    get_name_from_conda_meta_file_name,
+    get_spec_str_from_conda_meta,
+)
+
 from .....base.constants import OK_MARK, X_MARK
 from .....cli.install import reinstall_packages
 from .....common.serialize import json
@@ -41,7 +46,7 @@ def find_altered_packages(prefix: str | Path) -> dict[str, list[str]]:
                 file,
                 exc,
             )
-            continue
+            raise
 
         try:
             paths_data = metadata["paths_data"]
@@ -108,9 +113,17 @@ def fix_altered_files(prefix: str, args: Namespace, confirm: ConfirmCallback) ->
 
     print()
     confirm("Reinstall these packages to restore original files?")
-
-    specs = list(altered.keys())
-    return reinstall_packages(args, specs, force_reinstall=True)
+    specs, skipped = get_spec_str_from_conda_meta(prefix, list(altered.keys()))
+    result = 1
+    if specs:
+        result = reinstall_packages(args, specs, force_reinstall=True)
+    if skipped:
+        skipped_packages = [get_name_from_conda_meta_file_name(pkg) for pkg in skipped]
+        print(
+            f"Reinstalling {(', ').join(skipped_packages)} was skipped due to malformed conda-meta data."
+        )
+        result = 1
+    return result
 
 
 @hookimpl

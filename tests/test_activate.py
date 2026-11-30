@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+from contextlib import nullcontext
 from logging import getLogger
 from os.path import join
 from pathlib import Path
@@ -26,11 +27,12 @@ from conda.activate import (
 from conda.base.constants import (
     CONDA_ENV_VARS_UNSET_VAR,
     PACKAGE_ENV_VARS_DIR,
+    PREFIX_LAST_ACTIVATED_FILE,
     PREFIX_STATE_FILE,
     ROOT_ENV_NAME,
 )
 from conda.base.context import context, reset_context
-from conda.cli.main import main_sourced
+from conda.cli.main import main, main_sourced
 from conda.common.compat import on_win
 from conda.common.path.windows import win_path_to_unix
 from conda.exceptions import (
@@ -276,6 +278,33 @@ def test_activate_environment_not_found(tmp_path: Path):
         activator.build_activate("wontfindmeIdontexist_abc123")
 
 
+def test_build_activate_touches_last_activated(tmp_env: TmpEnvFixture):
+    with tmp_env() as prefix:
+        last_activated_file = prefix / PREFIX_LAST_ACTIVATED_FILE
+        assert not last_activated_file.exists()
+
+        PosixActivator().build_activate(str(prefix))
+        assert last_activated_file.exists()
+
+        os.utime(last_activated_file, (0, 0))
+        PosixActivator().build_activate(str(prefix))
+        assert last_activated_file.stat().st_mtime > 0
+
+
+def test_build_activate_last_activated_failure_ignored(
+    mocker: MockerFixture,
+    tmp_env: TmpEnvFixture,
+):
+    # OS errors on the last activated shouldn't cause any failures.  This is nice to have info.
+    with tmp_env() as prefix:
+        mocker.patch(
+            "conda.gateways.disk.update.touch",
+            side_effect=OSError("read-only"),
+        )
+        PosixActivator().build_activate(str(prefix))
+        assert not (prefix / PREFIX_LAST_ACTIVATED_FILE).exists()
+
+
 def test_PS1(tmp_path: Path):
     conda_prompt_modifier = get_prompt_modifier(ROOT_ENV_NAME)
     activator = PosixActivator()
@@ -440,6 +469,18 @@ def test_build_activate_dont_use_PATH(
         ENV_TWO=ENV_TWO,
     )
 
+    export_vars["__CONDA_ENV_VARS_0"] = (
+        json.dumps(
+            {
+                "ENV_ONE": None,
+                "ENV_TWO": None,
+            },
+            indent=2,
+        )
+        .encode()
+        .hex()
+    )
+
     # TODO: refactor unset_vars into a set and avoid sorting
     activate = activator.build_activate(prefix)
     activate["unset_vars"].sort()
@@ -470,7 +511,7 @@ def test_build_deactivate_dont_use_PATH(
     activator = PosixActivator()
     # Ensure that deactivating does not clobber PATH
     monkeypatch.setenv("CONDA_PREFIX", prefix)
-    monkeypatch.setenv("CONDA_SHLVL", 1)
+    monkeypatch.setenv("CONDA_SHLVL", "1")
 
     deactivate = activator.build_deactivate()
     assert "PATH" not in deactivate["unset_vars"]
@@ -501,6 +542,20 @@ def test_build_activate_dont_activate_unset_var(env_activate: tuple[str, str, st
         # write_state_file
         ENV_ONE=ENV_ONE,
         ENV_TWO=ENV_TWO,
+    )
+
+    export_vars["__CONDA_ENV_VARS_0"] = (
+        json.dumps(
+            {
+                "PKG_A_ENV": None,
+                "PKG_B_ENV": None,
+                "ENV_ONE": None,
+                "ENV_TWO": None,
+            },
+            indent=2,
+        )
+        .encode()
+        .hex()
     )
 
     # TODO: refactor unset_vars into a set and avoid sorting
@@ -545,6 +600,21 @@ def test_build_activate_shlvl_warn_clobber_vars(env_activate: tuple[str, str, st
         PKG_A_ENV=overwrite_a,
     )
 
+    export_vars["__CONDA_ENV_VARS_0"] = (
+        json.dumps(
+            {
+                "PKG_A_ENV": None,
+                "PKG_B_ENV": None,
+                "ENV_ONE": None,
+                "ENV_TWO": None,
+                "ENV_THREE": None,
+            },
+            indent=2,
+        )
+        .encode()
+        .hex()
+    )
+
     # TODO: refactor unset_vars into a set and avoid sorting
     activate = activator.build_activate(prefix)
     activate["unset_vars"].sort()
@@ -580,6 +650,22 @@ def test_build_activate_shlvl_0(env_activate: tuple[str, str, str]):
         ENV_TWO=ENV_TWO,
         ENV_THREE=ENV_THREE,
         ENV_WITH_SAME_VALUE=ENV_WITH_SAME_VALUE,
+    )
+
+    export_vars["__CONDA_ENV_VARS_0"] = (
+        json.dumps(
+            {
+                "PKG_A_ENV": None,
+                "PKG_B_ENV": None,
+                "ENV_ONE": None,
+                "ENV_TWO": None,
+                "ENV_THREE": None,
+                "ENV_WITH_SAME_VALUE": None,
+            },
+            indent=2,
+        )
+        .encode()
+        .hex()
     )
 
     # TODO: refactor unset_vars into a set and avoid sorting
@@ -637,6 +723,22 @@ def test_build_activate_shlvl_1(
         ENV_WITH_SAME_VALUE=ENV_WITH_SAME_VALUE,
     )
 
+    export_vars["__CONDA_ENV_VARS_1"] = (
+        json.dumps(
+            {
+                "PKG_A_ENV": None,
+                "PKG_B_ENV": None,
+                "ENV_ONE": None,
+                "ENV_TWO": None,
+                "ENV_THREE": None,
+                "ENV_WITH_SAME_VALUE": None,
+            },
+            indent=2,
+        )
+        .encode()
+        .hex()
+    )
+
     # TODO: refactor unset_vars into a set and avoid sorting
     activate = activator.build_activate(prefix)
     activate["unset_vars"].sort()
@@ -652,7 +754,7 @@ def test_build_activate_shlvl_1(
     monkeypatch.setenv("PATH", new_path)
     monkeypatch.setenv("CONDA_PREFIX", prefix)
     monkeypatch.setenv("CONDA_PREFIX_1", old_prefix)
-    monkeypatch.setenv("CONDA_SHLVL", 2)
+    monkeypatch.setenv("CONDA_SHLVL", "2")
     monkeypatch.setenv("CONDA_DEFAULT_ENV", prefix)
     monkeypatch.setenv("CONDA_PROMPT_MODIFIER", conda_prompt_modifier)
     # write_pkgs
@@ -691,6 +793,41 @@ def test_build_activate_shlvl_1(
         "export_vars": export_vars,
         "activate_scripts": (),
     }
+
+
+@pytest.mark.parametrize("old_prefix", [None, ""], ids=["unset", "empty"])
+@pytest.mark.parametrize("old_shlvl", ["1", "2"])
+@pytest.mark.parametrize(
+    "stack_args,auto_stack",
+    [((), 0), (("--stack",), 0), ((), 2)],
+    ids=["no-stack", "stack", "auto-stack"],
+)
+def test_activate_missing_prefix_reports_handled_error(
+    monkeypatch: MonkeyPatch,
+    env_activate: tuple[str, str, str],
+    capsys: CaptureFixture[str],
+    old_prefix: str | None,
+    old_shlvl: str,
+    stack_args: tuple[str, ...],
+    auto_stack: int,
+):
+    prefix, _, _ = env_activate
+    monkeypatch.setenv("CONDA_SHLVL", old_shlvl)
+    if old_prefix is None:
+        monkeypatch.delenv("CONDA_PREFIX", raising=False)
+    else:
+        monkeypatch.setenv("CONDA_PREFIX", old_prefix)
+    monkeypatch.setenv("CONDA_AUTO_STACK", str(auto_stack))
+    monkeypatch.setenv("CONDA_REPORT_ERRORS", "false")
+
+    rc = main("shell.posix", "activate", *stack_args, prefix)
+    stdout, stderr = capsys.readouterr()
+
+    assert rc == 1, stderr
+    assert not stdout
+    assert f"CondaValueError: CONDA_SHLVL is {old_shlvl}" in stderr
+    assert "CONDA_PREFIX" in stderr
+    assert "ERROR REPORT" not in stderr
 
 
 @skip_unsupported_posix_path
@@ -734,6 +871,22 @@ def test_build_stack_shlvl_1(
         ENV_WITH_SAME_VALUE=ENV_WITH_SAME_VALUE,
     )
 
+    export_vars["__CONDA_ENV_VARS_1"] = (
+        json.dumps(
+            {
+                "PKG_A_ENV": None,
+                "PKG_B_ENV": None,
+                "ENV_ONE": None,
+                "ENV_TWO": None,
+                "ENV_THREE": None,
+                "ENV_WITH_SAME_VALUE": None,
+            },
+            indent=2,
+        )
+        .encode()
+        .hex()
+    )
+
     # TODO: refactor unset_vars into a set and avoid sorting
     stack = activator.build_stack(prefix)
     stack["unset_vars"].sort()
@@ -749,7 +902,7 @@ def test_build_stack_shlvl_1(
     monkeypatch.setenv("PATH", new_path)
     monkeypatch.setenv("CONDA_PREFIX", prefix)
     monkeypatch.setenv("CONDA_PREFIX_1", old_prefix)
-    monkeypatch.setenv("CONDA_SHLVL", 2)
+    monkeypatch.setenv("CONDA_SHLVL", "2")
     monkeypatch.setenv("CONDA_DEFAULT_ENV", prefix)
     monkeypatch.setenv("CONDA_PROMPT_MODIFIER", conda_prompt_modifier)
     monkeypatch.setenv("CONDA_STACKED_2", "true")
@@ -1085,6 +1238,22 @@ def test_build_activate_restore_unset_env_vars(
         ENV_WITH_SAME_VALUE=ENV_WITH_SAME_VALUE,
     )
 
+    export_vars["__CONDA_ENV_VARS_1"] = (
+        json.dumps(
+            {
+                "PKG_A_ENV": None,
+                "PKG_B_ENV": None,
+                "ENV_ONE": "already_set_env_var",
+                "ENV_TWO": None,
+                "ENV_THREE": None,
+                "ENV_WITH_SAME_VALUE": ENV_WITH_SAME_VALUE,
+            },
+            indent=2,
+        )
+        .encode()
+        .hex()
+    )
+
     # TODO: refactor unset_vars into a set and avoid sorting
     activate = activator.build_activate(prefix)
     activate["unset_vars"].sort()
@@ -1100,7 +1269,7 @@ def test_build_activate_restore_unset_env_vars(
     monkeypatch.setenv("PATH", new_path)
     monkeypatch.setenv("CONDA_PREFIX", prefix)
     monkeypatch.setenv("CONDA_PREFIX_1", old_prefix)
-    monkeypatch.setenv("CONDA_SHLVL", 2)
+    monkeypatch.setenv("CONDA_SHLVL", "2")
     monkeypatch.setenv("CONDA_DEFAULT_ENV", prefix)
     monkeypatch.setenv("CONDA_PROMPT_MODIFIER", conda_prompt_modifier)
     monkeypatch.setenv("__CONDA_SHLVL_1_ENV_ONE", "already_set_env_var")
@@ -1142,6 +1311,111 @@ def test_build_activate_restore_unset_env_vars(
     }
 
 
+def apply_builder_result(monkeypatch: MonkeyPatch, result: dict) -> None:
+    for name in result["unset_vars"]:
+        monkeypatch.delenv(name, raising=False)
+    for name, value in {
+        **result["export_vars"],
+        **result.get("export_path", {}),
+    }.items():
+        monkeypatch.setenv(name, str(value))
+
+
+@pytest.mark.parametrize("original_value", [None, "", "user_value"])
+def test_build_activate_replaces_previous_env_vars(
+    monkeypatch: MonkeyPatch,
+    tmp_env: TmpEnvFixture,
+    original_value: str | None,
+):
+    """Env vars of a replaced (non-stacked) environment don't leak into the next one."""
+    # https://github.com/conda/conda/issues/11726
+    if original_value is None:
+        monkeypatch.delenv("FOO", raising=False)
+    else:
+        monkeypatch.setenv("FOO", original_value)
+    monkeypatch.delenv("SHARED", raising=False)
+
+    with tmp_env() as envvars, tmp_env() as noenvvars:
+        write_state_file(envvars, FOO="bar", SHARED="one")
+        write_state_file(noenvvars, SHARED="two")
+        activator = PosixActivator()
+
+        apply_builder_result(monkeypatch, activator.build_activate(str(envvars)))
+        assert os.environ["FOO"] == "bar"
+        assert os.environ["SHARED"] == "one"
+
+        apply_builder_result(monkeypatch, activator.build_activate(str(noenvvars)))
+        assert os.getenv("FOO") == original_value
+        assert os.environ["SHARED"] == "two"
+
+        # deactivating returns to the replaced environment and its env vars
+        apply_builder_result(monkeypatch, activator.build_deactivate())
+        assert os.environ["FOO"] == "bar"
+        assert os.environ["SHARED"] == "one"
+
+        apply_builder_result(monkeypatch, activator.build_deactivate())
+        assert os.getenv("FOO") == original_value
+        assert os.getenv("SHARED") is None
+
+
+def test_build_activate_restores_vars_after_three_envs(
+    monkeypatch: MonkeyPatch,
+    tmp_env: TmpEnvFixture,
+):
+    monkeypatch.setenv("FOO", "user_value")
+
+    with tmp_env() as first, tmp_env() as second, tmp_env() as third:
+        write_state_file(first, FOO="one")
+        write_state_file(second, FOO="two")
+        activator = PosixActivator()
+
+        for prefix in (first, second, third):
+            apply_builder_result(monkeypatch, activator.build_activate(str(prefix)))
+
+        assert os.environ["FOO"] == "user_value"
+
+
+def test_build_activate_keeps_vars_unset_by_replaced_env(
+    monkeypatch: MonkeyPatch,
+    tmp_env: TmpEnvFixture,
+):
+    """Env vars marked as unset in a replaced environment keep the user's value."""
+    monkeypatch.setenv("FOO", "user_value")
+
+    with tmp_env() as unsets_foo, tmp_env() as other:
+        write_state_file(unsets_foo, FOO=CONDA_ENV_VARS_UNSET_VAR)
+        write_state_file(other, BAR="baz")
+        activator = PosixActivator()
+
+        apply_builder_result(monkeypatch, activator.build_activate(str(unsets_foo)))
+        assert os.environ["FOO"] == "user_value"
+
+        apply_builder_result(monkeypatch, activator.build_activate(str(other)))
+        assert os.environ["FOO"] == "user_value"
+
+        apply_builder_result(monkeypatch, activator.build_deactivate())
+        assert os.environ["FOO"] == "user_value"
+
+        apply_builder_result(monkeypatch, activator.build_deactivate())
+        assert os.environ["FOO"] == "user_value"
+
+
+def test_build_deactivate_restores_vars_unset_while_active(
+    monkeypatch: MonkeyPatch,
+    tmp_env: TmpEnvFixture,
+):
+    monkeypatch.setenv("FOO", "user_value")
+
+    with tmp_env() as prefix:
+        write_state_file(prefix, FOO="env_value")
+        activator = PosixActivator()
+        apply_builder_result(monkeypatch, activator.build_activate(str(prefix)))
+        write_state_file(prefix, FOO=CONDA_ENV_VARS_UNSET_VAR)
+        apply_builder_result(monkeypatch, activator.build_deactivate())
+
+        assert os.environ["FOO"] == "user_value"
+
+
 def make_dot_d_files(prefix: str | os.PathLike, extension: str) -> None:
     (activated := Path(prefix, "etc", "conda", "activate.d")).mkdir(parents=True)
     (deactivated := Path(prefix, "etc", "conda", "deactivate.d")).mkdir(parents=True)
@@ -1160,7 +1434,7 @@ def test_posix_basic(
     capsys: CaptureFixture,
     force_uppercase_boolean: bool,
 ) -> None:
-    monkeypatch.setenv("CONDA_ENVVARS_FORCE_UPPERCASE", force_uppercase_boolean)
+    monkeypatch.setenv("CONDA_ENVVARS_FORCE_UPPERCASE", str(force_uppercase_boolean))
     reset_context()
     assert context.envvars_force_uppercase == force_uppercase_boolean
 
@@ -1187,10 +1461,11 @@ def test_posix_basic(
         f"export CONDA_DEFAULT_ENV='{empty_env}'\n"
         f"export CONDA_PROMPT_MODIFIER='{get_prompt_modifier(empty_env)}'\n"
         f"{conda_exe_export}\n"
+        "export __CONDA_ENV_VARS_0='7b7d'\n"
         + (f". \"`cygpath '{activate1}'`\"\n" if on_win else f'. "{activate1}"\n')
     )
 
-    monkeypatch.setenv("CONDA_PREFIX", empty_env)
+    monkeypatch.setenv("CONDA_PREFIX", str(empty_env))
     monkeypatch.setenv("CONDA_SHLVL", "1")
     monkeypatch.setenv("PATH", os.pathsep.join((*new_path_parts, os.environ["PATH"])))
 
@@ -1262,7 +1537,7 @@ def test_cmd_exe_basic(
     capsys: CaptureFixture,
     force_uppercase_boolean: bool,
 ) -> None:
-    monkeypatch.setenv("CONDA_ENVVARS_FORCE_UPPERCASE", force_uppercase_boolean)
+    monkeypatch.setenv("CONDA_ENVVARS_FORCE_UPPERCASE", str(force_uppercase_boolean))
     reset_context()
     assert context.envvars_force_uppercase == force_uppercase_boolean
 
@@ -1291,10 +1566,11 @@ def test_cmd_exe_basic(
         f"CONDA_DEFAULT_ENV={empty_env}\n"
         f"CONDA_PROMPT_MODIFIER={get_prompt_modifier(empty_env)}\n"
         f"{conda_exe_export}\n"
+        "__CONDA_ENV_VARS_0=7b7d\n"
         f"_CONDA_SCRIPT={activate1}\n"
     )
 
-    monkeypatch.setenv("CONDA_PREFIX", empty_env)
+    monkeypatch.setenv("CONDA_PREFIX", str(empty_env))
     monkeypatch.setenv("CONDA_SHLVL", "1")
     monkeypatch.setenv("PATH", os.pathsep.join((*new_path_parts, os.environ["PATH"])))
 
@@ -1376,7 +1652,7 @@ def test_csh_basic(
     capsys: CaptureFixture,
     force_uppercase_boolean: bool,
 ) -> None:
-    monkeypatch.setenv("CONDA_ENVVARS_FORCE_UPPERCASE", force_uppercase_boolean)
+    monkeypatch.setenv("CONDA_ENVVARS_FORCE_UPPERCASE", str(force_uppercase_boolean))
     reset_context()
     assert context.envvars_force_uppercase == force_uppercase_boolean
 
@@ -1402,6 +1678,7 @@ def test_csh_basic(
         f'setenv CONDA_DEFAULT_ENV "{empty_env}";\n'
         f'setenv CONDA_PROMPT_MODIFIER "{get_prompt_modifier(empty_env)}";\n'
         f"{conda_exe_export};\n"
+        'setenv __CONDA_ENV_VARS_0 "7b7d";\n'
         + (
             f"source \"`cygpath '{activate1}'`\";\n"
             if on_win
@@ -1409,7 +1686,7 @@ def test_csh_basic(
         )
     )
 
-    monkeypatch.setenv("CONDA_PREFIX", empty_env)
+    monkeypatch.setenv("CONDA_PREFIX", str(empty_env))
     monkeypatch.setenv("CONDA_SHLVL", "1")
     monkeypatch.setenv("PATH", os.pathsep.join((*new_path_parts, os.environ["PATH"])))
 
@@ -1498,7 +1775,7 @@ def test_xonsh_basic(
     capsys: CaptureFixture,
     force_uppercase_boolean: bool,
 ) -> None:
-    monkeypatch.setenv("CONDA_ENVVARS_FORCE_UPPERCASE", force_uppercase_boolean)
+    monkeypatch.setenv("CONDA_ENVVARS_FORCE_UPPERCASE", str(force_uppercase_boolean))
     reset_context()
     assert context.envvars_force_uppercase == force_uppercase_boolean
 
@@ -1533,10 +1810,11 @@ def test_xonsh_basic(
         f"$CONDA_DEFAULT_ENV = '{empty_env}'\n"
         f"$CONDA_PROMPT_MODIFIER = '{get_prompt_modifier(empty_env)}'\n"
         f"{conda_exe_export}\n"
+        "$__CONDA_ENV_VARS_0 = '7b7d'\n"
         f'{sourcer} "{activate1}"\n'
     )
 
-    monkeypatch.setenv("CONDA_PREFIX", empty_env)
+    monkeypatch.setenv("CONDA_PREFIX", str(empty_env))
     monkeypatch.setenv("CONDA_SHLVL", "1")
     monkeypatch.setenv("PATH", os.pathsep.join((*new_path_parts, os.environ["PATH"])))
 
@@ -1633,7 +1911,7 @@ def test_fish_basic(
     capsys: CaptureFixture,
     force_uppercase_boolean: bool,
 ) -> None:
-    monkeypatch.setenv("CONDA_ENVVARS_FORCE_UPPERCASE", force_uppercase_boolean)
+    monkeypatch.setenv("CONDA_ENVVARS_FORCE_UPPERCASE", str(force_uppercase_boolean))
     reset_context()
     assert context.envvars_force_uppercase == force_uppercase_boolean
 
@@ -1658,10 +1936,11 @@ def test_fish_basic(
         f'set -gx CONDA_DEFAULT_ENV "{empty_env}";\n'
         f'set -gx CONDA_PROMPT_MODIFIER "{get_prompt_modifier(empty_env)}";\n'
         f"{conda_exe_export};\n"
+        'set -gx __CONDA_ENV_VARS_0 "7b7d";\n'
         f'source "{activate1}";\n'
     )
 
-    monkeypatch.setenv("CONDA_PREFIX", empty_env)
+    monkeypatch.setenv("CONDA_PREFIX", str(empty_env))
     monkeypatch.setenv("CONDA_SHLVL", "1")
     monkeypatch.setenv("PATH", os.pathsep.join((*new_path_parts, os.environ["PATH"])))
 
@@ -1736,7 +2015,7 @@ def test_powershell_basic(
     capsys: CaptureFixture,
     force_uppercase_boolean: bool,
 ) -> None:
-    monkeypatch.setenv("CONDA_ENVVARS_FORCE_UPPERCASE", force_uppercase_boolean)
+    monkeypatch.setenv("CONDA_ENVVARS_FORCE_UPPERCASE", str(force_uppercase_boolean))
     reset_context()
     assert context.envvars_force_uppercase == force_uppercase_boolean
 
@@ -1759,10 +2038,11 @@ def test_powershell_basic(
         f'$Env:CONDA_DEFAULT_ENV = "{empty_env}"\n'
         f'$Env:CONDA_PROMPT_MODIFIER = "{get_prompt_modifier(empty_env)}"\n'
         f"{conda_exe_export}\n"
+        '$Env:__CONDA_ENV_VARS_0 = "7b7d"\n'
         f'. "{activate1}"\n'
     )
 
-    monkeypatch.setenv("CONDA_PREFIX", empty_env)
+    monkeypatch.setenv("CONDA_PREFIX", str(empty_env))
     monkeypatch.setenv("CONDA_SHLVL", "1")
     monkeypatch.setenv("PATH", os.pathsep.join((*new_path_parts, os.environ["PATH"])))
 
@@ -1824,7 +2104,7 @@ def test_json_basic(
     capsys: CaptureFixture,
     force_uppercase_boolean: bool,
 ) -> None:
-    monkeypatch.setenv("CONDA_ENVVARS_FORCE_UPPERCASE", force_uppercase_boolean)
+    monkeypatch.setenv("CONDA_ENVVARS_FORCE_UPPERCASE", str(force_uppercase_boolean))
     reset_context()
     assert context.envvars_force_uppercase == force_uppercase_boolean
 
@@ -1843,6 +2123,7 @@ def test_json_basic(
         CONDA_DEFAULT_ENV=str(empty_env),
         CONDA_PROMPT_MODIFIER=get_prompt_modifier(empty_env),
     )
+    export_vars["__CONDA_ENV_VARS_0"] = "7b7d"
     assert json.loads(activate_data) == {
         "path": {"PATH": list(new_path_parts)},
         "vars": {
@@ -1860,7 +2141,7 @@ def test_json_basic(
         },
     }
 
-    monkeypatch.setenv("CONDA_PREFIX", empty_env)
+    monkeypatch.setenv("CONDA_PREFIX", str(empty_env))
     monkeypatch.setenv("CONDA_SHLVL", "1")
     monkeypatch.setenv("PATH", os.pathsep.join((*new_path_parts, os.environ["PATH"])))
 
@@ -2073,7 +2354,7 @@ def test_msys2_shell_stdout_reconfiguration(capsys) -> None:
 
 @pytest.mark.parametrize("force_uppercase_boolean", [True, False])
 def test_force_uppercase(monkeypatch: MonkeyPatch, force_uppercase_boolean):
-    monkeypatch.setenv("CONDA_ENVVARS_FORCE_UPPERCASE", force_uppercase_boolean)
+    monkeypatch.setenv("CONDA_ENVVARS_FORCE_UPPERCASE", str(force_uppercase_boolean))
     reset_context()
     assert context.envvars_force_uppercase is force_uppercase_boolean
 
@@ -2102,7 +2383,7 @@ def test_force_uppercase(monkeypatch: MonkeyPatch, force_uppercase_boolean):
 def test_metavars_force_uppercase(
     mocker: MockerFixture, monkeypatch: MonkeyPatch, force_uppercase_boolean: bool
 ):
-    monkeypatch.setenv("CONDA_ENVVARS_FORCE_UPPERCASE", force_uppercase_boolean)
+    monkeypatch.setenv("CONDA_ENVVARS_FORCE_UPPERCASE", str(force_uppercase_boolean))
     reset_context()
     assert context.envvars_force_uppercase is force_uppercase_boolean
 
@@ -2181,40 +2462,36 @@ def plugin(
     "command",
     ["activate", "deactivate", "reactivate", "hook"],
 )
-def test_pre_post_command_invoked(plugin: PrePostCommandPlugin, command: str) -> None:
+def test_pre_post_command_deprecated(
+    plugin: PrePostCommandPlugin, command: str
+) -> None:
     activator = PosixActivator([command])
-    activator.execute()
-
-    assert len(plugin.pre_command_action.mock_calls) == 1
-    assert len(plugin.post_command_action.mock_calls) == 1
-
-
-@pytest.mark.parametrize(
-    "command",
-    ["activate", "deactivate", "reactivate", "hook"],
-)
-def test_pre_post_command_raises(plugin: PrePostCommandPlugin, command: str) -> None:
-    exc_message = "💥"
-
-    # first test post-command exceptions (sine they happen last)
-    plugin.post_command_action.side_effect = Exception(exc_message)
-
-    activator = PosixActivator([command])
-    with pytest.raises(Exception, match=exc_message):
+    with pytest.deprecated_call(match="will be removed in 27.9") as warnings:
         activator.execute()
 
-    assert len(plugin.pre_command_action.mock_calls) == 1
-    assert len(plugin.post_command_action.mock_calls) == 1
+    assert len(warnings) == 2
+    plugin.pre_command_action.assert_called_once_with(command)
+    plugin.post_command_action.assert_called_once_with(command)
 
-    # now test pre-command exceptions
-    plugin.pre_command_action.side_effect = Exception(exc_message)
 
-    activator = PosixActivator([command])
-    with pytest.raises(Exception, match=exc_message):
-        activator.execute()
+@pytest.mark.parametrize("command", ["activate", "deactivate", "reactivate", "hook"])
+@pytest.mark.parametrize("stage", ["pre", "post"])
+def test_pre_post_command_raises(
+    plugin: PrePostCommandPlugin, command: str, stage: str
+) -> None:
+    getattr(plugin, f"{stage}_command_action").side_effect = RuntimeError("hook failed")
 
-    assert len(plugin.pre_command_action.mock_calls) == 2
-    assert len(plugin.post_command_action.mock_calls) == 1
+    with (
+        pytest.deprecated_call(match="will be removed in 27.9"),
+        pytest.raises(RuntimeError, match="hook failed"),
+    ):
+        PosixActivator([command]).execute()
+
+    plugin.pre_command_action.assert_called_once_with(command)
+    if stage == "pre":
+        plugin.post_command_action.assert_not_called()
+    else:
+        plugin.post_command_action.assert_called_once_with(command)
 
 
 @pytest.mark.parametrize(
@@ -2246,6 +2523,36 @@ def test_activator_invalid_command_arguments(command_args, expected_error_messag
 
     with pytest.raises(ArgumentError, match=expected_error_message):
         activator.execute()
+
+
+@pytest.mark.parametrize("command", ["activate", "deactivate", "reactivate", "hook"])
+@pytest.mark.parametrize("conda_dev", [False, True])
+def test_dev_flag_deprecation(
+    command: str,
+    conda_dev: bool,
+    monkeypatch: MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("CONDA_DEV", str(int(conda_dev)))
+    reset_context()
+    assert context._dev is conda_dev
+
+    # pickup dev_mode from context
+    with (
+        pytest.deprecated_call()
+        if conda_dev and command in ("activate", "hook")
+        else nullcontext()
+    ):
+        PosixActivator([command]).execute()
+    assert context._dev is conda_dev
+
+    # pickup dev_mode from command line
+    with pytest.deprecated_call():
+        PosixActivator([command, "--dev"]).execute()
+    assert context._dev is True
+
+    # reset_context clears the override, restoring the configured value
+    reset_context()
+    assert context._dev is conda_dev
 
 
 @pytest.mark.parametrize("activator_cls", list(dict.fromkeys(activator_map.values())))

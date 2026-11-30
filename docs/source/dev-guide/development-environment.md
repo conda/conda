@@ -23,16 +23,16 @@ $ git remote add upstream git@github.com:conda/conda
 
 ```{tab-item} cmd.exe (Windows)
 ```batch
-# choose the repository location
-# warning: not the location of an existing conda installation!
+:: choose the repository location
+:: warning: not the location of an existing conda installation!
 > set "CONDA_PROJECT_ROOT=%HOMEPATH%\conda"
 
-# clone the project
-# replace `your-username` with your actual GitHub username
+:: clone the project
+:: replace `your-username` with your actual GitHub username
 > git clone git@github.com:your-username/conda "%CONDA_PROJECT_ROOT%"
 > cd "%CONDA_PROJECT_ROOT%"
 
-# set the `upstream` as the main repository
+:: set the `upstream` as the main repository
 > git remote add upstream git@github.com:conda/conda
 ```
 
@@ -91,7 +91,7 @@ Choose conda installer:
 Enter choice [1]:
 ```
 
-You can also specify the installer directly using the `-i` or `--installer` flag:
+You can also specify the installer directly using the `-i` or `--installer` flag for Bash, or `/I` for `cmd.exe`:
 
 ````{tab-set}
 
@@ -107,10 +107,10 @@ $ source ./dev/start -i miniforge
 ```{tab-item} cmd.exe (Windows)
 ```batch
 :: Use miniconda (default behavior)
-> .\dev\start.bat -i miniconda
+> .\dev\start.bat /I miniconda
 
 :: Use miniforge
-> .\dev\start.bat -i miniforge
+> .\dev\start.bat /I miniforge
 ```
 
 ````
@@ -119,6 +119,9 @@ $ source ./dev/start -i miniforge
 
 The `dev/start` script supports several other options for customizing your development environment:
 
+````{tab-set}
+
+```{tab-item} Bash (macOS, Linux, Windows)
 ```bash
 # See all available options
 $ source ./dev/start --help
@@ -132,6 +135,23 @@ $ source ./dev/start -u
 # Preview what would be done without making changes
 $ source ./dev/start -n
 ```
+
+```{tab-item} cmd.exe (Windows)
+```batch
+:: See all available options
+> .\dev\start.bat /?
+
+:: Use a specific Python version
+> .\dev\start.bat /P 3.11
+
+:: Force update packages
+> .\dev\start.bat /U
+
+:: Preview what would be done without making changes
+> .\dev\start.bat /N
+```
+
+````
 
 ### Switching Between Installers
 
@@ -151,10 +171,10 @@ $ source ./dev/start -i miniforge
 ```{tab-item} cmd.exe (Windows)
 ```batch
 :: Set up and activate miniconda-based environment
-> .\dev\start.bat -i miniconda
+> .\dev\start.bat /I miniconda
 
 :: Later, set up and activate miniforge-based environment
-> .\dev\start.bat -i miniforge
+> .\dev\start.bat /I miniforge
 ```
 
 ````
@@ -210,14 +230,14 @@ If you prefer to set up your development environment manually instead of using t
    ```{tab-item} Bash (macOS, Linux)
    ```bash
    # Install dependencies
-   $ ./devenv/bin/conda install -y -p ./devenv --override-channels -c conda-forge --file ./tests/requirements.txt --file ./tests/requirements-ci.txt python=3.13
+   $ ./devenv/bin/conda install -y -p ./devenv --override-channels -c conda-forge --file ./tests/requirements.txt --file ./tests/requirements-ci.txt python=3.14
    ```
 
 
    ```{tab-item} PowerShell (Windows)
    ```powershell
    # Install dependencies
-   > .\devenv\Scripts\conda.exe install -y -p .\devenv --override-channels -c conda-forge --file .\tests\requirements.txt --file .\tests\requirements-ci.txt python=3.13
+   > .\devenv\Scripts\conda.exe install -y -p .\devenv --override-channels -c conda-forge --file .\tests\requirements.txt --file .\tests\requirements-ci.txt python=3.14
    ```
 
    ````
@@ -228,7 +248,8 @@ If you prefer to set up your development environment manually instead of using t
 
    **Option A: Set PYTHONPATH**
 
-   Set PYTHONPATH to make the conda source code available, then activate the environment:
+   Set PYTHONPATH to make the conda source code available, then activate the environment
+   (`dev/start` does this automatically):
 
    ````{tab-set}
 
@@ -431,13 +452,16 @@ $ pytest --cov tests/test_create.py -k create_install_update_remove_smoketest
 If you are not measuring code coverage, `pytest` can be run without the `--cov`
 option. The `docker compose` tests pass `--cov`.
 
+See {doc}`writing-tests/benchmarks` for running and adding performance benchmarks,
+exporting measurements, and reviewing Bencher results.
+
 Note: Some integration tests require you build a package with conda-build beforehand.
 This is taking care of if you run `docker compose run integration-tests`, but you need
 to do it manually in other modes:
 
 ```bash
 $ conda install conda-build
-$ conda-build tests/test-recipes/activate_deactivate_package tests/test-recipes/pre_link_messages_package
+$ conda-build tests/data/recipes/activate_deactivate_package tests/data/recipes/pre_link_messages_package
 ```
 
 Check `dev/linux/integration.sh` and `dev\windows\integration.bat` for more details.

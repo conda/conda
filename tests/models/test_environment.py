@@ -417,6 +417,186 @@ def test_from_cli_channel_order_base_file_cli(mocker: MockerFixture):
     assert env.config.channels == ("cli-channel", "file-channel", "base-channel")
 
 
+@pytest.mark.parametrize(
+    "context_channels,file_channels,cli_channels,override_channels,expected",
+    [
+        pytest.param(
+            ("defaults", "base-channel"),
+            ("file-channel", "nodefaults"),
+            (),
+            False,
+            ("file-channel",),
+            id="file-nodefaults-drops-configured",
+        ),
+        pytest.param(
+            ("defaults", "base-channel"),
+            ("nodefaults",),
+            (),
+            False,
+            ("defaults", "base-channel"),
+            id="file-nodefaults-alone-falls-back",
+        ),
+        pytest.param(
+            ("defaults", "base-channel"),
+            ("nodefaults",),
+            ("cli-channel",),
+            False,
+            ("cli-channel", "defaults", "base-channel"),
+            id="file-nodefaults-with-cli",
+        ),
+        pytest.param(
+            ("defaults", "base-channel"),
+            ("file-channel", "nodefaults"),
+            ("cli-channel",),
+            False,
+            ("cli-channel", "file-channel"),
+            id="file-nodefaults-with-cli-and-file",
+        ),
+        pytest.param(
+            ("defaults", "base-channel"),
+            ("file-channel", "other-file-channel"),
+            ("cli-channel",),
+            True,
+            ("cli-channel",),
+            id="override-channels-wins",
+        ),
+        pytest.param(
+            ("nodefaults", "base-channel"),
+            ("file-channel", "nodefaults"),
+            (),
+            False,
+            ("file-channel",),
+            id="file-nodefaults-wins-over-context-nodefaults",
+        ),
+    ],
+)
+def test_from_cli_nodefaults(
+    mocker: MockerFixture,
+    context_channels,
+    file_channels,
+    cli_channels,
+    override_channels,
+    expected,
+):
+    """A file-level nodefaults drops configured channels from the final model list."""
+    # Override the real .condarc and file parsing so this test only exercises
+    # channel selection: configured channels come from context_config, and the
+    # fake path maps to the in-memory Environment below.
+    context_config = EnvironmentConfig(channels=context_channels)
+    mocker.patch(
+        "conda.models.environment.EnvironmentConfig.from_context",
+        return_value=context_config,
+    )
+
+    file_env = Environment(
+        prefix="/path",
+        platform=context.subdir,
+        requested_packages=[MatchSpec("numpy")],
+        explicit_packages=[],
+        config=EnvironmentConfig(channels=file_channels),
+    )
+    mocker.patch(
+        "conda.models.environment.context.plugin_manager.get_environment_specifier",
+        return_value=SimpleNamespace(
+            environment_spec=lambda fpath: FixedEnvSpec(file_env)
+        ),
+    )
+
+    args = {
+        "name": "testenv",
+        "packages": [],
+        "file": ["/some/env.yaml"],
+    }
+    if cli_channels:
+        args["channel"] = cli_channels
+    if override_channels:
+        args["override_channels"] = True
+
+    env = Environment.from_cli(SimpleNamespace(**args))
+    assert env.config.channels == expected
+
+
+# EnvironmentConfig.merge prepends later configs, so later files win priority.
+@pytest.mark.parametrize(
+    "files_channels,expected",
+    [
+        pytest.param(
+            [("file-one-chan",), ("file-two-chan",)],
+            ("file-two-chan", "file-one-chan", "defaults", "base-channel"),
+            id="multiple-files-base-case-adding-configured",
+        ),
+        pytest.param(
+            [("file-one-chan", "nodefaults"), ("file-two-chan",)],
+            ("file-two-chan", "file-one-chan"),
+            id="multiple-files-with-one-nodefaults-still-cuts",
+        ),
+        pytest.param(
+            [("nodefaults",), ("nodefaults",)],
+            ("defaults", "base-channel"),
+            id="only-nodefaults-across-files-falls-back",
+        ),
+        pytest.param(
+            [
+                ("file-one-chan", "nodefaults"),
+                ("file-two-chan", "nodefaults", "nodefaults"),
+            ],
+            ("file-two-chan", "file-one-chan"),
+            id="multiple-files-later-file-wins",
+        ),
+        pytest.param(
+            [("file-one-chan", "nodefaults"), ("nodefaults", "nodefaults")],
+            ("file-one-chan",),
+            id="repeated-nodefaults-across-files",
+        ),
+        pytest.param(
+            [("file-channel", "nodefaults", "nodefaults")],
+            ("file-channel",),
+            id="repeated-nodefaults-within-file",
+        ),
+    ],
+)
+def test_from_cli_multiple_file_channels(
+    mocker: MockerFixture,
+    files_channels: list[tuple[str, ...]],
+    expected: tuple[str, ...],
+):
+    """Later files win priority; configured channels follow unless nodefaults opts out."""
+    context_config = EnvironmentConfig(channels=("defaults", "base-channel"))
+    file_paths = [f"/some/env{index}.yaml" for index in range(len(files_channels))]
+    file_envs = {
+        path: Environment(
+            prefix="/path",
+            platform=context.subdir,
+            requested_packages=[MatchSpec("numpy")],
+            explicit_packages=[],
+            config=EnvironmentConfig(channels=channels),
+        )
+        for path, channels in zip(file_paths, files_channels)
+    }
+    # Skip file detection and just return in memory Environment
+    mocker.patch(
+        "conda.models.environment.context.plugin_manager.get_environment_specifier",
+        return_value=SimpleNamespace(
+            environment_spec=lambda fpath: FixedEnvSpec(file_envs[fpath])
+        ),
+    )
+    # Ignore the real base config (.condarc, env vars, etc) and use context_config
+    mocker.patch(
+        "conda.models.environment.EnvironmentConfig.from_context",
+        return_value=context_config,
+    )
+
+    env = Environment.from_cli(
+        SimpleNamespace(
+            name="testenv",
+            packages=[],
+            file=file_paths,
+        ),
+        add_default_packages=False,
+    )
+    assert env.config.channels == expected
+
+
 def test_merge_configs_deduplicate_values():
     config1 = EnvironmentConfig(
         channels=(
@@ -1077,10 +1257,15 @@ def test_extrapolate_virtualdep_package(
         )
 
 
-def test_extrapolate(tmp_env: TmpEnvFixture):
+def test_extrapolate(tmp_env: TmpEnvFixture, monkeypatch: pytest.MonkeyPatch):
+    # Provide OS versions for the cross-platform solves.
+    monkeypatch.setenv("CONDA_OVERRIDE_GLIBC", "2.28")
+    monkeypatch.setenv("CONDA_OVERRIDE_OSX", "12.1")
+    reset_context()
+
     package_name = "zlib"
-    package_version = "1.2.12"
-    platforms = {"linux-64", "osx-arm64", "win-64"}
+    package_version = "1.3.2"
+    platforms = {"linux-64", "osx-arm64", "win-64", "win-arm64"}
     with tmp_env(f"{package_name}=={package_version}") as prefix:
         assert PrefixData(prefix).get(package_name).version == package_version
         env = Environment.from_prefix(prefix, None, context.subdir)

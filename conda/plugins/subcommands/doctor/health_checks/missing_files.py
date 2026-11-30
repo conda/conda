@@ -7,6 +7,11 @@ from __future__ import annotations
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from conda.plugins.subcommands.doctor.health_checks.utils import (
+    get_name_from_conda_meta_file_name,
+    get_spec_str_from_conda_meta,
+)
+
 from .....base.constants import OK_MARK, X_MARK
 from .....cli.install import reinstall_packages
 from .....common.serialize import json
@@ -18,6 +23,10 @@ if TYPE_CHECKING:
     from collections.abc import Iterable
 
     from ....types import ConfirmCallback
+
+from logging import getLogger
+
+logger = getLogger(__name__)
 
 
 def excluded_files_check(filename: str) -> bool:
@@ -31,7 +40,16 @@ def find_packages_with_missing_files(prefix: str | Path) -> dict[str, list[str]]
     packages_with_missing_files = {}
     prefix = Path(prefix)
     for file in (prefix / "conda-meta").glob("*.json"):
-        for file_name in json.loads(file.read_text()).get("files", []):
+        try:
+            metadata = json.loads(file.read_text())
+        except Exception as exc:
+            logger.error(
+                "Could not load the json file %s because of the following error: %s.",
+                file,
+                exc,
+            )
+            raise
+        for file_name in metadata.get("files", []):
             if (
                 not excluded_files_check(file_name)
                 and not (prefix / file_name).exists()
@@ -70,8 +88,19 @@ def fix_missing_files(prefix: str, args: Namespace, confirm: ConfirmCallback) ->
     print()
     confirm("Reinstall these packages to restore missing files?")
 
-    specs = list(packages_with_missing.keys())
-    return reinstall_packages(args, specs, force_reinstall=True)
+    specs, skipped = get_spec_str_from_conda_meta(
+        prefix, list(packages_with_missing.keys())
+    )
+    result = 1
+    if specs:
+        result = reinstall_packages(args, specs, force_reinstall=True)
+    if skipped:
+        skipped_packages = [get_name_from_conda_meta_file_name(pkg) for pkg in skipped]
+        print(
+            f"Reinstalling {(', ').join(skipped_packages)} was skipped due to malformed conda-meta data."
+        )
+        result = 1
+    return result
 
 
 @hookimpl

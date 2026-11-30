@@ -300,6 +300,16 @@ this is really not recommended and should only be done by advanced users
 who are aware of the risks and would have the knowledge to fix potential
 complications derived from that operation.
 
+.. tip::
+
+   The supported way to modify a protected ``base`` environment is
+   ``conda self`` (for example, ``conda self update`` or
+   ``conda self install``), which passes ``--override-frozen`` to conda
+   for you. Base protection is managed with
+   ``conda doctor -n base base-protection``. See the
+   `conda-self documentation <https://conda.github.io/conda-self/>`_
+   for details.
+
 
 Cloning an environment
 ======================
@@ -338,6 +348,8 @@ using explicit specification files and using lockfiles.
 Explicit spec files are usually limited to a single platform,
 but lockfiles can support multiple platforms.
 
+.. _multi-platform-lockfiles:
+
 Multi-platform lockfiles
 ------------------------
 
@@ -347,6 +359,12 @@ Multi-platform lockfiles
   Use the following command to update:
 
   .. code::
+
+     conda self update
+
+  If ``conda self`` is not available, install a version that supports lockfiles:
+
+  .. code-block:: bash
 
      conda install --name base "conda>=26.5"
 
@@ -382,7 +400,7 @@ Create a lockfile for different platforms:
     --platform win-64
 
 For more information on conda lockfiles, see the conda-lockfiles
-`GitHub documentation <https://conda-incubator.github.io/conda-lockfiles/getting-started/>`_.
+`GitHub documentation <https://conda.github.io/conda-lockfiles/>`_.
 
 Explicit spec files
 -------------------
@@ -519,6 +537,38 @@ with any child environment active. In general, calling any executable in
 an environment without first activating that environment will likely not work.
 For the ability to run executables in activated environments, you may be
 interested in the ``conda run`` command.
+
+Activating environments in shell scripts
+----------------------------------------
+
+The ``conda activate`` command is normally made available by shell
+initialization code added by ``conda init``. Non-interactive shell scripts
+may not read the same shell startup files as an interactive terminal session,
+so ``conda activate`` can fail even when it works from the command line.
+
+Initialize conda for the current shell before activating the environment:
+
+.. tab-set::
+
+   .. tab-item:: Bash
+
+      .. code-block:: bash
+
+         eval "$(conda shell.bash hook)"
+         conda activate myenv
+
+   .. tab-item:: PowerShell
+
+      .. code-block:: powershell
+
+         conda shell.powershell hook | Out-String | Invoke-Expression
+         conda activate myenv
+
+Replace ``myenv`` with the environment name or directory path. If you only need
+to run a single command in an environment, you can use ``conda run`` instead of
+activating the environment in the script::
+
+  conda run -n myenv python script.py
 
 If you experience errors with PATH, review our :ref:`troubleshooting <path-error>`.
 
@@ -668,6 +718,23 @@ A list similar to the following is displayed:
 
 If this command is run by an administrator, a list of all environments
 belonging to all users will be displayed.
+
+The ``--json`` variants of these commands include per-environment details
+under ``envs_details``, which can help identify environments that are no
+longer in use:
+
+* ``created`` — when the environment was created.
+* ``last_modified`` — when packages were last installed, updated, or removed.
+* ``last_activated`` — when the environment was last activated via
+  ``conda activate`` (including automated activations such as ``conda run``).
+
+All timestamps are ISO 8601 UTC and may be ``null`` when the information is
+unavailable. In particular, ``last_activated`` is recorded on a best-effort
+basis: it is tracked via the modification time of
+``<prefix>/conda-meta/last_activated``, activations on read-only or frozen
+environments are silently skipped, and environments that have not been
+activated since this tracking was introduced report ``null``.
+
 
 Viewing a list of the packages in an environment
 ================================================

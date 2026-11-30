@@ -1320,25 +1320,92 @@ def test_ppc64le_vs_ppc64():
     )
 
 
-def test_channel_mangles_urls():
-    """
-    CondaSession() runs urls through Channel, and cannot be used to fetch files
-    with unknown extensions (it will mangle the URL)
-    """
+@pytest.mark.parametrize("scheme", ["file:///tmp", "https://example.test"])
+@pytest.mark.parametrize("subdir", [None, "osx-arm64", "noarch"])
+def test_channel_preserves_platform_parent_directory(scheme, subdir):
+    base_url = f"{scheme}/osx-arm64/conda-bld"
+    channel = Channel(f"{base_url}/{subdir}" if subdir else base_url)
+
+    assert channel.base_url == base_url
+    assert channel.platform == subdir
+    assert channel.urls(subdirs=("osx-arm64", "noarch")) == [
+        f"{base_url}/osx-arm64",
+        f"{base_url}/noarch",
+    ]
+
+
+def test_channel_repodata_urls():
     cases = [
         (
             "https://conda.anaconda.org/conda-forge/linux-64/repodata.json",
             "https://conda.anaconda.org/conda-forge/linux-64",
         ),
-        # This strange behavior may need to change:
+        # Unknown extensions remain part of the channel path.
         (
             "https://conda.anaconda.org/conda-forge/linux-64/repodata.json.bz2",
-            "https://conda.anaconda.org/conda-forge/repodata.json.bz2/linux-64",
+            "https://conda.anaconda.org/conda-forge/linux-64/repodata.json.bz2",
         ),
     ]
 
     for url, expected in cases:
         assert str(Channel(url)) == expected
+
+
+def test_url_with_credentials_preserves_filename_without_platform():
+    """Channel.url() must preserve package_filename when platform is None.
+
+    Regression test for https://github.com/conda/conda/issues/16516:
+    a URL like /channel-name/notices.json has no platform subdir, so package_filename
+    is set but platform is None.  Previously url(with_credentials=True) dropped
+    the filename and appended a subdir from context.subdirs instead.
+    """
+    # notices.json — the exact reproducer from the issue
+    channel = Channel("https://conda.anaconda.org/channel-name/notices.json")
+    assert channel.name == "channel-name"
+    assert channel.platform is None
+    assert channel.package_filename == "notices.json"
+
+    # without credentials: filename is preserved, no token injected
+    assert channel.url() == "https://conda.anaconda.org/channel-name/notices.json"
+
+    # with credentials + token: token is injected and filename is still preserved
+    channel.token = "tk-12345678-abcdefgh"
+    assert (
+        channel.url(with_credentials=True)
+        == "https://conda.anaconda.org/t/tk-12345678-abcdefgh/channel-name/notices.json"
+    )
+
+    # channeldata.json without a platform subdir behaves the same way
+    channel2 = Channel("https://conda.anaconda.org/channel-name/channeldata.json")
+    assert channel2.platform is None
+    assert channel2.package_filename == "channeldata.json"
+    assert channel2.url() == "https://conda.anaconda.org/channel-name/channeldata.json"
+
+
+@pytest.mark.parametrize(
+    "filename",
+    ("repodata_shards.msgpack.zst", f"{'a' * 64}.msgpack.zst"),
+    ids=("index", "shard"),
+)
+@pytest.mark.parametrize("platform", (None, "linux-64"))
+def test_url_with_credentials_preserves_shard_filenames(
+    filename: str, platform: str | None
+) -> None:
+    """Preserve shard filenames with and without a platform (#16637)."""
+    subpath = f"{platform}/{filename}" if platform else filename
+    url = f"https://conda.anaconda.org/conda-forge/{subpath}"
+    channel = Channel(url)
+
+    assert channel.name == "conda-forge"
+    assert channel.platform == platform
+    assert channel.package_filename == filename
+    assert channel.url() == url
+
+    channel.token = "example-token"
+    assert channel.url() == url
+    assert channel.url(with_credentials=True) == (
+        f"https://conda.anaconda.org/t/example-token/conda-forge/{subpath}"
+    )
 
 
 def test_basic_multichannel():

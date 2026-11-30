@@ -6,6 +6,7 @@ import sys
 import warnings
 from argparse import ArgumentParser, _StoreAction, _StoreTrueAction
 from contextlib import nullcontext
+from inspect import isgeneratorfunction
 from types import ModuleType
 from typing import TYPE_CHECKING
 
@@ -116,6 +117,25 @@ def test_class(
 
         with pytest.warns(warning, match=message):
             assert Foo()
+
+
+@parametrize_dev
+def test_generator(
+    deprecated: DeprecationHandler,
+    warning: type[Warning] | None,
+    message: str | None,
+) -> None:
+    """A deprecated generator function stays a generator (e.g. pytest yield-fixtures)."""
+    with nullcontext() if warning else pytest.raises(DeprecatedError):
+
+        @deprecated("2.0", "3.0")
+        def foo():
+            yield True
+
+        assert isgeneratorfunction(foo)
+
+        with pytest.warns(warning, match=message):
+            assert list(foo()) == [True]
 
 
 @parametrize_dev
@@ -320,10 +340,23 @@ def test_get_module() -> None:
     assert fullname == __name__
 
 
-def test_version_fallback() -> None:
-    """Test that conda can run even if deprecations can't parse the version."""
-    deprecated = DeprecationHandler(None)  # type: ignore[arg-type]
+@pytest.mark.parametrize(
+    "version",
+    [
+        pytest.param(None, id="none"),
+        # packaging raises InvalidVersion for non-PEP 440 strings (any packaging version)
+        pytest.param("not a valid version", id="invalid-string"),
+    ],
+)
+def test_version_fallback(version: str | None) -> None:
+    """Unparseable versions fall back so conda can still run.
+
+    packaging <26 raised TypeError for non-strings (e.g. None); packaging >=26.3
+    raises InvalidVersion instead (pypa/packaging#1319). Invalid strings have
+    always raised InvalidVersion.
+    """
+    deprecated = DeprecationHandler(version)  # type: ignore[arg-type]
     assert deprecated._version_less_than("0")
     assert deprecated._version_tuple is None
-    version: Version = deprecated._version_object  # type: ignore[assignment]
-    assert version.major == version.minor == version.micro == 0
+    version_obj: Version = deprecated._version_object  # type: ignore[assignment]
+    assert version_obj.major == version_obj.minor == version_obj.micro == 0

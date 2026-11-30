@@ -4,7 +4,7 @@
 
 from functools import cache
 from logging import getLogger
-from os import W_OK, access
+from os import W_OK, PathLike, access, stat
 from os.path import basename, dirname, isdir, isfile, join
 from uuid import uuid4
 
@@ -39,6 +39,15 @@ def file_path_is_writable(path) -> bool:
 
 
 @cache
+def paths_on_same_device(left: str | PathLike[str], right: str | PathLike[str]) -> bool:
+    """Return whether two paths reside on the same filesystem device."""
+    try:
+        return stat(left).st_dev == stat(right).st_dev
+    except OSError:
+        return False
+
+
+@cache
 def hardlink_supported(source_file, dest_dir):
     test_file = join(dest_dir, f".tmp.{basename(source_file)}.{str(uuid4())[:8]}")
     if not isfile(source_file):
@@ -52,7 +61,9 @@ def hardlink_supported(source_file, dest_dir):
     try:
         # BeeGFS is a file system that does not support hard links between files in different
         # directories. Sometimes a soft link will be created with the hard link system call.
-        create_link(source_file, test_file, LinkType.hardlink, force=True)
+        create_link(
+            source_file, test_file, LinkType.hardlink, force=True, fallback_copy=False
+        )
         is_supported = not islink(test_file)
         if is_supported:
             log.log(TRACE, "hard link supported for %s => %s", source_file, dest_dir)

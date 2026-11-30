@@ -27,7 +27,6 @@ from .cli.helpers import (  # noqa: F401
     add_parser_prefix,
 )
 from .common import compat  # noqa: F401
-from .common.serialize.json import CondaJSONEncoder
 from .common.toposort import _toposort  # noqa: F401
 from .core.index import (
     Index,
@@ -45,6 +44,7 @@ from .exceptions import (
     LockError,
     PaddingError,
     PathNotFoundError,
+    ResolvePackageNotFound,
     UnsatisfiableError,
 )
 from .gateways.connection.download import TmpDownload  # noqa: F401
@@ -58,19 +58,50 @@ from .misc import untracked, walk_prefix  # noqa: F401
 from .models.channel import Channel, get_conda_build_local_url  # noqa: F401
 from .models.dist import Dist
 from .models.enums import FileMode, PathEnum  # noqa: F401
+from .models.match_spec import MatchSpec
 from .models.version import VersionOrder, normalized_version  # noqa: F401
-from .resolve import (  # noqa: F401
-    MatchSpec,
-    Resolve,
-    ResolvePackageNotFound,
-    Unsatisfiable,
-)
 from .utils import human_bytes, url_path  # noqa: F401
 
 reset_context()  # initialize context when conda.exports is imported
 
 
-NoPackagesFound = NoPackagesFoundError = ResolvePackageNotFound
+def _resolve():
+    from . import resolve
+
+    return resolve
+
+
+deprecated.constant(
+    "27.3",
+    "27.9",
+    "Resolve",
+    factory=lambda: _resolve().Resolve,
+    addendum="Use `conda-pycosat-solver` instead.",
+)
+deprecated.constant(
+    "27.3",
+    "27.9",
+    "ResolvePackageNotFound",
+    ResolvePackageNotFound,
+    addendum="Use `conda.exceptions.ResolvePackageNotFound` instead.",
+)
+deprecated.constant(
+    "27.3",
+    "27.9",
+    "NoPackagesFound",
+    ResolvePackageNotFound,
+    addendum="Use `conda.exceptions.ResolvePackageNotFound` instead.",
+)
+deprecated.constant(
+    "27.3",
+    "27.9",
+    "NoPackagesFoundError",
+    ResolvePackageNotFound,
+    addendum="Use `conda.exceptions.ResolvePackageNotFound` instead.",
+)
+del ResolvePackageNotFound
+
+
 non_x86_linux_machines = non_x86_machines
 arch_name = context.arch_name
 binstar_upload = context.anaconda_upload
@@ -92,15 +123,6 @@ LinkError = LinkError
 CondaOSError = CondaOSError
 # Replacements for six exports for compatibility
 
-
-deprecated.constant(
-    "26.3",
-    "26.9",
-    "EntityEncoder",
-    CondaJSONEncoder,
-    addendum="Use `conda.common.serialize.json.CondaJSONEncoder` instead.",
-)
-del CondaJSONEncoder
 
 deprecated.constant(
     "26.9",
@@ -271,6 +293,13 @@ deprecated.constant(
     "26.9",
     "27.3",
     "UnsatisfiableError",
+    UnsatisfiableError,
+    addendum="Use `conda.exceptions.UnsatisfiableError` instead.",
+)
+deprecated.constant(
+    "27.3",
+    "27.9",
+    "Unsatisfiable",
     UnsatisfiableError,
     addendum="Use `conda.exceptions.UnsatisfiableError` instead.",
 )

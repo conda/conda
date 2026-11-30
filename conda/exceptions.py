@@ -74,7 +74,20 @@ class ResolvePackageNotFound(CondaError):
         super().__init__(message)
 
 
-NoPackagesFound = NoPackagesFoundError = ResolvePackageNotFound
+deprecated.constant(
+    "27.3",
+    "27.9",
+    "NoPackagesFound",
+    ResolvePackageNotFound,
+    addendum="Use `conda.exceptions.ResolvePackageNotFound` instead.",
+)
+deprecated.constant(
+    "27.3",
+    "27.9",
+    "NoPackagesFoundError",
+    ResolvePackageNotFound,
+    addendum="Use `conda.exceptions.ResolvePackageNotFound` instead.",
+)
 
 
 class LockError(CondaError, OSError):
@@ -456,8 +469,55 @@ class PaddingError(CondaError):
 
 
 class LinkError(CondaError):
-    def __init__(self, message: str):
-        super().__init__(message)
+    def __init__(self, message: str, **kwargs):
+        super().__init__(message, **kwargs)
+
+
+class LinkSourceNotFoundError(CondaError):
+    """Raised when the source of a link does not exist.
+
+    Carries the missing ``src`` path so callers can remediate without parsing
+    the error message.  Unlike :class:`PathNotFoundError`, the source is
+    expected to be an already-extracted package file, so a missing source
+    usually points at a corrupt package cache entry to clean up.
+
+    Raised by :func:`~conda.gateways.disk.create.create_link`, which is not
+    package-cache specific, so the ``conda clean --packages`` advice in the
+    message does not fit every caller.
+    """
+
+    def __init__(self, src: str, **kwargs):
+        self.src = src
+        super().__init__(
+            f"Cannot link a source that does not exist. {src}\n"
+            "Running `conda clean --packages` may resolve your problem.",
+            **kwargs,
+        )
+
+
+class LinkScriptError(LinkError):
+    """Raised when a pre-link or post-link script exits non-zero.
+
+    Carries structured information about the failure (the script's ``action``,
+    the ``prec`` it ran for and the ``path`` of the script) so callers can
+    dispatch on the type and fields instead of parsing the message.
+
+    Failing unlink scripts only log a warning and report failure by returning
+    ``False``, so ``action`` is always ``"pre-link"`` or ``"post-link"``.
+    """
+
+    def __init__(
+        self,
+        message: str,
+        action: str,
+        prec: PackageRecord,
+        path: str,
+        **kwargs,
+    ):
+        self.action = action
+        self.prec = prec
+        self.path = path
+        super().__init__(message, **kwargs)
 
 
 class CondaOSError(CondaError, OSError):
@@ -538,6 +598,7 @@ class UnavailableInvalidChannel(ChannelError):
         channel: Channel | str,
         status_code: str | int,
         response: requests.models.Response | None = None,
+        shards_only_hint: bool = False,
     ):
         from .auxlib.logz import stringify
         from .models.channel import Channel
@@ -593,6 +654,19 @@ class UnavailableInvalidChannel(ChannelError):
 
         self.status_code = status_code
 
+        guidance = None
+        # Hint user to enable shards when channel is shards only
+        if shards_only_hint:
+            guidance = {
+                "cause": "This channel appears to provide only sharded repodata.",
+                "hints": [
+                    {
+                        "text": "Enable shards with `conda config --set repodata_use_shards true` or pass `--repodata-use-shards`",
+                        "hint_code": "enable_repodata_shards",
+                    }
+                ],
+            }
+
         super().__init__(
             f"HTTP {status_code} {reason} for channel {channel_name} <{channel_url}>\n\n{message}",
             channel_name=channel_name,
@@ -601,6 +675,7 @@ class UnavailableInvalidChannel(ChannelError):
             reason=reason,
             response_details=stringify(response, content_max_len=1024) or "",
             json=body,
+            guidance=guidance,
         )
 
 
@@ -1731,9 +1806,81 @@ def maybe_raise(error: BaseException, context: Context):
         raise error
 
 
+def _get_errors(exc_val: BaseException) -> Iterable[BaseException]:
+    """Yield non-container errors, flattening nested ``CondaMultiError``s."""
+    if isinstance(exc_val, CondaMultiError):
+        for error in exc_val.errors:
+            yield from _get_errors(error)
+    else:
+        yield exc_val
+
+
+def _get_guidance(error: CondaError) -> ErrorGuidance | None:
+    """Combine core guidance with plugin hints for a leaf ``CondaError``."""
+    from ._private.exception_guidance import ErrorGuidance
+    from .base.context import context
+
+    guidance = error.guidance
+    try:
+        plugin_hints = context.plugin_manager.get_error_hints(error)
+    except BaseException:
+        log.debug("Failed to collect error hint plugins", exc_info=True)
+        plugin_hints = ()
+
+    # no plugin hints, return guidance (or None) as is
+    if not plugin_hints:
+        return guidance
+
+    # merge plugin hints with existing guidance or create a new instance
+    if guidance is not None:
+        return guidance.with_hints(plugin_hints)
+    return ErrorGuidance.from_hints(plugin_hints)
+
+
+def _format_leaf_errors(leaves: Iterable[BaseException]) -> str:
+    """Format each leaf error for human output with its own guidance."""
+    parts: list[str] = []
+    for error in leaves:
+        guidance = _get_guidance(error) if isinstance(error, CondaError) else None
+        if guidance is not None:
+            parts.append(guidance.format(error))
+        elif isinstance(error, EnvironmentError) and not isinstance(error, CondaError):
+            parts.append(str(error))
+        else:
+            # Prefer ``__repr__`` over ``repr()``; see ``CondaMultiError.__repr__``.
+            parts.append(error.__repr__())
+    return "\n\n".join(parts)
+
+
+def _json_error_map(error: BaseException) -> dict[str, Any]:
+    """Build JSON error map with print-time guidance (leaf errors only)."""
+    if isinstance(error, CondaMultiError):
+        # Container: no guidance key; recurse into nested errors.
+        return {
+            "exception_type": str(type(error)),
+            "exception_name": error.__class__.__name__,
+            "errors": tuple(_json_error_map(e) for e in error.errors),
+            "error": "Multiple Errors Encountered.",
+        }
+    if isinstance(error, CondaError):
+        error_map = error.dump_map()
+        guidance = _get_guidance(error)
+        if guidance is not None:
+            error_map["guidance"] = guidance.__json__()
+        else:
+            error_map.pop("guidance", None)
+        return error_map
+    return {
+        "exception_type": str(type(error)),
+        "exception_name": type(error).__name__,
+        "message": str(error),
+        "error": repr(error),
+    }
+
+
 def print_conda_exception(exc_val: CondaError, exc_tb: TracebackType | None = None):
     from .base.context import context
-    from .common.serialize.json import dumps as json_dumps
+    from .common.serialize import json
 
     rc = getattr(exc_val, "return_code", None)
     if context.debug or (not isinstance(exc_val, DryRunExit) and context.info):
@@ -1744,36 +1891,15 @@ def print_conda_exception(exc_val: CondaError, exc_tb: TracebackType | None = No
         if isinstance(exc_val, DryRunExit):
             return
 
-    guidance = exc_val.guidance
-    try:
-        plugin_hints = context.plugin_manager.get_error_hints(exc_val)
-    except BaseException:
-        log.debug("Failed to collect error hint plugins", exc_info=True)
-        plugin_hints = ()
-    if guidance is not None:
-        guidance = guidance.with_hints(plugin_hints)
-    elif plugin_hints:
-        from ._private.exception_guidance import ErrorGuidance
-
-        guidance = ErrorGuidance.from_hints(plugin_hints)
-
     if context.json:
         from .gateways.streams import stderr, stdout
 
-        error_map = exc_val.dump_map()
-        if guidance is not None:
-            error_map["guidance"] = guidance.__json__()
-        else:
-            error_map.pop("guidance", None)
-        exc_json = json_dumps(error_map, sort_keys=True)
+        exc_json = json.dumps(_json_error_map(exc_val), sort_keys=True)
         (stdout if rc else stderr)(f"{exc_json}\n")
     else:
         from .gateways.streams import stderr
 
-        if guidance is not None:
-            stderr(f"\n{guidance.format(exc_val)}\n")
-        else:
-            stderr(f"\n{exc_val!r}\n")
+        stderr(f"\n{_format_leaf_errors(_get_errors(exc_val))}\n")
 
 
 def _format_exc(

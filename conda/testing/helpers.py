@@ -7,7 +7,7 @@ from __future__ import annotations
 import os
 import subprocess
 import sys
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from functools import cache
 from os.path import abspath, dirname, join
 from pathlib import Path
@@ -23,12 +23,12 @@ from ..common.io import captured as common_io_captured
 from ..common.serialize import json
 from ..core.prefix_data import PrefixData
 from ..core.subdir_data import SubdirData
+from ..deprecations import deprecated
 from ..gateways.disk.delete import rm_rf
 from ..gateways.disk.read import lexists
 from ..history import History
 from ..models.channel import Channel
 from ..models.records import PackageRecord, PrefixRecord
-from ..resolve import Resolve
 
 # The default value will only work if we have installed conda in development mode!
 TEST_DATA_DIR = os.environ.get(
@@ -59,6 +59,17 @@ def raises(exception, func, string=None):
     raise Exception(f"did not raise, gave {a}")
 
 
+def deprecated_import(module: str):
+    """Assert a module's import-time deprecation warning, but only on first import.
+
+    A module-level ``deprecated.module(...)`` warning fires once, on first import.
+    If something else already imported the module first (e.g. test collection or an
+    earlier test), asserting ``pytest.deprecated_call()`` again would fail. Use this
+    instead of bare ``pytest.deprecated_call()`` around deprecated module imports.
+    """
+    return pytest.deprecated_call() if module not in sys.modules else nullcontext()
+
+
 @contextmanager
 def captured(disallow_stderr=True):
     # same as common.io.captured but raises Exception if unexpected output was written to stderr
@@ -71,17 +82,20 @@ def captured(disallow_stderr=True):
             raise Exception(f"Got stderr output: {c.stderr}")
 
 
+@deprecated("27.3", "27.9", addendum="Use a plain `assert` instead.")
 def assert_equals(a, b, output=""):
     output = f"{a.lower()!r} != {b.lower()!r}" + "\n\n" + output
     assert a.lower() == b.lower(), output
 
 
+@deprecated("27.3", "27.9", addendum="Use a plain `assert` instead.")
 def assert_not_in(a, b, output=""):
     assert a.lower() not in b.lower(), (
         f"{output} {a.lower()!r} should not be found in {b.lower()!r}"
     )
 
 
+@deprecated("27.3", "27.9", addendum="Use a plain `assert` instead.")
 def assert_in(a, b, output=""):
     assert a.lower() in b.lower(), (
         f"{output} {a.lower()!r} cannot be found in {b.lower()!r}"
@@ -120,6 +134,11 @@ def tempdir():
             rm_rf(prefix)
 
 
+@deprecated(
+    "27.3",
+    "27.9",
+    addendum="Use `conda.models.records.PackageRecord.from_objects` instead.",
+)
 def supplement_index_with_repodata(index, repodata, channel, priority):
     repodata_info = repodata["info"]
     arch = repodata_info.get("arch")
@@ -144,6 +163,7 @@ def supplement_index_with_repodata(index, repodata, channel, priority):
         index[rec] = rec
 
 
+@deprecated("27.3", "27.9")
 def add_feature_records_legacy(index):
     all_features = set()
     for rec in index.values():
@@ -259,6 +279,9 @@ def _get_index_r_base(
     add_pip=False,
     merge_noarch=False,
 ):
+    with deprecated_import("conda.resolve"):
+        from ..resolve import Resolve
+
     if isinstance(json_filename_or_packages, (str, os.PathLike)):
         with open(join(TEST_DATA_DIR, json_filename_or_packages)) as fi:
             all_packages = json.load(fi)

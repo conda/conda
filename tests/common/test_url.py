@@ -7,6 +7,8 @@ from typing import NamedTuple
 
 import pytest
 
+from conda.base.constants import KNOWN_SUBDIRS
+from conda.base.context import context
 from conda.common.url import (
     Url,
     add_username_and_password,
@@ -14,12 +16,152 @@ from conda.common.url import (
     is_ipv6_address,
     is_url,
     maybe_add_auth,
+    split_conda_url_easy_parts,
+    split_platform,
     split_scheme_auth_token,
     url_to_s3_info,
     urlparse,
 )
 
 log = getLogger(__name__)
+
+
+@pytest.mark.parametrize(
+    "url,expected_url,platform",
+    [
+        (
+            "file:///tmp/example/osx-arm64/conda-bld",
+            "file:///tmp/example/osx-arm64/conda-bld",
+            None,
+        ),
+        (
+            "file:///tmp/example/osx-arm64/conda-bld/",
+            "file:///tmp/example/osx-arm64/conda-bld",
+            None,
+        ),
+        (
+            "file:///tmp/example/osx-arm64/conda-bld/osx-arm64",
+            "file:///tmp/example/osx-arm64/conda-bld",
+            "osx-arm64",
+        ),
+        (
+            "file:///tmp/example/osx-arm64/conda-bld/noarch/",
+            "file:///tmp/example/osx-arm64/conda-bld",
+            "noarch",
+        ),
+        (
+            "https://example.test/linux-64-backup/channel/linux-64",
+            "https://example.test/linux-64-backup/channel",
+            "linux-64",
+        ),
+        (
+            "https://example.test/channel/LINUX-64",
+            "https://example.test/channel",
+            "LINUX-64",
+        ),
+        ("defaults/linux-64", "defaults", "linux-64"),
+        (
+            "https://example.test/channel?source=/linux-64",
+            "https://example.test/channel?source=/linux-64",
+            None,
+        ),
+        (
+            "https://example.test/channel#linux-64/noarch",
+            "https://example.test/channel#linux-64/noarch",
+            None,
+        ),
+        (
+            "https://example.test/channel/linux-64?source=/noarch#fragment",
+            "https://example.test/channel?source=/noarch#fragment",
+            "linux-64",
+        ),
+    ],
+)
+def test_split_platform_preserves_parent_directories(url, expected_url, platform):
+    assert split_platform(KNOWN_SUBDIRS, url) == (expected_url, platform)
+
+
+@pytest.mark.parametrize(
+    "filename",
+    [
+        "package-1.0-0.conda",
+        "package-1.0-0.tar.bz2",
+        "repodata.json",
+        "repodata.json.zst",
+        "repodata_shards.msgpack.zst",
+    ],
+)
+def test_split_platform_before_filename(filename):
+    url = f"https://example.test/linux-64/channel/noarch/{filename}"
+    assert split_platform(KNOWN_SUBDIRS, url) == (
+        f"https://example.test/linux-64/channel/{filename}",
+        "noarch",
+    )
+
+
+@pytest.mark.parametrize(
+    "suffix,platform,filename,path,query",
+    [
+        ("/channel", None, None, "/channel", ""),
+        ("/channel/linux-64", "linux-64", None, "/channel", ""),
+        ("/channel.json/linux-64", "linux-64", "channel.json", "", ""),
+        ("/linux-64/conda-bld", None, None, "/linux-64/conda-bld", ""),
+        (
+            "/linux-64/conda-bld/noarch/package-1.0-0.conda",
+            "noarch",
+            "package-1.0-0.conda",
+            "/linux-64/conda-bld",
+            "",
+        ),
+        (
+            "/channel/noarch/repodata.json.zst",
+            "noarch",
+            "repodata.json.zst",
+            "/channel",
+            "",
+        ),
+        (
+            "/channel/noarch/package-1.0-0.conda?download=1",
+            "noarch",
+            None,
+            "/channel/package-1.0-0.conda",
+            "download=1",
+        ),
+        (
+            "/channel/noarch/package-1.0-0.conda#fragment",
+            "noarch",
+            None,
+            "/channel/package-1.0-0.conda",
+            "",
+        ),
+        (
+            "/channel/noarch?filename=repodata.json",
+            "noarch",
+            "channel?filename=repodata.json",
+            "",
+            "",
+        ),
+    ],
+)
+def test_split_conda_url_preserves_parts(
+    mocker, suffix, platform, filename, path, query
+):
+    url = f"https://user:pass@example.test:8443/t/test-token{suffix}"
+    split_conda_url_easy_parts(KNOWN_SUBDIRS, url)
+    extractor_discovery = mocker.spy(context.plugin_manager, "get_package_extractors")
+
+    assert split_conda_url_easy_parts(KNOWN_SUBDIRS, url) == (
+        "https",
+        "user:pass",
+        "test-token",
+        platform,
+        filename,
+        "example.test",
+        8443,
+        path,
+        query,
+    )
+    assert extractor_discovery.call_count <= 1
 
 
 def test_maybe_add_auth():
@@ -86,18 +228,30 @@ class UrlTest(NamedTuple):
     password: str = None
     hostname: str = None
     port: int | str = None
+    netloc: str = None
 
 
 URLPARSE_TEST_DATA = [
     (
         "192.168.1.1:8080/path/to/resource",
-        UrlTest(scheme="", hostname="192.168.1.1", port=8080, path="/path/to/resource"),
+        UrlTest(
+            scheme="",
+            hostname="192.168.1.1",
+            port=8080,
+            path="/path/to/resource",
+            netloc="192.168.1.1:8080",
+        ),
     ),
     (
         "https://conda.io/happy/path",
-        UrlTest(scheme="https", hostname="conda.io", path="/happy/path"),
+        UrlTest(
+            scheme="https", hostname="conda.io", path="/happy/path", netloc="conda.io"
+        ),
     ),
-    ("file:///opt/happy/path", UrlTest(scheme="file", path="/opt/happy/path")),
+    (
+        "file:///opt/happy/path",
+        UrlTest(scheme="file", path="/opt/happy/path", netloc=None),
+    ),
     (
         "https://u:p@conda.io/t/x1029384756/more/path",
         UrlTest(
@@ -106,6 +260,7 @@ URLPARSE_TEST_DATA = [
             path="/t/x1029384756/more/path",
             username="u",
             password="p",
+            netloc="conda.io",
         ),
     ),
 ]
@@ -148,7 +303,10 @@ URL_OBJ_UNPARSE_DATA = [
 @pytest.mark.parametrize("test_url_obj, expected_url", URL_OBJ_UNPARSE_DATA)
 def test_url_obj_unparse(test_url_obj, expected_url):
     """Tests the variety of object instantiations for the `conda.common.url.Url`."""
-    url_obj = Url(*test_url_obj)
+    # `netloc` is a computed property on `Url`, not a constructor argument.
+    fields = test_url_obj._asdict()
+    fields.pop("netloc")
+    url_obj = Url(**fields)
 
     assert str(url_obj) == expected_url
 

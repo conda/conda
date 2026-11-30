@@ -47,13 +47,13 @@
     @ECHO Usage: %_SCRIPT% [options]
     @ECHO.
     @ECHO Options:
-    @ECHO   /P  VERSION    Python version for the env to activate. ^(default: 3.10^)
+    @ECHO   /P  VERSION    Python version for the env to activate. ^(default: 3.11^)
     @ECHO   /I  INSTALLER  Installer to use: miniconda or miniforge, can also be defined in ~\.condarc. ^(default: miniconda^)
     @ECHO   /U             Force update packages. ^(default: update every 24 hours^)
     @ECHO   /D  PATH       Path to base env install, can also be defined in ~\.condarc.
     @ECHO                  Path is appended with Windows. ^(default: devenv^)
     @ECHO   /N             Display env to activate. ^(default: false^)
-    @ECHO   /?             Display this.
+    @ECHO(  /?             Display this.
     @EXIT /B 0
 )
 @ECHO Error: unknown option %~1 1>&2
@@ -88,7 +88,7 @@
 :SKIP_PROMPT
 
 :: fallback to default values if not set
-@IF "%_PYTHON%"=="" @SET "_PYTHON=3.10"
+@IF "%_PYTHON%"=="" @SET "_PYTHON=3.11"
 @IF "%_INSTALLER_TYPE%"=="" @SET "_INSTALLER_TYPE=miniconda"
 @IF "%_DEVENV%"=="" @SET "_DEVENV=%_SRC%\devenv"
 @IF "%_UPDATE%"=="" @SET "_UPDATE=1"
@@ -166,10 +166,10 @@
 @ECHO Downloading %_INSTALLER_TYPE%...
 @powershell.exe -NoProfile -Command "$ProgressPreference = 'SilentlyContinue'; Invoke-WebRequest -Uri '%_DOWNLOAD_URL%' -OutFile '%_INSTALLER_FILE%' | Out-Null"
 @FOR %%F IN ("%_INSTALLER_FILE%") DO @IF NOT EXIST "%%F" (
-    @ECHO Error: failed to download %_INSTALLER_TYPE% (file missing) 1>&2
+    @ECHO Error: failed to download %_INSTALLER_TYPE% ^(file missing^) 1>&2
     @EXIT /B 1
 ) ELSE IF %%~zF EQU 0 (
-    @ECHO Error: failed to download %_INSTALLER_TYPE% (file empty) 1>&2
+    @ECHO Error: failed to download %_INSTALLER_TYPE% ^(file empty^) 1>&2
     @EXIT /B 1
 )
 :DOWNLOADED
