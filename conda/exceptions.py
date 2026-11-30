@@ -1001,6 +1001,7 @@ class PackageNotInstalledError(PackagesNotFoundError):
         package_name: str | Iterable[MatchSpec | PackageRecord | str],
     ):
         from .common.io import dashlist
+        from .utils import quote_for_shell
 
         if isinstance(package_name, str):
             names = (package_name,)
