@@ -49,6 +49,7 @@ from conda.exceptions import (
     print_conda_exception,
 )
 from conda.models.match_spec import MatchSpec
+from conda.models.records import PackageRecord
 
 
 def _raise_helper(exception):
@@ -1857,6 +1858,44 @@ def test_PackageNotInstalledError_guidance_for_multiple_packages(
     assert exc.guidance.summary == expected_summary
     for package in packages:
         assert package in str(exc)
+
+
+def test_package_summaries_use_original_spec_str() -> None:
+    spec = MatchSpec("numpy >=1.26,<2")
+    channels = PackagesNotFoundInChannelsError([spec], ["https://example.com"])
+    prefix = PackageNotInstalledError("/tmp/env", [spec])
+    assert channels.guidance is not None
+    assert prefix.guidance is not None
+    assert channels.guidance.summary.startswith("numpy >=1.26,<2 ")
+    assert prefix.guidance.summary.startswith("numpy >=1.26,<2 ")
+    assert str(spec) not in channels.guidance.summary
+
+
+def test_package_summaries_use_record_name() -> None:
+    record = PackageRecord(
+        name="numpy",
+        version="1.26.0",
+        build="py311_0",
+        build_number=0,
+        channel="conda-forge",
+        subdir="win-64",
+    )
+    channels = PackagesNotFoundInChannelsError([record], ["https://example.com"])
+    prefix = PackageNotInstalledError("/tmp/env", [record])
+    assert channels.guidance is not None
+    assert prefix.guidance is not None
+    assert channels.guidance.summary.startswith("numpy is not available")
+    assert prefix.guidance.summary.startswith("numpy isn't installed")
+    assert str(record) not in channels.guidance.summary
+    assert str(record) not in prefix.guidance.summary
+
+
+def test_package_summary_falls_back_to_normalized_spec() -> None:
+    spec = MatchSpec(name="numpy", version=">=1.26,<2")
+    assert spec.original_spec_str is None
+    exc = PackagesNotFoundInChannelsError([spec], ["https://example.com"])
+    assert exc.guidance is not None
+    assert exc.guidance.summary.startswith(str(spec))
 
 
 def test_PackageNotInstalledError_guidance_quotes_prefix_with_spaces() -> None:

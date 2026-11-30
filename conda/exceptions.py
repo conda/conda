@@ -810,6 +810,17 @@ class AuthenticationError(CondaError):
     pass
 
 
+def _package_spec_str(package: MatchSpec | PackageRecord | str) -> str:
+    if isinstance(package, str):
+        return package
+    if original := getattr(package, "original_spec_str", None):
+        return original
+    # PackageRecord has to_match_spec; MatchSpec without an original uses str().
+    if hasattr(package, "to_match_spec"):
+        return package.name
+    return str(package)
+
+
 class PackagesNotFoundError(CondaError):
     """Base error for missing packages.
 
@@ -952,7 +963,7 @@ class PackagesNotFoundInChannelsError(PackagesNotFoundError):
         ):
             # The summary replaces the message in the terminal, so name what was
             # searched for. At 5+ packages, keep the bulk summary.
-            names = ", ".join(str(package) for package in self.packages)
+            names = ", ".join(_package_spec_str(package) for package in self.packages)
             verb = "is" if len(self.packages) == 1 else "are"
             self._guidance = replace(
                 self.guidance,
@@ -997,9 +1008,12 @@ class PackageNotInstalledError(PackagesNotFoundError):
             )
 
         if len(names) == 1:
-            summary = f"{names[0]} isn't installed in {prefix}. Nothing was changed."
+            summary = (
+                f"{_package_spec_str(names[0])} isn't installed in {prefix}. "
+                "Nothing was changed."
+            )
         elif len(names) < 5:
-            joined = ", ".join(str(name) for name in names)
+            joined = ", ".join(_package_spec_str(name) for name in names)
             summary = f"{joined} aren't installed in {prefix}. Nothing was changed."
         else:
             summary = (
