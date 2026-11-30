@@ -172,6 +172,9 @@ spaces or several packages are requested.
 ### Pass criteria
 
 - All three errors show a readable summary, cause and relevant next steps.
+- Prose wraps naturally in the terminal, with no forced breaks inside sentences.
+- Searched channel URLs appear on separate lines, and a blank line precedes
+  `Next steps:`. Any `use_only_tar_bz2` note appears in its own paragraph.
 - The copied prefix command works with spaces in the path.
 - The multi-package install hint produces a successful preview after adding a channel.
 - Configuration writes affect only the temporary file.
@@ -180,7 +183,7 @@ spaces or several packages are requested.
 
 ### Out of scope / notes
 
-Automated tests in `tests/test_exceptions.py` and `tests/test_cli.py` cover
-construction, serialisation and rendering. This scenario checks the displayed
-commands in real shells. It does not cover plugin-provided hints or bulk package
-summaries.
+Automated tests in `tests/test_exceptions.py` and
+`tests/_private/test_exception_guidance.py` cover construction, serialisation and
+rendering. This scenario checks the displayed commands in real shells. It does not
+cover plugin-provided hints or bulk package summaries.

@@ -147,6 +147,8 @@ class ErrorGuidance:
         if self.cause:
             lines.append(f"Cause: {self.cause.rstrip()}")
         if self.hints:
+            if self.cause:
+                lines.append("")
             hints = (f"({hint.hint_code}) {hint.text}".rstrip() for hint in self.hints)
             lines.append(f"Next steps:{dashlist(hints, indent=2)}")
         return "\n".join(lines)

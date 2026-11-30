@@ -830,30 +830,21 @@ class PackagesNotFoundError(CondaError):
         self.channel_urls = tuple(channel_urls)
 
         if channel_urls:
-            message = dals(
-                """
-                The following packages are not available from current channels:
-                %(packages_formatted)s
-
-                Current channels:
-                %(channels_formatted)s
-
-                To search for alternate channels that may provide the conda package you're
-                looking for, navigate to
-
-                    https://anaconda.org
-
-                and use the search bar at the top of the page.
-                """
+            message = (
+                "The following packages are not available from current channels:\n"
+                "%(packages_formatted)s\n\n"
+                "Current channels:\n"
+                "%(channels_formatted)s\n\n"
+                "To search for alternate channels that may provide the conda package you're "
+                "looking for, navigate to https://anaconda.org and use the search bar "
+                "at the top of the page.\n"
             )
             from .base.context import context
 
             if context.use_only_tar_bz2:
-                message += dals(
-                    """
-                    Note: 'use_only_tar_bz2' is enabled. This might be omitting some
-                    packages from the index. Set this option to 'false' and retry.
-                    """
+                message += (
+                    "\nNote: 'use_only_tar_bz2' is enabled. This might be omitting some "
+                    "packages from the index. Set this option to 'false' and retry.\n"
                 )
             packages_formatted = dashlist(packages)
             channels_formatted = dashlist(channel_urls)
@@ -962,17 +953,21 @@ class PackagesNotFoundInChannelsError(PackagesNotFoundError):
         packages: Iterable[MatchSpec | PackageRecord | str],
         channel_urls: Iterable[str],
     ):
+        from .common.io import dashlist
+
         super().__init__(packages, channel_urls=channel_urls)
         if self.guidance is not None and self.channel_urls:
             # The summary replaces the message on the terminal, so carry the
             # searched channels (and the tar_bz2 note) in the cause instead.
-            searched = ", ".join(str(url) for url in self.channel_urls)
-            cause = f"{self.guidance.cause} Searched: {searched}"
+            cause = (
+                f"{self.guidance.cause}\n\n"
+                f"Searched channels:{dashlist(self.channel_urls)}"
+            )
             from .base.context import context
 
             if context.use_only_tar_bz2:
                 cause += (
-                    " Note: 'use_only_tar_bz2' is enabled, which may omit "
+                    "\n\nNote: 'use_only_tar_bz2' is enabled, which may omit "
                     "some packages from the index."
                 )
             if len(self.packages) < 5:

@@ -386,6 +386,7 @@ def test_PackageNotFoundError(monkeypatch: MonkeyPatch, capsys: CaptureFixture) 
             "  - Potato",
             "",
             "Cause: The requested package is missing from the target environment.",
+            "",
             "Next steps:",
             "  - (check_prefix_contents) List the packages in the target environment:",
             "      conda list",
@@ -1079,6 +1080,7 @@ def test_print_conda_exception_with_guidance(
             f"RemoveError: {summary}",
             "",
             f"Cause: {cause}",
+            "",
             "Next steps:",
             f"  - ({hint_code}) {text}",
             "",
@@ -1134,6 +1136,7 @@ def test_print_conda_exception_with_plugin_hints(
             f"RemoveError: {summary}",
             "",
             f"Cause: {cause}",
+            "",
             "Next steps:",
             f"  - (do_the_thing) {text}",
             "  - (plugin_step) Plugin step.",
@@ -1327,6 +1330,7 @@ def test_print_conda_multi_error_with_nested_guidance(
             f"RemoveError: {summary}",
             "",
             f"Cause: {cause}",
+            "",
             "Next steps:",
             f"  - ({hint_code}) {text}",
             "",
@@ -1641,6 +1645,11 @@ def test_PackagesNotFoundError_few_packages_printed_output(
     assert "single-pkg" in stderr
     assert "https://repo.anaconda.org/pkgs/main" in stderr
     assert (
+        "To search for alternate channels that may provide the conda package you're "
+        "looking for, navigate to https://anaconda.org and use the search bar "
+        "at the top of the page.\n\n"
+    ) in stderr
+    assert (
         "Cause: The requested package was not found in the configured channels."
         in stderr
     )
@@ -1689,13 +1698,15 @@ def test_PackagesNotFoundInChannelsError_guidance_summary(
 
 
 @pytest.mark.parametrize("count", [1, 5])
+@pytest.mark.parametrize("use_only_tar_bz2", [True, False])
 def test_PackagesNotFoundInChannelsError_printed_output_lists_searched_channels(
     monkeypatch: MonkeyPatch,
     capsys: CaptureFixture,
     count: int,
+    use_only_tar_bz2: bool,
 ) -> None:
     monkeypatch.setenv("CONDA_JSON", "no")
-    monkeypatch.setenv("CONDA_USE_ONLY_TAR_BZ2", "false")
+    monkeypatch.setenv("CONDA_USE_ONLY_TAR_BZ2", str(use_only_tar_bz2))
     reset_context()
 
     exc = PackagesNotFoundInChannelsError(
@@ -1708,10 +1719,37 @@ def test_PackagesNotFoundInChannelsError_printed_output_lists_searched_channels(
     print_conda_exception(exc)
     stderr = capsys.readouterr().err
     assert (
-        "Searched: https://repo.anaconda.org/pkgs/main/osx-arm64, "
-        "https://repo.anaconda.org/pkgs/main/noarch" in stderr
-    )
+        "\n\nSearched channels:\n"
+        "  - https://repo.anaconda.org/pkgs/main/osx-arm64\n"
+        "  - https://repo.anaconda.org/pkgs/main/noarch\n\n"
+    ) in stderr
+    if use_only_tar_bz2:
+        assert (
+            "\n\nNote: 'use_only_tar_bz2' is enabled, which may omit "
+            "some packages from the index.\n\nNext steps:"
+        ) in stderr
+    else:
+        assert "\n\nNext steps:" in stderr
     assert "Traceback" not in stderr
+
+    monkeypatch.setenv("CONDA_JSON", "yes")
+    reset_context()
+    print_conda_exception(exc)
+    stdout, stderr = capsys.readouterr()
+    assert not stderr
+    data = json.loads(stdout)
+    assert data["channel_urls"] == [
+        "https://repo.anaconda.org/pkgs/main/osx-arm64",
+        "https://repo.anaconda.org/pkgs/main/noarch",
+    ]
+    assert (
+        "\n\nSearched channels:\n"
+        "  - https://repo.anaconda.org/pkgs/main/osx-arm64\n"
+        "  - https://repo.anaconda.org/pkgs/main/noarch"
+    ) in data["guidance"]["cause"]
+    assert (
+        "\n\nNote: 'use_only_tar_bz2' is enabled" in data["guidance"]["cause"]
+    ) is use_only_tar_bz2
 
 
 @pytest.mark.parametrize("use_only_tar_bz2", [True, False])
@@ -1868,12 +1906,18 @@ def test_PackagesNotFoundError_use_only_tar_bz2(
 
     with pytest.raises(
         PackagesNotFoundError,
-        match="use_only_tar_bz2" if use_only_tar_bz2 else "",
-    ):
+        match="use_only_tar_bz2" if use_only_tar_bz2 else None,
+    ) as error:
         raise PackagesNotFoundError(
             packages=["does-not-exist"],
             channel_urls=["https://repo.anaconda.org/pkgs/main"],
         )
+    note = (
+        "\n\nNote: 'use_only_tar_bz2' is enabled. This might be omitting some "
+        "packages from the index. Set this option to 'false' and retry."
+    )
+    assert (note in str(error.value)) is use_only_tar_bz2
+    assert (note in error.value.dump_map()["message"]) is use_only_tar_bz2
 
 
 def test_proxy_error_default_message() -> None:
