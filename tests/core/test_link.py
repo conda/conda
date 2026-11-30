@@ -1,20 +1,31 @@
 # Copyright (C) 2012 Anaconda, Inc
 # SPDX-License-Identifier: BSD-3-Clause
 
+from os.path import isdir
+from shutil import copytree
 from types import SimpleNamespace
 
 import pytest
 
 from conda.base.context import context, reset_context
-from conda.common.compat import on_win
+from conda.common.compat import on_mac, on_win
 from conda.common.path import BIN_DIRECTORY
-from conda.core import link
+from conda.core import link, path_actions
 from conda.core.link import PrefixSetup, UnlinkLinkTransaction
+from conda.core.package_cache_data import PackageCacheData
 from conda.core.path_actions import BulkClonePathAction, RemoveLinkedPackageRecordAction
 from conda.core.prefix_data import PrefixData
 from conda.exceptions import LinkError, LinkScriptError, RemoveError
+from conda.gateways.disk.create import write_as_json_to_file
+from conda.gateways.disk.read import compute_sum
 from conda.models.enums import LinkType, NoarchType, PathEnum
-from conda.models.records import PackageRecord, PrefixRecord
+from conda.models.records import (
+    PackageCacheRecord,
+    PackageRecord,
+    PathDataV1,
+    PathsData,
+    PrefixRecord,
+)
 
 
 def test_make_unlink_actions_uses_prefix_record_json_filename_for_conda_meta():
@@ -91,6 +102,98 @@ def test_aggregate_link_actions_uses_directory_clone(monkeypatch):
 
     assert len(actions) == 1
     assert isinstance(actions[0], BulkClonePathAction)
+
+
+@pytest.mark.parametrize(
+    "native_clone",
+    (
+        pytest.param(False, id="copytree"),
+        pytest.param(
+            True,
+            marks=pytest.mark.skipif(not on_mac, reason="clonefile requires macOS"),
+            id="clonefile",
+        ),
+    ),
+)
+def test_transaction_clones_package_and_records_files(
+    tmp_path, tmp_pkgs_dir, empty_env, monkeypatch, mocker, native_clone
+):
+    package_dir = tmp_pkgs_dir / "demo-1.0-0"
+    (package_dir / "info").mkdir(parents=True)
+    (package_dir / "lib/demo").mkdir(parents=True)
+    contents = {"lib/demo/one.txt": "one", "lib/demo/two.txt": "two"}
+    paths = []
+    for short_path, text in contents.items():
+        source = package_dir / short_path
+        source.write_text(text)
+        paths.append(
+            PathDataV1(
+                _path=short_path,
+                path_type=PathEnum.hardlink,
+                sha256=compute_sum(source, "sha256"),
+                size_in_bytes=source.stat().st_size,
+            )
+        )
+    record = PackageCacheRecord(
+        name="demo",
+        version="1.0",
+        build="0",
+        build_number=0,
+        subdir=context.subdir,
+        channel="https://example.com/channel",
+        url=f"https://example.com/channel/{context.subdir}/demo-1.0-0.conda",
+        fn="demo-1.0-0.conda",
+        extracted_package_dir=str(package_dir),
+        package_tarball_full_path=str(tmp_pkgs_dir / "demo-1.0-0.conda"),
+    )
+    write_as_json_to_file(package_dir / "info/index.json", record)
+    write_as_json_to_file(
+        package_dir / "info/paths.json", PathsData(paths_version=1, paths=paths)
+    )
+    PackageCacheData(tmp_pkgs_dir).insert(record)
+    monkeypatch.setenv("CONDA_ALWAYS_COPY", "true")
+    reset_context()
+    if native_clone:
+        if not path_actions.clone_directory(
+            str(package_dir / "lib"), str(tmp_path / "clone-probe")
+        ):
+            pytest.skip("filesystem does not support recursive clonefile")
+    else:
+        mocker.patch.object(link, "clone_file_supported", return_value=True)
+        mocker.patch(
+            "conda.gateways.disk.create._clone_file",
+            side_effect=lambda source, target: (
+                isdir(source) and copytree(source, target) is not None
+            ),
+        )
+    clone = mocker.spy(path_actions, "clone_directory")
+    transaction = UnlinkLinkTransaction(
+        PrefixSetup(str(empty_env), (), (record,), (), ("demo",), ())
+    )
+
+    transaction.execute()
+
+    clone.assert_called_once_with(str(package_dir / "lib"), str(empty_env / "lib"))
+    assert clone.spy_return is True
+    assert {
+        path.relative_to(empty_env).as_posix(): path.read_text()
+        for path in (empty_env / "lib").rglob("*")
+        if path.is_file()
+    } == contents
+    prefix_data = PrefixData(empty_env)
+    prefix_data.reload()
+    installed = prefix_data.get("demo")
+    assert set(installed.files) == set(contents)
+    assert installed.link.type == LinkType.copy
+    assert {path.path for path in installed.paths_data.paths} == set(contents)
+    for path in installed.paths_data.paths:
+        assert path.path_type == PathEnum.hardlink
+        assert (
+            path.sha256
+            == path.sha256_in_prefix
+            == compute_sum(empty_env / path.path, "sha256")
+        )
+        assert path.size_in_bytes == (empty_env / path.path).stat().st_size
 
 
 def test_calculate_change_report_revised_variant():
