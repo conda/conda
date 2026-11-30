@@ -388,14 +388,14 @@ def test_PackageNotFoundError(monkeypatch: MonkeyPatch, capsys: CaptureFixture) 
             "",
             "  - Potato",
             "",
-            "Cause: The requested package is missing from the target environment.",
+            "Cause: This request did not search any channel, so it can only match packages that are already installed.",
             "",
             "Next steps:",
-            "  - (check_prefix_contents) List the packages in the target environment:",
-            "      conda list",
-            "  - (check_target_prefix) Confirm this is the environment you meant to target:",
+            "  - (check_prefix_contents) Inspect a specific environment:",
+            "      conda list -p <prefix>",
+            "  - (check_target_prefix) See which environments were searched:",
             "      conda info --envs",
-            "  - (check_package_name) Check that the package name is spelled correctly.",
+            "  - (check_package_name) Double-check the spelling of the package name.",
             "",
             "",
         )
@@ -1661,7 +1661,8 @@ def test_PackagesNotFoundError_guidance_without_channels() -> None:
     # No summary on purpose: the message stays the headline
     assert exc.guidance.summary is None
     assert exc.guidance.cause == (
-        "The requested package is missing from the target environment."
+        "This request did not search any channel, so it can only match packages "
+        "that are already installed."
     )
     assert exc.dump_map()["guidance"]["hint_codes"] == (
         "check_prefix_contents",
@@ -1811,7 +1812,8 @@ def test_PackagesNotFoundInChannelsError_no_channels_uses_parent_guidance() -> N
     assert exc.guidance is not None
     assert exc.guidance.summary is None
     assert exc.guidance.cause == (
-        "The requested package is missing from the target environment."
+        "This request did not search any channel, so it can only match packages "
+        "that are already installed."
     )
 
 

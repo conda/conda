@@ -898,32 +898,28 @@ class PackagesNotFoundError(CondaError):
         else:
             # No channels searched, no prefix known: generic guidance, and
             # no summary so the message stays the headline.
-            if len(self.packages) == 1:
-                cause = "The requested package is missing from the target environment."
-            else:
-                cause = (
-                    f"{len(self.packages)} requested packages are missing from "
-                    "the target environment."
-                )
             guidance = {
-                "cause": cause,
+                "cause": (
+                    "This request did not search any channel, so it can only "
+                    "match packages that are already installed."
+                ),
                 "hints": [
                     {
                         "text": (
-                            "List the packages in the target environment:\n"
-                            "      conda list"
+                            "Inspect a specific environment:\n"
+                            "      conda list -p <prefix>"
                         ),
                         "hint_code": "check_prefix_contents",
                     },
                     {
                         "text": (
-                            "Confirm this is the environment you meant to target:\n"
+                            "See which environments were searched:\n"
                             "      conda info --envs"
                         ),
                         "hint_code": "check_target_prefix",
                     },
                     {
-                        "text": "Check that the package name is spelled correctly.",
+                        "text": "Double-check the spelling of the package name.",
                         "hint_code": "check_package_name",
                     },
                 ],
