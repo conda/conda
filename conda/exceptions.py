@@ -830,21 +830,24 @@ class PackagesNotFoundError(CondaError):
         self.channel_urls = tuple(channel_urls)
 
         if channel_urls:
-            message = (
-                "The following packages are not available from current channels:\n"
-                "%(packages_formatted)s\n\n"
-                "Current channels:\n"
-                "%(channels_formatted)s\n\n"
-                "To search for alternate channels that may provide the conda package you're "
-                "looking for, navigate to https://anaconda.org and use the search bar "
-                "at the top of the page.\n"
+            message = dals(
+                """
+                The following packages are not available from current channels:
+                %(packages_formatted)s
+
+                Current channels:
+                %(channels_formatted)s
+
+                To search for alternate channels that may provide the conda package you're looking for, navigate to https://anaconda.org and use the search bar at the top of the page.
+                """
             )
             from .base.context import context
 
             if context.use_only_tar_bz2:
-                message += (
-                    "\nNote: 'use_only_tar_bz2' is enabled. This might be omitting some "
-                    "packages from the index. Set this option to 'false' and retry.\n"
+                message += "\n" + dals(
+                    """
+                    Note: 'use_only_tar_bz2' is enabled. This might be omitting some packages from the index. Set this option to 'false' and retry.
+                    """
                 )
             packages_formatted = dashlist(packages)
             channels_formatted = dashlist(channel_urls)
