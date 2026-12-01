@@ -4,119 +4,196 @@ Move user packages out of base before protecting it.
 
 ### Why
 
-Base protection replaces `default` and removes packages from base. Check that users can review the plan before confirming and keep working with the same package versions and builds in `default`, with conda and its plugins in base.
+Base protection replaces `default` and removes packages from base. Check that users see those changes before confirming and can keep working in `default`, with conda and its plugins in base.
 
 ### Platforms
 
-- [ ] Windows
-- [ ] macOS
-- [ ] Linux
+- [ ] Linux: full migration and pip follow-up below
+- [ ] macOS: short native-shell check below
+- [ ] Windows: short native-shell check below
 
 ### Prerequisites
 
-These expectations apply to a conda-self release containing the new migration feature. Before that release, run this story only with a candidate conda-self build containing the complete stack below. Updating conda alone does not enable this behavior.
+These expectations apply to a conda-self release containing the new migration feature. Before that release, use a candidate conda-self conda package containing [stack #232](https://github.com/conda/conda-self/stack/232), through [PR #227](https://github.com/conda/conda-self/pull/227). Updating conda alone does not enable this behavior.
 
-- Use a disposable conda installation with an isolated test-user home, shell initialization, and `.condarc`. The migration replaces `default` and changes the user's default activation setting.
-- Install a conda build with native plugin management and conda-self as a conda package containing the complete [stack #232](https://github.com/conda/conda-self/stack/232), through [PR #227](https://github.com/conda/conda-self/pull/227). The migration rejects pip or editable installations of conda-self as externally installed conda plugins.
-- Use an unfrozen, writable base and channels that provide the candidate builds and example packages below. After setup, check that the candidate conda and conda-self builds are still installed.
-- Install all conda packages, including those used to bootstrap base, from channels whose package URLs contain no credentials or authentication tokens. The baseline export strips URL authentication, while the recovery snapshot preserves it.
-- Start without external Python packages or untracked Python files. Add them for the later run described below.
-- Leave `always_yes` unset or false and enable automatic environment activation for the shell check. Keep baseline files outside the installation.
+- Use a disposable installation and an isolated test-user home with shell initialization and `.condarc`. Each run starts with an unfrozen, writable base and no `default` environment.
+- Install conda with native plugin management and install conda-self as a conda package. Use channels that provide these builds and the example packages. Check that setup keeps the intended conda and conda-self builds installed.
+- All installed conda packages, including the bootstrap packages, must have URLs without credentials or authentication tokens. The baseline export strips URL authentication, while the recovery snapshot preserves it.
+- Start without pip-installed packages or untracked Python modules. Leave `always_yes` unset or false.
+
+[Travis's Dockerfile](https://github.com/conda/conda/pull/17047#pullrequestreview-6125806984) is optional Linux setup. For the current feature stack, set `CONDA_SELF_REF=c671c3b95cdb6076b1c5e5172e88305552b81a00` when building it. The default `main` ref does not contain the feature yet.
 
 ### Steps
 
-1. Install user packages and another conda plugin into base. Request `requests` explicitly to check that it remains usable in `default` even though conda also needs it.
+#### Linux: full migration
 
-   ```console
+Use one Bash session for steps 1 through 6. Stop on any unexpected command error. The files saved below stay outside the installation.
+
+1. Install the example packages, create an empty `default`, and write the two marker files. Requesting `requests` explicitly checks that it stays in `default` even though conda also needs it.
+
+   ```bash
    conda install -n base numpy requests conda-tree
    conda create -n default --yes
+   conda activate default
+   qa_default="$CONDA_PREFIX"
    conda activate base
-   conda tree --help
+   qa_base="$CONDA_PREFIX"
+   conda config --set auto_activate true
+   mkdir -p "$HOME/qa-base-protection"
+   cd "$HOME/qa-base-protection"
+   printf '%s\n' 'Keep this file when migrating base.' > base-file.expected
+   printf '%s\n' 'Remove this file when replacing default.' > default-file.expected
+   cp base-file.expected "$qa_base/qa-base-migration.txt"
+   cp default-file.expected "$qa_default/qa-old-default.txt"
    ```
 
-   Create `qa-base-migration.txt` in the base prefix with known text. Create `qa-old-default.txt` in the existing `default` prefix with different text. Record both paths with `conda info --envs`.
+2. Before migration, check for the installer snapshot. A missing file is allowed. If present, its package names also stay in base.
 
-2. Save the starting package records, activation setting, and user configuration. Check whether `base/conda-meta/initial-state.explicit.txt` exists. Packages named in this installer snapshot also stay in base.
-
-   ```console
-   conda list -n base --json > base-before.json
-   conda list -n base --explicit > base-before-explicit.txt
-   conda list -n default --json > default-before.json
-   conda config --show default_activation_env
+   ```bash
+   ls "$qa_base/conda-meta/initial-state.explicit.txt"
    ```
 
-3. Preview the migration.
+   Save the package URLs and user configuration. The `urls` function removes export headers and sorts the URLs for comparison.
 
-   ```console
-   conda doctor -n base base-protection --fix --dry-run
+   ```bash
+   urls() {
+       sed -e '/^#/d' -e '/^@EXPLICIT$/d' -e '/^[[:space:]]*$/d' "$1" | LC_ALL=C sort -u
+   }
+   conda list -n base --explicit > base-before.explicit
+   conda list -n default --explicit > default-before.explicit
+   urls base-before.explicit > base-before.urls
+   urls default-before.explicit > default-before.urls
+   cp "$HOME/.condarc" condarc-before
    ```
 
-   The plan must list versions and builds for both final environments, packages excluded from `default`, user packages unavailable there, and packages removed from both environments. It must identify empty groups and announce the destination replacement and activation change.
+3. Run each row separately, then run the checks below it before moving to the next row.
 
-4. Run the command interactively and decline `Proceed?`. Repeat in quiet mode and decline again.
+   | Command | Response |
+   | --- | --- |
+   | `conda doctor -n base base-protection --fix --dry-run` | No confirmation required. |
+   | `conda doctor -n base base-protection --fix` | Decline `Proceed?`. |
+   | `conda doctor -n base base-protection --fix` | Accept `Proceed?`, then decline replacement of `default`. |
 
-   ```console
+   Each run must show the package plan, destination replacement, and activation change before confirmation. After each row, the comparisons below must print nothing and the last check must print `No freeze marker or recovery snapshot`:
+
+   ```bash
+   conda list -n base --explicit > base-check.explicit
+   conda list -n default --explicit > default-check.explicit
+   diff -u base-before.urls <(urls base-check.explicit)
+   diff -u default-before.urls <(urls default-check.explicit)
+   cmp base-file.expected "$qa_base/qa-base-migration.txt"
+   cmp default-file.expected "$qa_default/qa-old-default.txt"
+   cmp condarc-before "$HOME/.condarc"
+   test ! -e "$qa_base/conda-meta/frozen" &&
+       test ! -e "$qa_base/conda-meta/base-protection-state.explicit.txt" &&
+       echo 'No freeze marker or recovery snapshot'
+   ```
+
+4. Run the migration and accept both prompts. Keep the displayed plan for the comparison.
+
+   ```bash
    conda doctor -n base base-protection --fix
-   conda doctor -n base base-protection --fix --quiet
+   conda list -n base --explicit > base-after.explicit
+   conda list -n default --explicit > default-after.explicit
+   urls base-after.explicit > base-after.urls
+   urls default-after.explicit > default-after.urls
+   LC_ALL=C comm -13 base-before.urls base-after.urls
+   LC_ALL=C comm -13 base-before.urls default-after.urls
    ```
 
-   Both runs must show the complete plan before confirmation. Repeat once more, accept `Proceed?`, then decline the separate prompt to remove and recreate `default`.
+   Both `comm` commands must print nothing. Any output is a new or changed package URL, indicating a change to the package version, build, or channel. Display removals separately and compare them with the migration plan:
 
-   After each preview or cancellation, compare both package lists with the baseline. Check that both text files and `.condarc` are unchanged and that neither `conda-meta/frozen` nor `conda-meta/base-protection-state.explicit.txt` has been created in base.
-
-5. Run the fix again and accept both prompts. Compare the resulting package lists with the displayed plan and `base-before.json`.
-
-   ```console
-   conda doctor -n base base-protection --fix
-   conda list -n base --json > base-after.json
-   conda list -n default --json > default-after.json
+   ```bash
+   diff -u base-before.urls base-after.urls
+   diff -u base-before.urls default-after.urls
    ```
 
-   Every retained conda package must keep its original version, build, and channel. Base must contain conda, conda-self, conda-tree, and their dependencies. `default` must contain NumPy, the explicitly requested `requests`, and their dependencies, without conda or its plugins.
+   These diffs may show removed URLs and exit with status 1. They must not show added URLs. Base must retain conda, conda-self, conda-tree, and their dependencies. `default` must retain NumPy and requests without conda or its plugins. The plan accounts for installer-snapshot and permanent packages retained in base.
 
-   Dependencies used only by conda or its plugins should be absent from `default` unless explicitly requested. Check NumPy's presence in base against the plan, including any installer snapshot or permanent-package setting.
+5. Check copied files and the recovery snapshot. The first command must print `@EXPLICIT`, the comparisons must print nothing, and the last check must print `Old default marker removed`.
 
-   Check that both prefixes contain the original `qa-base-migration.txt` and that `qa-old-default.txt` is gone. The recovery snapshot in base must contain `@EXPLICIT` and the same package URLs as `base-before-explicit.txt`, ignoring comments and ordering.
+   ```bash
+   grep -Fx '@EXPLICIT' "$qa_base/conda-meta/base-protection-state.explicit.txt"
+   urls "$qa_base/conda-meta/base-protection-state.explicit.txt" > recovery.urls
+   diff -u base-before.urls recovery.urls
+   cmp base-file.expected "$qa_base/qa-base-migration.txt"
+   cmp base-file.expected "$qa_default/qa-base-migration.txt"
+   test ! -e "$qa_default/qa-old-default.txt" && echo 'Old default marker removed'
+   ```
 
-6. Check protection and use the migrated environment.
+6. Check the installed packages and use `default`.
 
-   ```console
+   ```bash
+   conda list -n base '^(conda|conda-self|conda-tree)$'
+   conda list -n default '^(numpy|requests|conda|conda-self|conda-tree)$'
    conda doctor -n base base-protection
    conda tree --help
    conda install -n base numpy
    conda activate default
    python -c "print(__import__('numpy').__version__, __import__('requests').__version__)"
-   conda config --show default_activation_env
+   conda doctor -n base base-protection --fix
    ```
 
-   The health check must report a frozen base. The plugin command must still load, and the install must fail with `EnvironmentIsFrozenError`. Both imports must succeed in `default`. The activation setting must name the `default` prefix. Open a fresh initialized shell under the test user and check that `default` activates and both imports still work.
+   The first list must show all three management packages. The second must show only NumPy and requests. The health check must report a frozen base, the plugin command must load, and the install must fail with `EnvironmentIsFrozenError`. Both imports must succeed. The last command must report that base is already protected.
 
-7. Run the fix against the already protected base. It must report that base is already protected without replacing `default`. Recheck its package list, copied text file, and the recovery snapshot.
-
-8. Start a fresh disposable installation with the same conda packages. Add a regular, non-editable pip package with no conda entry points, such as `pyfiglet`. First install `pip` into base as a conda package and check that `pyfiglet` is absent from the conda package list. Use base's Python below and finish setup before saving the new baseline.
+7. Open a new initialized terminal under the test user, outside the active session above. Run:
 
    ```console
-   conda install -n base pip
-   conda activate base
-   python -m pip install --no-deps pyfiglet
-   python -c "print(__import__('pyfiglet').figlet_format('QA'))"
+   conda info --envs
+   python -c "print(__import__('numpy').__version__, __import__('requests').__version__)"
    ```
 
-   Add a simple untracked Python module to base's `site-packages`. Repeat the preview, cancellation, and migration. The plan must list the external package and untracked Python files and explain that existing libraries stay in `default`.
+   `default` must be active, marked with `*`, and both imports must succeed.
 
-   In `default`, repeat the `pyfiglet` command and import the untracked module. Their files must also remain in base, where the plan warns they may no longer work after reset. This run retains dependencies used only by conda in `default` to support the external files.
+#### Linux: pip follow-up
+
+Use another fresh disposable installation meeting the prerequisites. Install the packages below, then check for `pyfiglet` **before** installing it with pip. The last command should report that no packages match.
+
+```bash
+conda install -n base numpy requests conda-tree pip
+conda activate base
+conda list -n base '^pyfiglet$'
+```
+
+Install and exercise the wheel, then run one migration and accept its confirmation. The plan must list `pyfiglet` as an external package and explain that existing libraries stay in `default` and external files remain in base, where they may no longer work after reset.
+
+```bash
+python -m pip install --no-deps pyfiglet
+python -c "print(__import__('pyfiglet').figlet_format('QA'))"
+conda doctor -n base base-protection --fix
+conda activate default
+python -c "print(__import__('pyfiglet').figlet_format('QA'))"
+```
+
+Both Python commands must print the same banner. Seeing `pyfiglet` in `conda list` after pip installation is expected. This follow-up does not repeat the cancellation or package comparisons from the first run.
+
+#### macOS and Windows: short native-shell check
+
+Use a fresh disposable installation meeting the prerequisites and an initialized native shell. Run one successful migration, accepting its confirmation:
+
+```console
+conda install -n base numpy requests conda-tree
+conda activate base
+conda config --set auto_activate true
+conda doctor -n base base-protection --fix
+conda doctor -n base base-protection
+conda tree --help
+conda install -n base numpy
+conda activate default
+python -c "print(__import__('numpy').__version__, __import__('requests').__version__)"
+```
+
+Base must be frozen, the plugin command must load, the install must fail with `EnvironmentIsFrozenError`, and both imports must succeed. Finish with the new-terminal check in Linux step 7. The Linux cancellation, file, and package comparisons are not repeated on these platforms.
 
 ### Pass criteria
 
-- Preview and cancellation leave both environments, their files, and the activation setting unchanged, including when replacement of `default` is declined.
-- Migration matches the reviewed package plan and keeps retained versions and builds. User imports work in `default`, and conda plugins remain usable from base.
-- The recovery snapshot contains the original conda package URLs. Base is frozen and a fresh shell activates `default`.
-- Regular external Python packages and untracked Python files work in `default`.
-- Repeating protection leaves the prepared `default` and recovery snapshot intact.
+- Linux preview and cancellation leave both environments, marker files, and user configuration unchanged.
+- Migration matches the reviewed plan. Retained package URLs and copied marker contents match the baseline, and the recovery snapshot contains the original package URLs.
+- On all three platforms, conda and its plugin work from base, base rejects regular installs, and NumPy and requests work in `default`, including in a new terminal.
+- The Linux pip follow-up preserves a working `pyfiglet` installation in `default`.
 
 ### Out of scope / notes
 
 Tracks [conda-self#233](https://github.com/conda/conda-self/issues/233), transferred from [conda#17016](https://github.com/conda/conda/issues/17016).
-Run this with real package builds and the platform's initialized shell. Planner edge cases, malformed metadata, changes to base during confirmation, and interrupted-migration recovery are covered by `tests/test_migration.py`, `tests/test_migration_inventory.py`, and `tests/test_base_protection_migration.py` in conda-self.
-External import redirects are covered by `test_rejects_external_import_redirects` in `tests/test_migration_inventory.py`.
+Planner edge cases, quiet-mode preview, malformed metadata, import redirects, untracked Python-module detection, and interrupted-migration recovery are covered by `tests/test_migration.py`, `tests/test_migration_inventory.py`, and `tests/test_base_protection_migration.py` in conda-self.
 Plugin installation into a frozen base has a separate story in `conda-self-218-plugins-install-protected-base`.
