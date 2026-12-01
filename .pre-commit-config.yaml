@@ -116,6 +116,7 @@ repos:
           (?x)^(
             .authors.yml |
             recipe/meta.yaml |
+            \.github/template-files/templates/issue_template_details\.yml$ |
             .github/workflows/build.yml |
             .github/workflows/check-news.yml |
             .github/workflows/prepare-authors.yml |
