@@ -13,6 +13,7 @@ from pathlib import Path
 from shutil import which
 from tempfile import TemporaryDirectory
 
+from conda import CONDA_PACKAGE_ROOT
 from conda.base.context import context
 from conda.core.prefix_data import PrefixData
 from conda.models.channel import Channel
@@ -77,7 +78,7 @@ def test_windows_arm64_upgrade():
     assert context._native_subdir() == "win-arm64"
     candidate = PrefixData(sys.prefix).get("conda")
     assert candidate.sha256
-    compatibility = Path(sys.prefix) / "Lib/site-packages/conda/shell/cli-arm64.exe"
+    compatibility = Path(CONDA_PACKAGE_ROOT) / "shell/cli-arm64.exe"
     expected_launcher = compatibility.read_bytes()
     env = os.environ.copy()
     env["CONDA_REGISTER_ENVS"] = "false"
@@ -111,7 +112,7 @@ def test_windows_arm64_upgrade():
         assert run(python, "-I", "-m", "conda", "--version").strip() == "conda 26.7.2"
 
         run(
-            python,
+            python if sys.version_info[:2] == (3, 14) else sys.executable,
             "-I",
             "-m",
             "conda",
@@ -122,8 +123,11 @@ def test_windows_arm64_upgrade():
             "-c",
             Channel(candidate.url).base_url,
             "-c",
+            "conda-canary/label/dev",
+            "-c",
             "https://repo.anaconda.com/pkgs/main",
             f"conda={candidate.version}={candidate.build}",
+            f"python={sys.version_info.major}.{sys.version_info.minor}",
             "conda-launchers=24.7.1=hd3eb1b0_6",
             "pip=26.2.1=pyh0d26453_0",
         )
