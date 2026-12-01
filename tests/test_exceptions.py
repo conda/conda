@@ -39,6 +39,7 @@ from conda.exceptions import (
     PlatformMismatchError,
     ProxyError,
     RemoveError,
+    ResolvePackageNotFound,
     SharedLinkPathClobberError,
     TooManyArgumentsError,
     UnavailableInvalidChannel,
@@ -47,6 +48,8 @@ from conda.exceptions import (
     conda_exception_handler,
     print_conda_exception,
 )
+from conda.models.match_spec import MatchSpec
+from conda.models.records import PackageRecord
 
 
 def _raise_helper(exception):
@@ -385,14 +388,14 @@ def test_PackageNotFoundError(monkeypatch: MonkeyPatch, capsys: CaptureFixture) 
             "",
             "  - Potato",
             "",
-            "Cause: The requested package is missing from the target environment.",
+            "Cause: This request did not search any channel, so it can only match packages that are already installed.",
             "",
             "Next steps:",
-            "  - (check_prefix_contents) List the packages in the target environment:",
-            "      conda list",
-            "  - (check_target_prefix) Confirm this is the environment you meant to target:",
+            "  - (check_prefix_contents) Inspect a specific environment:",
+            "      conda list -p <prefix>",
+            "  - (check_target_prefix) See which environments were searched:",
             "      conda info --envs",
-            "  - (check_package_name) Check that the package name is spelled correctly.",
+            "  - (check_package_name) Double-check the spelling of the package name.",
             "",
             "",
         )
@@ -1225,9 +1228,7 @@ def test_PackagesNotFoundInChannelsError_plugin_hint(
         assert not stderr
         # Core guidance comes first, plugin hints are appended after it
         assert json_obj["guidance"]["hint_codes"] == [
-            "check_channel_config",
-            "check_platform_subdir",
-            "clear_index_cache",
+            "check_package_name",
             "anaconda_channel_suggestion",
         ]
         assert json_obj["guidance"]["hints"][-1] == {
@@ -1599,8 +1600,8 @@ def test_PackagesNotFoundError_guidance_for_bulk_missing(
         channel_urls=["https://repo.anaconda.org/pkgs/main"],
     )
     assert exc.guidance is not None
-    assert "Many packages are unavailable" in exc.guidance.summary
-    assert exc.guidance.hints[0].hint_code == "check_channel_config"
+    assert exc.guidance.summary == "Many packages are unavailable. Nothing was changed."
+    assert exc.guidance.hints[0].hint_code == "check_package_name"
 
 
 def test_PackagesNotFoundError_guidance_for_few_packages(
@@ -1618,13 +1619,10 @@ def test_PackagesNotFoundError_guidance_for_few_packages(
     # No summary on purpose: the message stays the headline
     assert exc.guidance.summary is None
     assert exc.guidance.cause == (
-        "The requested package was not found in the configured channels."
+        "conda can only find packages that a configured channel provides "
+        "for your platform."
     )
-    assert exc.dump_map()["guidance"]["hint_codes"] == (
-        "check_channel_config",
-        "check_platform_subdir",
-        "clear_index_cache",
-    )
+    assert exc.dump_map()["guidance"]["hint_codes"] == ("check_package_name",)
 
 
 def test_PackagesNotFoundError_few_packages_printed_output(
@@ -1650,10 +1648,10 @@ def test_PackagesNotFoundError_few_packages_printed_output(
         "at the top of the page.\n\n"
     ) in stderr
     assert (
-        "Cause: The requested package was not found in the configured channels."
-        in stderr
-    )
-    assert "(check_channel_config)" in stderr
+        "Cause: conda can only find packages that a configured channel provides "
+        "for your platform."
+    ) in stderr
+    assert "(check_package_name)" in stderr
     assert "Traceback" not in stderr
 
 
@@ -1663,7 +1661,8 @@ def test_PackagesNotFoundError_guidance_without_channels() -> None:
     # No summary on purpose: the message stays the headline
     assert exc.guidance.summary is None
     assert exc.guidance.cause == (
-        "The requested package is missing from the target environment."
+        "This request did not search any channel, so it can only match packages "
+        "that are already installed."
     )
     assert exc.dump_map()["guidance"]["hint_codes"] == (
         "check_prefix_contents",
@@ -1675,12 +1674,24 @@ def test_PackagesNotFoundError_guidance_without_channels() -> None:
 @pytest.mark.parametrize(
     "packages,expected_summary",
     [
-        (["single-pkg"], "single-pkg is not available from the configured channels."),
+        (
+            ["single-pkg"],
+            (
+                "single-pkg is not available from the configured channels. "
+                "Nothing was changed."
+            ),
+        ),
         (
             ["pkg-a", "pkg-b"],
-            "pkg-a, pkg-b are not available from the configured channels.",
+            (
+                "pkg-a, pkg-b are not available from the configured channels. "
+                "Nothing was changed."
+            ),
         ),
-        ([f"pkg{i}" for i in range(5)], "Many packages are unavailable"),
+        (
+            [f"pkg{i}" for i in range(5)],
+            "Many packages are unavailable. Nothing was changed.",
+        ),
     ],
 )
 def test_PackagesNotFoundInChannelsError_guidance_summary(
@@ -1698,8 +1709,33 @@ def test_PackagesNotFoundInChannelsError_guidance_summary(
 
 
 @pytest.mark.parametrize("count", [1, 5])
+def test_PackagesNotFoundInChannelsError_dependency_chains_keep_message_headline(
+    count: int,
+) -> None:
+    chains = ResolvePackageNotFound(
+        [
+            (
+                MatchSpec(f"pkg{i}"),
+                MatchSpec("python >=3.11,<3.12"),
+                MatchSpec("libfoo"),
+            )
+            for i in range(count)
+        ]
+    )._formatted_chains
+
+    exc = PackagesNotFoundInChannelsError(
+        chains,
+        ["https://repo.anaconda.org/pkgs/main"],
+    )
+
+    assert exc.guidance is not None
+    assert exc.guidance.summary is None
+    assert "pkg0 -> " in str(exc)
+
+
+@pytest.mark.parametrize("count", [1, 5])
 @pytest.mark.parametrize("use_only_tar_bz2", [True, False])
-def test_PackagesNotFoundInChannelsError_printed_output_lists_searched_channels(
+def test_PackagesNotFoundInChannelsError_terminal_and_json(
     monkeypatch: MonkeyPatch,
     capsys: CaptureFixture,
     count: int,
@@ -1718,18 +1754,14 @@ def test_PackagesNotFoundInChannelsError_printed_output_lists_searched_channels(
     )
     print_conda_exception(exc)
     stderr = capsys.readouterr().err
-    assert (
-        "\n\nSearched channels:\n"
-        "  - https://repo.anaconda.org/pkgs/main/osx-arm64\n"
-        "  - https://repo.anaconda.org/pkgs/main/noarch\n\n"
-    ) in stderr
-    if use_only_tar_bz2:
-        assert (
-            "\n\nNote: 'use_only_tar_bz2' is enabled, which may omit "
-            "some packages from the index.\n\nNext steps:"
-        ) in stderr
+    if count < 5:
+        assert "pkg0 is not available from the configured channels." in stderr
     else:
-        assert "\n\nNext steps:" in stderr
+        assert "Many packages are unavailable." in stderr
+    assert "Nothing was changed." in stderr
+    assert "Searched channels:" not in stderr
+    assert "https://repo.anaconda.org/pkgs/main/osx-arm64" not in stderr
+    assert "use_only_tar_bz2" not in stderr
     assert "Traceback" not in stderr
 
     monkeypatch.setenv("CONDA_JSON", "yes")
@@ -1742,18 +1774,21 @@ def test_PackagesNotFoundInChannelsError_printed_output_lists_searched_channels(
         "https://repo.anaconda.org/pkgs/main/osx-arm64",
         "https://repo.anaconda.org/pkgs/main/noarch",
     ]
+    assert "Current channels:" in data["message"]
+    assert "https://repo.anaconda.org/pkgs/main/osx-arm64" in data["message"]
+    assert data["guidance"]["cause"] == (
+        "conda can only find packages that a configured channel provides "
+        "for your platform."
+    )
+    assert "Searched channels:" not in data["guidance"]["cause"]
     assert (
-        "\n\nSearched channels:\n"
-        "  - https://repo.anaconda.org/pkgs/main/osx-arm64\n"
-        "  - https://repo.anaconda.org/pkgs/main/noarch"
-    ) in data["guidance"]["cause"]
-    assert (
-        "\n\nNote: 'use_only_tar_bz2' is enabled" in data["guidance"]["cause"]
+        "Note: 'use_only_tar_bz2' is enabled" in data["message"]
     ) is use_only_tar_bz2
+    assert "'use_only_tar_bz2' is enabled" not in data["guidance"]["cause"]
 
 
 @pytest.mark.parametrize("use_only_tar_bz2", [True, False])
-def test_PackagesNotFoundInChannelsError_use_only_tar_bz2_note_in_cause(
+def test_PackagesNotFoundInChannelsError_use_only_tar_bz2_note_stays_in_message(
     monkeypatch: MonkeyPatch,
     use_only_tar_bz2: bool,
 ) -> None:
@@ -1767,7 +1802,8 @@ def test_PackagesNotFoundInChannelsError_use_only_tar_bz2_note_in_cause(
     )
     assert exc.guidance is not None
     assert exc.guidance.cause is not None
-    assert ("'use_only_tar_bz2' is enabled" in exc.guidance.cause) is use_only_tar_bz2
+    assert "'use_only_tar_bz2' is enabled" not in exc.guidance.cause
+    assert ("'use_only_tar_bz2' is enabled" in str(exc)) is use_only_tar_bz2
 
 
 def test_PackagesNotFoundInChannelsError_no_channels_uses_parent_guidance() -> None:
@@ -1776,19 +1812,92 @@ def test_PackagesNotFoundInChannelsError_no_channels_uses_parent_guidance() -> N
     assert exc.guidance is not None
     assert exc.guidance.summary is None
     assert exc.guidance.cause == (
-        "The requested package is missing from the target environment."
+        "This request did not search any channel, so it can only match packages "
+        "that are already installed."
     )
 
 
 def test_PackageNotInstalledError_guidance() -> None:
     exc = PackageNotInstalledError("/tmp/env", "numpy")
     assert exc.guidance is not None
-    assert exc.guidance.summary == "numpy is not installed in /tmp/env."
+    assert (
+        exc.guidance.summary
+        == "numpy isn't installed in /tmp/env. Nothing was changed."
+    )
+    assert exc.guidance.cause == (
+        "conda can only act on packages that are already installed "
+        "in the target environment."
+    )
     assert exc.dump_map()["guidance"]["hint_codes"] == (
         "check_prefix_contents",
         "check_target_prefix",
         "check_package_name",
     )
+    assert (
+        exc.guidance.hints[-1].text == "Double-check the spelling of the package name."
+    )
+
+
+@pytest.mark.parametrize(
+    "packages,expected_summary",
+    [
+        (
+            ["numpy", "scipy"],
+            "numpy, scipy aren't installed in /tmp/env. Nothing was changed.",
+        ),
+        (
+            [f"pkg{i}" for i in range(5)],
+            "Many packages aren't installed in /tmp/env. Nothing was changed.",
+        ),
+    ],
+)
+def test_PackageNotInstalledError_guidance_for_multiple_packages(
+    packages: list[str],
+    expected_summary: str,
+) -> None:
+    exc = PackageNotInstalledError("/tmp/env", packages)
+    assert exc.guidance is not None
+    assert exc.guidance.summary == expected_summary
+    for package in packages:
+        assert package in str(exc)
+
+
+def test_package_summaries_use_original_spec_str() -> None:
+    spec = MatchSpec("numpy >=1.26,<2")
+    channels = PackagesNotFoundInChannelsError([spec], ["https://example.com"])
+    prefix = PackageNotInstalledError("/tmp/env", [spec])
+    assert channels.guidance is not None
+    assert prefix.guidance is not None
+    assert channels.guidance.summary.startswith("numpy >=1.26,<2 ")
+    assert prefix.guidance.summary.startswith("numpy >=1.26,<2 ")
+    assert str(spec) not in channels.guidance.summary
+
+
+def test_package_summaries_use_record_name() -> None:
+    record = PackageRecord(
+        name="numpy",
+        version="1.26.0",
+        build="py311_0",
+        build_number=0,
+        channel="conda-forge",
+        subdir="win-64",
+    )
+    channels = PackagesNotFoundInChannelsError([record], ["https://example.com"])
+    prefix = PackageNotInstalledError("/tmp/env", [record])
+    assert channels.guidance is not None
+    assert prefix.guidance is not None
+    assert channels.guidance.summary.startswith("numpy is not available")
+    assert prefix.guidance.summary.startswith("numpy isn't installed")
+    assert str(record) not in channels.guidance.summary
+    assert str(record) not in prefix.guidance.summary
+
+
+def test_package_summary_falls_back_to_normalized_spec() -> None:
+    spec = MatchSpec(name="numpy", version=">=1.26,<2")
+    assert spec.original_spec_str is None
+    exc = PackagesNotFoundInChannelsError([spec], ["https://example.com"])
+    assert exc.guidance is not None
+    assert exc.guidance.summary.startswith(str(spec))
 
 
 def test_PackageNotInstalledError_guidance_quotes_prefix_with_spaces() -> None:
@@ -1808,30 +1917,61 @@ def test_PackagesNotFoundInPrefixError_inherits_guidance() -> None:
     exc = PackagesNotFoundInPrefixError(["numpy", "scipy"], prefix="/tmp/env")
     parent = PackageNotInstalledError("/tmp/env", ["numpy", "scipy"])
     assert exc.guidance is not None and parent.guidance is not None
-    assert exc.guidance.summary == "numpy, scipy are not installed in /tmp/env."
+    assert (
+        exc.guidance.summary
+        == "numpy, scipy aren't installed in /tmp/env. Nothing was changed."
+    )
     assert exc.guidance.hint_codes == parent.guidance.hint_codes
 
 
 def test_NoChannelsConfiguredError_guidance() -> None:
     exc = NoChannelsConfiguredError(["numpy"])
     assert exc.guidance is not None
-    assert exc.guidance.summary == ("No channels are configured to search for numpy.")
+    assert (
+        exc.guidance.summary
+        == "conda needs at least one channel for numpy, and none are configured."
+    )
+    assert exc.guidance.cause == "A channel tells conda where to find package metadata."
     assert exc.dump_map()["guidance"]["hint_codes"] == (
-        "add_channel_for_command",
         "configure_channels_permanently",
-        "edit_condarc_file",
+        "add_channel_for_command",
     )
     # The per-command hint carries the requested packages
-    assert "conda install -c <channel> numpy" in exc.guidance.hints[0].text
+    assert "conda install -c <channel> numpy" in exc.guidance.hints[1].text
 
 
 def test_NoChannelsConfiguredError_guidance_accepts_generator() -> None:
     exc = NoChannelsConfiguredError(pkg for pkg in ("numpy", "scipy"))
     assert exc.guidance is not None
     assert exc.guidance.summary == (
-        "No channels are configured to search for numpy, scipy."
+        "conda needs at least one channel for numpy, scipy, and none are configured."
     )
-    assert "conda install -c <channel> numpy scipy" in exc.guidance.hints[0].text
+    assert "conda install -c <channel> numpy scipy" in exc.guidance.hints[1].text
+
+
+def test_NoChannelsConfiguredError_guidance_without_packages() -> None:
+    exc = NoChannelsConfiguredError()
+    assert exc.guidance is not None
+    assert (
+        exc.guidance.summary
+        == "conda needs at least one channel, and none are configured."
+    )
+
+
+@pytest.mark.parametrize(
+    "packages,expected_command",
+    [
+        (["numpy", "scipy"], "conda install -c <your-channel> numpy scipy"),
+        ((), "conda install -c <your-channel> <package>"),
+    ],
+)
+def test_NoChannelsConfiguredError_message_uses_space_separated_packages(
+    packages: list[str] | tuple[str, ...],
+    expected_command: str,
+) -> None:
+    exc = NoChannelsConfiguredError(packages)
+    assert expected_command in str(exc)
+    assert "conda install -c <your-channel> numpy, scipy" not in str(exc)
 
 
 @pytest.mark.parametrize(
@@ -1843,15 +1983,15 @@ def test_NoChannelsConfiguredError_guidance_accepts_generator() -> None:
         ),
         (
             PackageNotInstalledError("/tmp/env", "numpy"),
-            "numpy is not installed in /tmp/env.",
+            "numpy isn't installed in /tmp/env. Nothing was changed.",
         ),
         (
             PackagesNotFoundInPrefixError(["numpy"], prefix="/tmp/env"),
-            "numpy is not installed in /tmp/env.",
+            "numpy isn't installed in /tmp/env. Nothing was changed.",
         ),
         (
             NoChannelsConfiguredError(["numpy"]),
-            "No channels are configured to search for numpy.",
+            "conda needs at least one channel for numpy, and none are configured.",
         ),
     ],
 )
