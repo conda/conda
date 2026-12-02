@@ -21,6 +21,7 @@ conda/infrastructure:
     dst: .github/workflows/build.yml
     with:
       win_arm64: true
+      test_after_build: true
       # Use canary plugins until defaults provides Python 3.15 builds.
       conda_build_arguments: ${{ matrix.subdir == 'win-arm64' && '--override-channels -c conda-forge' || '-c conda-canary/label/dev' }}
   # For noarch packages, add:
