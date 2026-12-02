@@ -57,8 +57,8 @@ your conda installation and
 [`conda plugins`](#install-and-manage-conda-plugins) to manage plugins.
 
 :::{note}
-**Coming in Miniconda 26.11:** Protected base will become the default for new
-Miniconda installations.
+**Coming in the next Miniconda release:** New Miniconda installations will have
+protected base enabled by default.
 :::
 
 ::::
