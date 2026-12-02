@@ -38,6 +38,116 @@ $ git remote add upstream git@github.com:conda/conda
 
 ````
 
+## Conda-workspaces setup
+
+Conda-workspaces manages the development environments and tasks defined in
+`pyproject.toml`. The environments use conda-forge and install this checkout
+editably. Resolved dependencies are recorded in `conda.lock`.
+
+### Set up the workspace
+
+Start with an [installed, initialized conda](https://docs.conda.io/projects/conda/en/stable/user-guide/install/index.html).
+From the repository root, run:
+
+```console
+conda env create -f dev/environment.yml -p ./devenv/tools --no-default-packages
+conda activate ./devenv/tools
+ct run bootstrap
+cw install --locked
+```
+
+The tools live in `devenv/tools`, separate from the platform-specific directories
+used by `dev/start`. Keep this environment to run `cw` and `ct`. Your existing
+base environment is unchanged.
+
+The temporary `bootstrap` task updates only conda-pypi to a canary containing
+[the editable-install cache fix](https://github.com/conda/conda-pypi/pull/565).
+It keeps the other conda-forge packages fixed. This step can be removed once the
+fix is released on conda-forge.
+
+`cw install --locked` creates all supported development environments under
+`devenv/envs/`, as configured in `pyproject.toml`. To install only the default
+environment, add `-e default`.
+
+| Environment | Purpose |
+| --- | --- |
+| `default` | Everyday testing with Python 3.14 |
+| `py311` through `py315` | Testing a specific supported Python version |
+| `docs` | Documentation builds |
+| `lint` | Pre-commit checks |
+| `typing` | Mypy checks |
+| `s3` | Tests requiring the S3 dependencies |
+
+Some tools and older Python versions are unavailable on particular platforms.
+Installation skips unsupported environments. Selecting one explicitly reports
+an error. Run `cw envs` to inspect the available environments.
+
+### Run development tasks
+
+Each task selects its own environment:
+
+```console
+ct run smoketest
+ct run unit
+ct run integration
+ct run docs
+ct run docs-tests
+ct run lint
+ct run typing
+ct run s3
+```
+
+Use `ct list` to see the tasks. The test tasks accept an optional path or pytest
+node ID. Select a different Python with `-e`:
+
+```console
+ct run unit tests/models/test_version.py
+ct run -e py311 unit tests/models/test_version.py
+```
+
+For arbitrary pytest arguments, run Python directly:
+
+```console
+cw run -e default -- python -m pytest tests/models/test_version.py -q
+```
+
+For an interactive session:
+
+```console
+cw shell -e default
+python -m conda info --all
+```
+
+Use `python -m conda` to exercise the checkout. Bare `conda` continues to use the
+tools installation. Run `exit` to leave the shell. The `dev/start` workflow below
+also sets up bare `conda` for activation and shell-integration development.
+
+### Return to the workspace
+
+In a new terminal, change to the repository root and activate the tools. After
+pulling manifest or lockfile changes, synchronize the environments:
+
+```console
+conda activate ./devenv/tools
+cw install --locked
+```
+
+### Refresh dependencies
+
+After changing dependencies in `pyproject.toml`, refresh and install the lockfile:
+
+```console
+ct run lock
+cw install --locked
+```
+
+The `lock` task uses rattler for PyPI resolution without changing your saved
+solver configuration. Commit `conda.lock` with the manifest changes.
+
+The docs tasks install `sphinxcontrib-plantuml==0.31` through pip before building.
+That release is sdist-only, which conda-pypi cannot currently resolve. It is
+pinned in the task and is not recorded in `conda.lock`.
+
 ## Development Environment Setup
 
 Create a local development environment and activate it using the `dev/start` scripts:

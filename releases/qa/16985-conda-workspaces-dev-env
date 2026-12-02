@@ -1,0 +1,28 @@
+### Title
+Conda-workspaces development setup.
+
+### Why
+The optional workflow creates isolated tools and development environments without changing the existing base environment. Activation and task execution need checks on each supported operating system.
+
+### Platforms
+- [ ] Windows
+- [ ] macOS
+- [ ] Linux
+
+### Prerequisites
+An installed, initialized conda and access to conda-forge, conda-canary, and PyPI. Run from a conda checkout without an existing `devenv/tools` environment. Record the current base prefix and installed package versions before starting.
+
+### Steps
+1. Follow the conda-workspaces setup instructions in the development environment guide, including `ct run bootstrap` and `cw install --locked`.
+2. Run `cw envs` and confirm that supported environments are installed under `devenv/envs`.
+3. Run `ct run bootstrap` again after the default environment exists.
+4. Run `ct run unit tests/models/test_version.py`, then repeat with `ct run -e py311 unit tests/models/test_version.py` on a platform supporting Python 3.11.
+5. Run `ct run lock`, followed by `cw install --locked`.
+6. Run `cw shell -e default`, then `python -m conda info --all`. Confirm that conda is loaded from the checkout, then exit the shell.
+7. Open a new terminal, activate `./devenv/tools`, and repeat a task. Compare the original base environment with the recorded package versions.
+
+### Pass criteria
+The commands succeed, tasks select their configured environments, and the original base environment is unchanged. The tools remain in `devenv/tools`, separate from `devenv/envs` and the OS-specific directories used by `dev/start`.
+
+### Out of scope / notes
+Some environments are intentionally unavailable on particular platforms. The guide lists those restrictions. The conda-pypi canary upgrade is temporary until its editable-install fix reaches conda-forge.

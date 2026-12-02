@@ -1,0 +1,7 @@
+channels:
+  - conda-forge
+  - nodefaults
+dependencies:
+  - conda-workspaces >=0.13.1
+  - conda-pypi >=0.10.1
+  - conda-rattler-solver >=26.11.0
