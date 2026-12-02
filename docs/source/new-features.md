@@ -12,7 +12,7 @@ This page contains recent additions to `conda` worth your attention, including f
 
 :::
 ---
-## Protected base for more stable conda installation
+## Protected base for a more stable conda installation
 
 ::::{card}
 :class-card: sd-rounded-3 conda-feature-card conda-feature-stable
@@ -27,7 +27,7 @@ Protected base reserves `base` for conda and its plugins. `base` is marked as
 [frozen (CEP 22)](https://conda.org/learn/ceps/cep-0022/) and
 [externally managed (PEP 668)](https://peps.python.org/pep-0668/), so conda,
 pip, and other Python package installers can't install packages into it
-directly. A separate environment is activated automatically instead, so you keep
+directly. A separate environment is activated automatically instead, so you can keep
 working as before without putting conda at risk.
 
 :::{dropdown} Getting started
@@ -36,13 +36,13 @@ working as before without putting conda at risk.
 Check whether your `base` environment is protected:
 
 ```bash
-conda doctor -n base base-protection
+conda doctor --name base base-protection
 ```
 
 If the check reports that `base` isn't marked as frozen, run:
 
 ```bash
-conda doctor -n base base-protection --fix
+conda doctor --name base base-protection --fix
 ```
 
 This will create a new environment named `default` from your existing
@@ -70,9 +70,9 @@ Miniconda installations.
 
 {bdg-light}`Available in conda 26.11 or later` &nbsp; {bdg-success}`Stable`
 
-Updating conda has usually meant running regular package commands against
-`base`, such as `conda update -n base conda`, which treat conda like any other
-package.
+Updating conda has historically meant running regular package commands against
+`base`, such as `conda update --name base conda`. These commands treat conda 
+like any other package.
 
 `conda self` provides dedicated commands for managing conda installations. It's now the recommended way to update conda and its plugins, and it works whether or not `base` is protected.
 
@@ -104,9 +104,9 @@ for reset modes, update options, and usage examples.
 
 {bdg-light}`Available in conda 26.11 or later` &nbsp; {bdg-success}`Stable`
 
-Plugins extend conda with features such as new subcommands and solvers.
+Plugins extend conda with features like new subcommands and solvers.
 
-`conda plugins` commands let you list, install, update, and remove them from any environment. By default, plugins are installed into the environment conda runs from, usually base, whether or not base is protected.
+`conda plugins` commands let you list, install, update, and remove them from any environment. By default, plugins are installed into the environment conda runs from, usually `base`, whether or not `base` is protected.
 
 :::{dropdown} Getting started
 :animate: fade-in-slide-down
