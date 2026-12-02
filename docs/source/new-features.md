@@ -63,7 +63,7 @@ Miniconda installations.
 
 ::::
 
-## Manage your conda installation with `conda self` 
+## Manage your conda installation with `conda self`
 
 ::::{card}
 :class-card: sd-rounded-3 conda-feature-card conda-feature-stable
@@ -74,7 +74,7 @@ Updating conda has usually meant running regular package commands against
 `base`, such as `conda update -n base conda`, which treat conda like any other
 package.
 
-`conda self` provides dedicated commands for managing conda installations. It's now the recommended way to update conda and its plugins, and it works whether or not `base` is protected. 
+`conda self` provides dedicated commands for managing conda installations. It's now the recommended way to update conda and its plugins, and it works whether or not `base` is protected.
 
 :::{dropdown} Getting started
 :animate: fade-in-slide-down
@@ -97,14 +97,14 @@ for reset modes, update options, and usage examples.
 
 ::::
 
-## Manage conda plugins with `conda plugins` 
+## Manage conda plugins with `conda plugins`
 
 ::::{card}
 :class-card: sd-rounded-3 conda-feature-card conda-feature-stable
 
 {bdg-light}`Available in conda 26.11 or later` &nbsp; {bdg-success}`Stable`
 
-Plugins extend conda with features such as new subcommands and solvers. 
+Plugins extend conda with features such as new subcommands and solvers.
 
 `conda plugins` commands let you list, install, update, and remove them from any environment. By default, plugins are installed into the environment conda runs from, usually base, whether or not base is protected.
 
