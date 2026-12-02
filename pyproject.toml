@@ -243,35 +243,8 @@ smoketest = { cmd = "python -m pytest tests/test_create.py -k test_create_instal
 typing = { cmd = ["python", "-m", "mypy"], default-environment = "typing", description = "Type-check conda" }
 unit = { cmd = ["python", "-m", "pytest", "-m", "not integration", "{{ test_path }}"], args = [{ arg = "test_path", default = "tests" }], default-environment = "default", description = "Run unit tests, optionally selecting a test path" }
 
-# Remove the canary upgrade when conda-forge includes conda-pypi's cache fix.
-# https://github.com/conda/conda-pypi/pull/565
-[tool.conda.tasks.bootstrap]
-cmd = [
-  "./devenv/tools/{{ 'python.exe' if conda.is_win else 'bin/python' }}",
-  "-I",
-  "-m",
-  "conda",
-  "install",
-  "--prefix",
-  "./devenv/tools",
-  "--freeze-installed",
-  "--override-channels",
-  "--no-channel-priority",
-  "--channel",
-  "conda-forge",
-  "conda-canary/label/dev::conda-pypi>=0.13.1+7",
-]
-description = "Update the workspace tools with the editable-install fix"
-
 [tool.conda.tasks.lock]
-cmd = [
-  "./devenv/tools/{{ 'python.exe' if conda.is_win else 'bin/python' }}",
-  "-I",
-  "-m",
-  "conda",
-  "workspace",
-  "lock",
-]
+cmd = '"{{ "%CONDA_PYTHON_EXE%" if conda.is_win else "$CONDA_PYTHON_EXE" }}" -I -m conda workspace lock'
 description = "Refresh the workspace lockfile"
 env = { CONDA_SOLVER = "rattler" }
 

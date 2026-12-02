@@ -3,5 +3,7 @@ channels:
   - nodefaults
 dependencies:
   - conda-workspaces >=0.13.1
-  - conda-pypi >=0.10.1
+  # Use the canary until the editable-install cache fix is released.
+  # https://github.com/conda/conda-pypi/pull/565
+  - conda-canary/label/dev::conda-pypi >=0.13.1+7
   - conda-rattler-solver >=26.11.0
