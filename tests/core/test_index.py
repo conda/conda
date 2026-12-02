@@ -478,12 +478,13 @@ class TestIndex:
         )
 
     @pytest.fixture
-    def valid_cache_entry(self):
+    def valid_cache_entry(self, pkg_cache_entries):
+        source = next(record for record in pkg_cache_entries if record.name == "python")
         return PackageRecord(
             name="python",
             subdir="linux-64",
             version="3.12.4",
-            channel="defaults",
+            channel=source.channel.base_url,
             build_number=1,
             build="h5148396_1",
             fn="python-3.12.4-h5148396_1.conda",
