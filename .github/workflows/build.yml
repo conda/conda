@@ -172,6 +172,8 @@ jobs:
           subdir: ${{ matrix.subdir }}
           base-architecture: ${{ matrix.subdir == 'win-arm64' && 'x64' || '' }}
           # template-files-if
+          test-after-build: 'true'
+          # template-files-endif
           # template-files-if
           conda-build-arguments: >-
             ${{ matrix.subdir == 'win-arm64' && '--override-channels -c conda-forge' || '-c conda-canary/label/dev' }}
