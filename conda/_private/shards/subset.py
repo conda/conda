@@ -50,6 +50,7 @@ for url in channel_data:
 from __future__ import annotations
 
 import logging
+import os
 import queue
 import sys
 import threading
@@ -393,8 +394,26 @@ class RepodataSubset:
                     ):  # pragma: no branch
                         node_queue.append(next_node)
 
-    def reachable_pipelined(
+    def reachable_http2(
         self, root_packages, root_extras: Mapping[str, Iterable[str]] | None = None
+    ):
+        """
+        Like `reachable_pipelined`, but fetch shards over a multiplexed HTTP/2
+        connection. Prototype; requires niquests in place of requests.
+        """
+        from .subset_http2 import network_fetch_thread_http2
+
+        return self.reachable_pipelined(
+            root_packages,
+            root_extras=root_extras,
+            network_worker=network_fetch_thread_http2,
+        )
+
+    def reachable_pipelined(
+        self,
+        root_packages,
+        root_extras: Mapping[str, Iterable[str]] | None = None,
+        network_worker: Callable | None = None,
     ):
         """
         Fetch all packages reachable from `root_packages`' by following
@@ -409,7 +428,7 @@ class RepodataSubset:
         # empty shards.
         if context.offline:
             network_worker = offline_nofetch_thread
-        else:
+        elif network_worker is None:
             network_worker = network_fetch_thread
 
         # Ignore cache on shards object, use our own. Necessary if there are no
@@ -721,6 +740,8 @@ def build_repodata_subset(
         None if there are no shards available, or a mapping of channel URL's to
         ShardBase objects where build_repodata() returns the computed subset.
     """
+    # Prototype override, e.g. CONDA_SHARDS_STRATEGY=http2
+    algorithm = os.environ.get("CONDA_SHARDS_STRATEGY", algorithm)  # type: ignore[assignment]
     channel_data = fetch_channels(channels)
     if channel_data is not None:
         subset = RepodataSubset(
