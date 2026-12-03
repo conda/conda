@@ -1763,26 +1763,29 @@ def test_combine_batches_blocking_scenario():
 
     received = []
     timeout_occurred = False
+    processed = threading.Event()
 
     def consumer():
         nonlocal timeout_occurred
         try:
             for batch in combine_batches_until_none(test_queue):
                 received.extend(batch)
-                # After processing existing items, iterator should timeout
-                # rather than block forever
+                processed.set()
         except Exception:
             timeout_occurred = True
 
     consumer_thread = threading.Thread(target=consumer, daemon=True)
     consumer_thread.start()
 
-    # Wait for consumer to process existing items
-    consumer_thread.join(timeout=2)
+    # The consumer should process the existing items and then wait for more.
+    assert processed.wait(timeout=1)
+    assert consumer_thread.is_alive()
 
-    # With the timeout fix, the thread should still be alive (waiting)
-    # but not blocking indefinitely - it will timeout periodically
-    # Let's verify it processed the items we sent
+    # Stop the consumer so it doesn't leave a daemon thread waiting.
+    test_queue.put(None)
+    consumer_thread.join(timeout=1)
+    assert not consumer_thread.is_alive()
+
     assert len(received) == 2
     assert any(node.package == "package1" for node in received)
 

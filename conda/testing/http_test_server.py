@@ -85,7 +85,8 @@ def run_test_server(
                     f"Serving HTTP on {host} port {port} (http://{url_host}:{port}/) ..."
                 )
                 try:
-                    httpd.serve_forever()
+                    # Short poll interval keeps test teardown fast.
+                    httpd.serve_forever(poll_interval=0.01)
                 except KeyboardInterrupt:
                     print("\nKeyboard interrupt received, exiting.")
         except Exception as exc:
