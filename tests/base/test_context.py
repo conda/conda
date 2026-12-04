@@ -117,7 +117,7 @@ def test_signing_metadata_url_base_empty_default_channels(context_testdata: None
         default_channels: []
         """
     )
-    reset_context()
+    reset_context(())
     rd = {
         "testdata": YamlRawParameter.make_raw_parameters("testdata", yaml.loads(string))
     }
@@ -655,7 +655,7 @@ def test_check_allowlist(monkeypatch: MonkeyPatch):
     )
     monkeypatch.setenv("CONDA_ALLOWLIST_CHANNELS", ",".join(allowlist))
     monkeypatch.setenv("CONDA_SUBDIR", "linux-64")
-    reset_context()
+    reset_context(())
 
     with pytest.raises(ChannelNotAllowed):
         validate_channels(("conda-canary",))
@@ -679,7 +679,7 @@ def test_check_denylist(monkeypatch: MonkeyPatch):
     )
     monkeypatch.setenv("CONDA_DENYLIST_CHANNELS", ",".join(denylist))
     monkeypatch.setenv("CONDA_SUBDIR", "linux-64")
-    reset_context()
+    reset_context(())
 
     with pytest.raises(ChannelDenied):
         validate_channels(("defaults",))
@@ -711,7 +711,7 @@ def test_check_allowlist_and_denylist(monkeypatch: MonkeyPatch):
     monkeypatch.setenv("CONDA_ALLOWLIST_CHANNELS", ",".join(allowlist))
     monkeypatch.setenv("CONDA_DENYLIST_CHANNELS", ",".join(denylist))
     monkeypatch.setenv("CONDA_SUBDIR", "linux-64")
-    reset_context()
+    reset_context(())
 
     # neither in allowlist nor denylist
     with pytest.raises(ChannelNotAllowed):
@@ -884,7 +884,7 @@ def test_deprecations(function: str, raises: type[Exception] | None) -> None:
 
 def test_custom_multichannels_overrides_default_channels(reset_conda_context: None):
     # default_channels
-    reset_context()
+    reset_context(())
     default_channels = ["default_channels_1", "default_channels_2"]
     raw_data = {"default_channels": default_channels}
     rd = {
@@ -898,7 +898,7 @@ def test_custom_multichannels_overrides_default_channels(reset_conda_context: No
     ] == default_channels
 
     # custom_channels.defaults
-    reset_context()
+    reset_context(())
     custom_channels = ["custom_channel_1", "custom_channel_2"]
     raw_data = {"custom_multichannels": {"defaults": custom_channels}}
     rd = {
@@ -912,7 +912,7 @@ def test_custom_multichannels_overrides_default_channels(reset_conda_context: No
     ] == custom_channels
 
     # custom_channels.defaults overrides default_channels
-    reset_context()
+    reset_context(())
     raw_data = {
         "default_channels": default_channels,
         "custom_multichannels": {"defaults": custom_channels},

@@ -57,7 +57,7 @@ def test_channel(fmt):
 
 @pytest.mark.parametrize("fmt", [".conda", ".tar.bz2"])
 def test_dist_with_channel_url(monkeypatch: MonkeyPatch, fmt):
-    reset_context()
+    reset_context(())
 
     # standard named channel
     url = f"https://repo.anaconda.com/pkgs/main/win-64/spyder-app-2.3.8-py27_0{fmt}"
@@ -100,7 +100,7 @@ def test_dist_with_channel_url(monkeypatch: MonkeyPatch, fmt):
     try:
         mkdir_p(conda_bld_path)
         monkeypatch.setenv("CONDA_BLD_PATH", conda_bld_path)
-        reset_context()
+        reset_context(())
 
         url = path_to_url(
             join_url(context.croot, "osx-64", f"bcrypt-3.1.1-py35_2{fmt}")

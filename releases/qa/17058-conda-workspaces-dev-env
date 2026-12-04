@@ -1,0 +1,28 @@
+### Title
+Conda-workspaces development setup.
+
+### Why
+The optional workflow installs tooling into a separate Miniforge installation and development environments into the checkout. Activation and task execution need checks on each supported operating system.
+
+### Platforms
+- [ ] Windows
+- [ ] macOS
+- [ ] Linux
+
+### Prerequisites
+A Miniforge installation and access to conda-forge, conda-canary, and PyPI. Open a shell initialized by Miniforge, or the Miniforge Prompt on Windows. If another conda installation is present, record its base prefix and installed package versions before starting.
+
+### Steps
+1. Follow the conda-workspaces setup instructions in the development environment guide. Confirm `conda info --base` points to Miniforge before running `conda env update --name base --file dev/environment.yml` and `conda workspace install --locked`.
+2. Run `conda workspace envs` and confirm that supported environments are installed under `devenv/envs`.
+3. Repeat the tooling installation after the default workspace environment exists. Confirm that it targets Miniforge base.
+4. Run `conda task run unit tests/models/test_version.py`, then repeat with `conda task run -e py311 unit tests/models/test_version.py` on a platform supporting Python 3.11.
+5. Run `conda task run lock`, followed by `conda workspace install --locked`.
+6. Run `conda workspace shell -e default`, then `python -m conda info --all`. Confirm that conda is loaded from the checkout, then exit the shell.
+7. Open a new Miniforge terminal and repeat a task. If another conda installation is present, compare its base environment with the recorded package versions.
+
+### Pass criteria
+The commands succeed, tasks select their configured environments, and the packages in any other conda installation's base are unchanged. `conda` uses Miniforge, whose base contains the workspace plugins. Workspace environments remain under `devenv/envs`, separate from the OS-specific directories used by `dev/start`.
+
+### Out of scope / notes
+Some environments are intentionally unavailable on particular platforms. The guide lists those restrictions. The conda-pypi canary upgrade is temporary until its editable-install fix reaches conda-forge.

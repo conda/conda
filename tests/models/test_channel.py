@@ -401,7 +401,7 @@ def testdata() -> None:
       * The 'pkgs/anaconda' channel is 'migrated' while the 'pkgs/pro' channel is not.
         Thus test_pkgs_free and test_pkgs_pro have substantially different behavior.
     """
-    reset_context()
+    reset_context(())
     context._set_raw_data(
         {
             "testdata": YamlRawParameter.make_raw_parameters(
@@ -798,7 +798,7 @@ def test_expanded_variables(testdata2: None, monkeypatch: MonkeyPatch):
 
 @pytest.fixture
 def testdata3() -> None:
-    reset_context()
+    reset_context(())
     context._set_raw_data(
         {
             "testdata": YamlRawParameter.make_raw_parameters(
@@ -1114,7 +1114,7 @@ def test_subdirs_env_var(monkeypatch: MonkeyPatch):
                 yield join_url(channel.base_url, subdir)
 
     monkeypatch.setenv("CONDA_SUBDIRS", ",".join(subdirs))
-    reset_context()
+    reset_context(())
 
     c = Channel("defaults")
     assert c.urls() == list(_channel_urls())

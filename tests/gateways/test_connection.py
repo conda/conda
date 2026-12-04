@@ -883,7 +883,7 @@ def test_get_channel_name_from_url(url, channels, expected, monkeypatch):
     Makes sure we return the correct value from the ``get_channel_name_from_url`` function.
     """
     monkeypatch.setenv("CONDA_CHANNELS", ",".join(channels))
-    reset_context()
+    reset_context(())
     channel_name = get_channel_name_from_url(url)
 
     assert expected == channel_name
