@@ -28,7 +28,7 @@ from ..common.io import dashlist
 from ..common.iterators import groupby_to_dict as groupby
 from ..common.path import expand, strip_pkg_extension, url_to_path
 from ..common.serialize import yaml
-from ..common.url import is_url, path_to_url, unquote
+from ..common.url import is_url, path_to_url, remove_auth, split_anaconda_token, unquote
 from ..deprecations import deprecated
 from ..exceptions import InvalidMatchSpec, InvalidSpec
 from .channel import Channel
@@ -361,6 +361,13 @@ class MatchSpec(metaclass=MatchSpecType):
 
     def dist_str(self):
         return self.__str__()
+
+    def _to_display_str(self) -> str:
+        url = self.get_raw_value("url")
+        if url:
+            clean_url = remove_auth(split_anaconda_token(url)[0])
+            return str(MatchSpec(self, url=clean_url))
+        return str(self)
 
     @property
     def optional(self):

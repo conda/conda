@@ -23,6 +23,7 @@ from pathlib import Path
 from sys import platform
 from tarfile import ReadError
 from typing import TYPE_CHECKING
+from urllib.parse import urlsplit
 
 from .. import CondaError, CondaMultiError, conda_signal_handler
 from .._private.extract import extract_conda_package_archive
@@ -806,7 +807,12 @@ class ProgressiveFetchExtract:
 
         log.debug(
             "instantiating ProgressiveFetchExtract with\n  %s\n",
-            "\n  ".join(pkg_rec.dist_str() for pkg_rec in link_prefs),
+            "\n  ".join(
+                pkg_rec._to_display_str()
+                if isinstance(pkg_rec, MatchSpec)
+                else pkg_rec.dist_str()
+                for pkg_rec in link_prefs
+            ),
         )
 
         self.paired_actions = {}  # Map[pref, Tuple(CacheUrlAction, ExtractPackageAction)]
@@ -1074,6 +1080,8 @@ class ProgressiveFetchExtract:
             description = "{}-{}".format(
                 prec_or_spec.name or "", prec_or_spec.version or ""
             )
+        elif isinstance(prec_or_spec, MatchSpec) and (url := prec_or_spec.get("url")):
+            description = basename(urlsplit(url).path)
         size = getattr(prec_or_spec, "size", None)
         size_str = size and human_bytes(size) or ""
         if len(description) > 0:

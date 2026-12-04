@@ -2593,3 +2593,78 @@ def test_cep_empty_lists_only_for_list_fields(any_solver, key):
 def test_cep_shorthand_rejects_nested_lists_and_yaml_metadata(any_solver, key, value):
     with pytest.raises(InvalidMatchSpec):
         MatchSpec(f"pkg[{key}={value}]")
+
+
+@pytest.mark.parametrize(
+    "spec_kwargs,expected_display,expected_original_url,expected_checksum",
+    [
+        (
+            {
+                "url": "https://user:password@example.test/linux-64/demo-1.0-0.conda",
+                "sha256": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+            },
+            "*[url=https://example.test/linux-64/demo-1.0-0.conda,sha256=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef]",
+            "https://user:password@example.test/linux-64/demo-1.0-0.conda",
+            "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+        ),
+        (
+            {
+                "url": "https://example.test/t/my-secret-token/linux-64/demo-1.0-0.conda",
+                "sha256": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+            },
+            "*[url=https://example.test/linux-64/demo-1.0-0.conda,sha256=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef]",
+            "https://example.test/t/my-secret-token/linux-64/demo-1.0-0.conda",
+            "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+        ),
+        (
+            {
+                "url": "https://user:password@example.test/t/my-secret-token/linux-64/demo-1.0-0.conda",
+                "sha256": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+            },
+            "*[url=https://example.test/linux-64/demo-1.0-0.conda,sha256=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef]",
+            "https://user:password@example.test/t/my-secret-token/linux-64/demo-1.0-0.conda",
+            "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+        ),
+        (
+            {
+                "url": "https://example.test/linux-64/demo-1.0-0.conda",
+                "sha256": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+            },
+            "*[url=https://example.test/linux-64/demo-1.0-0.conda,sha256=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef]",
+            "https://example.test/linux-64/demo-1.0-0.conda",
+            "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+        ),
+        (
+            "python=3.10",
+            "python=3.10",
+            None,
+            None,
+        ),
+    ],
+    ids=[
+        "userinfo",
+        "path-token",
+        "userinfo-and-token",
+        "clean-url",
+        "non-url-spec",
+    ],
+)
+def test_match_spec_to_display_str_matrix(
+    spec_kwargs,
+    expected_display,
+    expected_original_url,
+    expected_checksum,
+):
+    if isinstance(spec_kwargs, dict):
+        url = spec_kwargs["url"]
+        checksum = spec_kwargs.get("sha256")
+        spec = MatchSpec({"url": url}, sha256=checksum)
+    else:
+        spec = MatchSpec(spec_kwargs)
+
+    display_str = spec._to_display_str()
+    assert display_str == expected_display
+
+    # Assert original spec still holds exact authenticated URL and checksum
+    assert spec.get("url") == expected_original_url
+    assert spec.get("sha256") == expected_checksum
