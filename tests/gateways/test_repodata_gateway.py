@@ -9,9 +9,11 @@ from __future__ import annotations
 import datetime
 import json
 import math
+import subprocess
 import sys
 import time
 from pathlib import Path
+from textwrap import dedent
 from typing import TYPE_CHECKING
 
 import pytest
@@ -385,6 +387,144 @@ def test_repodata_fetch_formats(
     assert a == json.loads(b.read_text())
 
     assert isinstance(state, RepodataState)
+
+
+@pytest.mark.parametrize("cache_mode", ["OFFLINE", "USE_INDEX_CACHE"])
+def test_repodata_fetch_path_without_cached_metadata(
+    tmp_path: Path, monkeypatch: MonkeyPatch, cache_mode: str
+):
+    monkeypatch.setenv(f"CONDA_{cache_mode}", "true")
+    reset_context()
+    fetch = RepodataFetch(
+        tmp_path / "cache",
+        Channel("https://example.invalid/noarch"),
+        REPODATA_FN,
+        repo_interface_cls=CondaRepoInterface,
+    )
+
+    path, state = fetch.fetch_latest_path()
+    del fetch
+
+    assert json.loads(path.read_text()) == {}
+    assert not (tmp_path / "cache.json").exists()
+    assert not (tmp_path / "cache.info.json").exists()
+    assert state == {}
+
+
+@pytest.mark.parametrize("as_text", [True, False], ids=["str", "dict"])
+def test_repodata_fetch_path_preserves_uncached_metadata(
+    tmp_path: Path, mocker: MockerFixture, as_text: bool
+):
+    fetch = RepodataFetch(
+        tmp_path / "cache",
+        Channel("https://example.invalid/noarch"),
+        REPODATA_FN,
+        repo_interface_cls=CondaRepoInterface,
+    )
+    repodata = {"info": {"description": "日本語"}, "packages": {}}
+    raw_repodata = json.dumps(repodata, ensure_ascii=False)
+    expected_state = fetch.repo_cache.state
+    mocker.patch.object(
+        fetch,
+        "fetch_latest",
+        return_value=(raw_repodata if as_text else repodata, expected_state),
+    )
+
+    path, state = fetch.fetch_latest_path()
+
+    assert json.loads(path.read_bytes()) == repodata
+    if as_text:
+        assert path.read_bytes() == raw_repodata.encode("utf-8")
+    assert state is expected_state
+    assert not fetch.cache_path_json.exists()
+
+
+def test_repodata_fetch_temporary_path_cleanup(
+    tmp_path: Path, monkeypatch: MonkeyPatch
+):
+    monkeypatch.setenv("CONDA_OFFLINE", "true")
+    result = subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            dedent("""\
+                import sys
+                from pathlib import Path
+                from conda.base.constants import REPODATA_FN
+                from conda.gateways.repodata import CondaRepoInterface, RepodataFetch
+                from conda.models.channel import Channel
+
+                fetch = RepodataFetch(
+                    Path(sys.argv[1]), Channel("https://example.invalid/noarch"),
+                    REPODATA_FN, repo_interface_cls=CondaRepoInterface,
+                )
+                path, _ = fetch.fetch_latest_path()
+                del fetch
+                assert path.read_text() == "{}"
+                path.with_suffix(".solv").write_bytes(b"solver cache")
+                print(path)
+                """),
+            str(tmp_path / "cache"),
+        ],
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+
+    assert not Path(result.stdout.strip()).parent.exists()
+
+
+@pytest.mark.parametrize("cache_mode", ["OFFLINE", "USE_INDEX_CACHE"])
+def test_repodata_fetch_path_does_not_cache_empty_offline_result(
+    package_server: socket,
+    tmp_path: Path,
+    monkeypatch: MonkeyPatch,
+    cache_mode: str,
+):
+    host, port = package_server.getsockname()
+    fetch = RepodataFetch(
+        tmp_path / "cache",
+        Channel(f"http://{host}:{port}/test/osx-64"),
+        REPODATA_FN,
+        repo_interface_cls=CondaRepoInterface,
+    )
+    monkeypatch.setenv(f"CONDA_{cache_mode}", "true")
+    monkeypatch.setenv("CONDA_LOCAL_REPODATA_TTL", "3600")
+    reset_context()
+
+    empty_path, _ = fetch.fetch_latest_path()
+    assert json.loads(empty_path.read_text()) == {}
+
+    monkeypatch.setenv(f"CONDA_{cache_mode}", "false")
+    reset_context()
+    path, state = fetch.fetch_latest_path()
+
+    assert path == fetch.cache_path_json
+    assert json.loads(path.read_text())["packages"]
+    assert state["size"] == path.stat().st_size
+    assert json.loads(empty_path.read_text()) == {}
+
+
+def test_repodata_fetch_path_with_shards_only(tmp_path: Path):
+    fetch = RepodataFetch(
+        tmp_path / "cache",
+        Channel("https://example.invalid/noarch"),
+        REPODATA_FN,
+        repo_interface_cls=CondaRepoInterface,
+    )
+    cache = fetch.repo_cache
+    cache.state.set_has_format(FORMAT_JSON, False)
+    cache.state.set_has_format(FORMAT_SHARDS, True)
+    cache.save(b"shards")
+    previous_state = cache.cache_path_state.read_bytes()
+
+    path, state = fetch.fetch_latest_path()
+
+    assert json.loads(path.read_text()) == {}
+    assert not cache.cache_path_json.exists()
+    assert cache.cache_path_shards.read_bytes() == b"shards"
+    assert cache.cache_path_state.read_bytes() == previous_state
+    assert state.has_format(FORMAT_JSON)[0] is False
 
 
 @pytest.mark.parametrize("use_network", [False, True])
