@@ -8,24 +8,16 @@
 * Speed up transaction planning against very large existing environments by avoiding repeated full-graph scans during prefix graph sorting. (#16331)
 * Add `conda plugins install`, `conda plugins remove`, and `conda plugins update` subcommands that validate plugin packages before installation and updates. (#16354 via #16357)
 * Avoid automatic conda upgrades during plugin updates while allowing changes required by plugin dependencies. (#16354 via #16357)
-* Add `LinkSourceNotFoundError` and `LinkScriptError` (a `LinkError` subclass) so callers can detect a missing package cache source and a failed pre-/post-link script with `isinstance` and inspect `src`, `action`, `prec` and `path` instead of parsing error messages. Error text is unchanged, and `LinkScriptError` remains catchable as `LinkError`, but code that matched the missing-source case against a bare `CondaError` now needs `LinkSourceNotFoundError`. (#16785 via #16747)
-* Follow CEP 44 extras explicitly requested by dependency specs (e.g. `pkg[extras=more]`)
-  when fetching sharded repodata, and revisit a package when another dependency activates an
-  additional extras group. Groups that were not requested stay inactive. Previously only
-  extras requested for root packages via `root_extras` were followed. (#16891 via #16908)
-* Parse `MatchSpec` strings with the v3 parser for all solvers, instead of only for `rattler`. This keeps complete `extras` and `flags` lists (e.g. `httpx2[extras=[cli,http2]]` or `httpx2[extras=cli,http2]`) and accepts nested `when` expressions. (#16724 via #16906)
-* Make `conda.common.path.get_python_site_packages_short` compliant with cfep-27 and cep-17 on windows. (#16888 via #16969)
+* Use `lib/python/site-packages` as the default Windows site-packages path for Python 3.15 and later. (#16888 via #16969)
 * Show the CEP 22 freeze reason and offer a one-time override when installing a plugin into frozen base interactively. Allow dry runs and cache-only downloads without a freeze override. (conda/conda-self#218 via #17013)
 * Add `conda plugin` as an alias for `conda plugins`. (#16984)
 
 ### Bug fixes
 
-* Preserve platform-named parent directories when parsing channel and package URLs, fixing conda-build failures with paths such as `osx-arm64/conda-bld`. (conda/conda-libmamba-solver#1108 via #16926)
+* Retry built-in Windows package extraction to tolerate transient file-handle contention. (#15969 via #16353)
 * Fix `conda search` output ordering and introduce `BuildString` data type with rich comparisons on `PackageRecord` to sort package versions by `VersionOrder` and numeric build numbers. (#16810 via #16849)
 * Restore `nodefaults` handling for file-based environments so configured channels are no longer appended and `nodefaults` is not requested as a channel. (#16816 via #16947)
 * Wrap repodata shard download failures as conda exceptions, and handle read timeouts and incomplete responses for both shard and package downloads. (#16874)
-* Allow expanding env vars in `ObjectParameter` config type. (#16897)
-* Fix `conda.deprecations.deprecated` and `conda.deprecations.deprecated.argument` to preserve generator functions when decorating, instead of wrapping them in a plain function and losing generator semantics (e.g. `pytest` yield-fixtures now warn and yield correctly when stacked under `@pytest.fixture`). (#16900)
 * Restore or unset environment variables of the previously active environment when activating another environment without `--stack`. (#16911)
 * Ignore environment variables marked as unset (`conda env config vars unset`) when deactivating, instead of exporting the `***unset***` placeholder or unsetting the user's value. (#16911)
 * Use a separate temporary directory for each rsync deletion to prevent concurrent conda processes from interrupting each other's deletions and preserve existing `.empty` directories. (#16932 via #16938)
@@ -36,24 +28,12 @@
 
 * Mark pre-command and post-command hooks for `conda run` and shell activation commands (`activate`, `deactivate`, `reactivate`, and `hook`) as pending deprecation for removal in 27.9. (#15867 via #15883)
 * Mark `conda run --prefix <prefix> conda ...` resolving `conda` from the invoking installation on POSIX as pending deprecation. In 27.9, it will resolve from the target environment's `PATH`. Use `${CONDA_EXE:-$(command -v conda)}` to select the invoking installation or `python -m conda` to select the target installation. (#16333 via #16334)
-* Mark `conda.models.prefix_graph.GeneralGraph` and its `breadth_first_search_by_name` method as pending deprecation, to be removed in 27.9. (#16802)
-* Mark `conda.testing.cases` as pending deprecation, to be removed in 27.9. Use native `pytest` fixtures instead. (#16900)
-* Mark `conda.testing.helpers.assert_equals`, `assert_in`, and `assert_not_in` as pending deprecation, to be removed in 27.9. Use a plain `assert` instead. (#16900)
-* Mark `conda.testing.helpers.supplement_index_with_repodata` as pending deprecation, to be removed in 27.9. Use `conda.models.records.PackageRecord.from_objects` instead. (#16900)
-* Mark `conda.testing.helpers.add_feature_records_legacy` as pending deprecation, to be removed in 27.9. (#16900)
-* Mark `conda.testing.integration.Commands` as pending deprecation, to be removed in 27.9. Use the `conda_cli` fixture instead. (#16900)
-* Mark `conda.testing.integration.escape_for_winpath` as pending deprecation, to be removed in 27.9. Use `re.escape` instead. (#16900)
-* Mark the `conda.testing.integration` constants `UNICODE_CHARACTERS`, `UNICODE_CHARACTERS_RESTRICTED`, `SPACER_CHARACTER`, and `cp_or_copy` as pending deprecation, to be removed in 27.9. (#16900)
-* Mark `conda.testing.solver_helpers.temp_simple_env` as pending deprecation, to be removed in 27.9. Use `conda.testing.solver_helpers.SimpleEnvironment` instead. (#16900)
-* Mark `conda.models.match_spec._parse_spec_str` as pending deprecation, to be removed in 27.9. Use `conda.models.match_spec._parse_spec_str_v3` instead. (#16724 via #16906)
-* Mark the unused `conda.core.subdir_data.SubdirData` pickle cache helpers and the `cache_path_pickle` property as pending deprecation, to be removed in 27.9. (#16928)
 
 ### Docs
 
 * Generate the cheatsheet PDF at docs build time from the same data as the cheatsheet page, replacing the manually maintained previous cheatsheets (#12397 via #16980)
 * Document plugin installation, updates, removal, compatible package sources, and how to run plugins from a selected environment. (#16354 via #16357)
 * Add `conda plugins` to the command reference and highlight plugin package management in the new features guide. (#16865 via #16357)
-* Document logging guidelines for library code on the logging deep dive. (#16701 via #16912)
 * Document `conda self` as the recommended way to update conda and manage plugins in the `base` environment, keeping `conda update --name base conda` as a fallback (#16864 via #16979).
 * Replace the Glossary card on the documentation landing page with a link to the conda blog, and fix a typo on the same page. (#16873)
 * Add Windows ARM64 Miniconda and Miniforge download buttons to the documentation front page. (#16959 via #16961).
@@ -64,8 +44,6 @@
 
 ### Other
 
-* Keep PowerShell CI installations separate from PowerShell's runtime cache. (#16762 via #16907)
-* Warn when conda doctor reinstall attempt fails due to malformed conda-meta data. (#16636 via #16834)
 * Add python 3.15 to the test matrix. (#16589 via #16969)
 * Add Python 3.15 to the canary build variants, using project canaries for bundled plugins until their Python 3.15 builds are available in `defaults`. (#17046)
 * Remove unintended HTTP requests from JSON solver benchmarks and collect 25 timing rounds per case. (#17055)
