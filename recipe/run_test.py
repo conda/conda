@@ -78,6 +78,7 @@ def test_windows_arm64_upgrade():
     assert context._native_subdir() == "win-arm64"
     candidate = PrefixData(sys.prefix).get("conda")
     assert candidate.sha256
+    # Python 3.14 keeps the old installer to test its bundled-launcher regression.
     legacy_installer = sys.version_info[:2] == (3, 14)
     env = os.environ.copy()
     env["CONDA_REGISTER_ENVS"] = "false"
@@ -136,12 +137,13 @@ def test_windows_arm64_upgrade():
         records.reload()
         assert records.get("conda").sha256 == candidate.sha256
         assert records.get("pip").version == "26.2.1"
-        # Old conda uses the bundled stub, while current conda uses the linked package.
-        expected_launcher = (
-            Path(CONDA_PACKAGE_ROOT) / "shell/cli-arm64.exe"
-            if legacy_installer
-            else prefix / "share/conda-launchers/cli-arm64.exe"
-        ).read_bytes()
+        if legacy_installer:
+            expected_launcher = Path(CONDA_PACKAGE_ROOT) / "shell/cli-arm64.exe"
+        else:
+            # The upgrade adds the launchers used by the current installer.
+            assert records.get("conda-launchers", None) is not None
+            expected_launcher = prefix / "share/conda-launchers/cli-arm64.exe"
+        expected_launcher = expected_launcher.read_bytes()
         for command in ("pip", "pip3"):
             executable = prefix / "Scripts" / f"{command}.exe"
             launcher = executable.read_bytes()
