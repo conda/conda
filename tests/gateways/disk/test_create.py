@@ -10,8 +10,10 @@ from typing import TYPE_CHECKING
 
 import pytest
 
+from conda.base.context import context
 from conda.common.compat import on_win
 from conda.exceptions import LinkSourceNotFoundError
+from conda.gateways import subprocess as gateway_subprocess
 from conda.gateways.disk import create
 from conda.gateways.disk.create import create_link
 from conda.gateways.disk.link import link
@@ -232,3 +234,38 @@ def test_copy_link_type_does_not_fall_back_to_hardlink(
     assert target.read_text() == "contents"
     assert target.stat().st_nlink == 1
     assert link_calls == []
+
+
+@pytest.mark.parametrize(
+    ("default_threads", "expected_processes"),
+    [(0, "0"), (2, "2")],
+)
+def test_compile_multiple_pyc_uses_default_threads(
+    monkeypatch, tmp_path, default_threads, expected_processes
+):
+    prefix = tmp_path / "prefix"
+    source = prefix / "lib/python3.12/site-packages/demo.py"
+    target = prefix / "lib/python3.12/site-packages/__pycache__/demo.cpython-312.pyc"
+    source.parent.mkdir(parents=True)
+    source.write_text("value = 1")
+    commands = []
+
+    def fake_any_subprocess(command, command_prefix):
+        commands.append(command)
+        target.parent.mkdir(parents=True)
+        target.write_bytes(b"pyc")
+        return "", "", 0
+
+    monkeypatch.setattr(gateway_subprocess, "any_subprocess", fake_any_subprocess)
+
+    with context._override("_default_threads", default_threads):
+        created = create.compile_multiple_pyc(
+            "/prefix/bin/python",
+            [str(source)],
+            [str(target)],
+            str(prefix),
+            "3.12",
+        )
+
+    assert created == [str(target)]
+    assert commands[0][-2:] == ["-j", expected_processes]
