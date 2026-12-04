@@ -23,12 +23,15 @@ When you work in `base`, your packages accumulate alongside those conda needs to
 run, and over time dependency conflicts can block updates or break conda
 altogether.
 
-Protected base reserves `base` for conda and its plugins. `base` is marked as
-[frozen (CEP 22)](https://conda.org/learn/ceps/cep-0022/) and
-[externally managed (PEP 668)](https://peps.python.org/pep-0668/), so conda,
-pip, and other Python package installers can't install packages into it
-directly. A separate environment is activated automatically instead, so you can keep
-working as before without putting conda at risk.
+Conda can mark `base` as
+[frozen (CEP 22)](https://conda.org/learn/ceps/cep-0022/), so ordinary conda
+commands refuse to install, update, or remove packages there.
+
+The conda-self migration below adds conda's frozen marker. It does not add
+the PEP 668 `EXTERNALLY-MANAGED` marker that makes pip refuse changes to the
+environment by default. Conda-pypi
+[stopped adding that marker](https://github.com/conda/conda-pypi/pull/352)
+because it broke existing pip workflows.
 
 :::{dropdown} Getting started
 :animate: fade-in-slide-down
@@ -39,26 +42,36 @@ Check whether your `base` environment is protected:
 conda doctor --name base base-protection
 ```
 
-If the check reports that `base` isn't marked as frozen, run:
+If `base` isn't frozen, read the
+[migration guide](https://conda.github.io/conda-self/guides/protecting-base/)
+before running the fix:
 
 ```bash
 conda doctor --name base base-protection --fix
 ```
 
-This will create a new environment named `default` from your existing
-`base`, reset `base` to contain only the packages conda needs, and
-protects it from direct modifications.
+For a `base` environment that isn't frozen, the command plans a new
+`default` environment for your working packages and shows the changes before
+asking for confirmation.
+Package versions may change. After confirmation, it prepares `default` and
+freezes `base`. Base keeps conda, its plugins, configured permanent packages,
+installed packages listed in the installer snapshot, and their dependencies.
+
+Activate the new environment:
+
 
 :::
 
 With base protection enabled, use
-[`conda self`](#update-and-reset-conda-with-conda-self) to manage
+[`conda self`](#manage-your-conda-installation-with-conda-self) to manage
 your conda installation and
-[`conda plugins`](#install-and-manage-conda-plugins) to manage plugins.
+[`conda plugins`](#manage-conda-plugins-with-conda-plugins) to manage plugins.
 
 :::{note}
-**Coming in the next Miniconda release:** New Miniconda installations will have
-protected base enabled by default.
+Anaconda, Inc. provides
+[Miniconda Protected Base Environment installers](https://www.anaconda.com/docs/getting-started/protected-base-beta)
+that also protect `base` against pip changes and create a working environment
+named `python-<VERSION>`.
 :::
 
 ::::
@@ -85,7 +98,8 @@ Update conda, its dependencies, and plugins:
 conda self update
 ```
 
-Restore `base` to a known-good state if something goes wrong:
+Reset `base` to a saved snapshot or a reduced package set:
+
 ```bash
 conda self reset
 ```
@@ -106,7 +120,10 @@ for reset modes, update options, and usage examples.
 
 Plugins extend conda with features like new subcommands and solvers.
 
-`conda plugins` commands let you list, install, update, and remove them from any environment. By default, plugins are installed into the environment conda runs from, usually `base`, whether or not `base` is protected.
+`conda plugins list` and `conda plugins info` show plugins loaded by the
+running conda installation. Use `install`, `update`, and `remove` to manage
+plugin packages, with `--name base` to target `base` even when another
+environment is active.
 
 :::{dropdown} Getting started
 :animate: fade-in-slide-down
@@ -118,12 +135,12 @@ conda plugins list
 conda plugins info <PLUGIN>
 ```
 
-Install, update, or remove a plugin:
+Install, update, or remove a plugin in `base`:
 
 ```bash
-conda plugins install <PLUGIN>
-conda plugins update <PLUGIN>
-conda plugins remove <PLUGIN>
+conda plugins install --name base <PLUGIN>
+conda plugins update --name base <PLUGIN>
+conda plugins remove --name base <PLUGIN>
 ```
 
 Plugins are installed from your configured channels. To minimize
@@ -131,8 +148,9 @@ dependency conflicts, use the same channels as the rest of your
 conda installation.
 
 :::{note}
-With a protected `base`, conda asks you to confirm before changing plugins. This
-is expected. Confirm to continue.
+In an interactive terminal, `install` asks permission to override the freeze
+on `base`. For scripts, JSON output, or the `update` and `remove` commands,
+add `--override-frozen`. These commands leave base frozen.
 :::
 
 :::
