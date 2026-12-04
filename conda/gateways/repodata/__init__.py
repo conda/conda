@@ -5,6 +5,7 @@
 from __future__ import annotations
 
 import abc
+import atexit
 import datetime
 import errno
 import hashlib
@@ -16,7 +17,9 @@ import time
 import warnings
 from collections import UserDict
 from contextlib import contextmanager
+from functools import cache
 from os.path import dirname
+from tempfile import NamedTemporaryFile, TemporaryDirectory
 from typing import TYPE_CHECKING
 
 from ... import CondaError
@@ -754,6 +757,14 @@ class RepodataCache:
         return (checked is not None and has_shards) or self.cache_path_shards.exists()
 
 
+@cache
+def _repodata_temp_dir() -> str:
+    directory = TemporaryDirectory(prefix="conda-repodata-", ignore_cleanup_errors=True)
+    # Fetchers can be discarded before callers finish reading the returned path.
+    atexit.register(directory.cleanup)
+    return directory.name
+
+
 class RepodataFetch:
     """
     Combine RepodataCache and RepoInterface to provide subdir_data.SubdirData()
@@ -814,10 +825,25 @@ class RepodataFetch:
         Retrieve latest or latest-cached repodata; update cache.
 
         Returns:
-            Path to uncompressed repodata contents, RepodataState
+            Path to uncompressed repodata contents, RepodataState. Metadata without
+            a cache file uses a temporary path valid until process exit.
         """
-        _, state = self.fetch_latest()
-        return self.cache_path_json, state
+        repodata, state = self.fetch_latest()
+        path = self.cache_path_json
+        if not path.exists():
+            # Do not mark an offline placeholder as fresh cached channel metadata.
+            with NamedTemporaryFile(
+                mode="w",
+                encoding="utf-8",
+                suffix=".json",
+                dir=_repodata_temp_dir(),
+                delete=False,
+            ) as file:
+                file.write(
+                    repodata if isinstance(repodata, str) else json.dumps(repodata)
+                )
+                path = pathlib.Path(file.name)
+        return path, state
 
     @property
     def url_w_repodata_fn(self):
