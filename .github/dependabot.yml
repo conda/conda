@@ -3,7 +3,7 @@
 version: 2
 updates:
   - package-ecosystem: github-actions
-    directory: /.github/workflows
+    directories: ["/.github/workflows"]
     schedule:
       interval: weekly
     groups:
@@ -26,7 +26,7 @@ updates:
     cooldown:
       default-days: 7
   - package-ecosystem: conda
-    directory: /docs/
+    directories: ["/docs/"]
     schedule:
       interval: monthly
     groups:

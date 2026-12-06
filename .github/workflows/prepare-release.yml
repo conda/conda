@@ -5,18 +5,14 @@ name: Prepare release notes
 
 on:
   # template-files-if
-  workflow_run:
-    workflows:
-      - 'Tests'
-    types:
-      - completed
+  push:
     branches:
       - '[0-9].*.x'
       - '[0-9][0-9].*.x'
   # template-files-else
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event.workflow_run.head_branch }}
+  group: ${{ github.workflow }}-${{ github.ref_name }}
   cancel-in-progress: false
 
 permissions:
@@ -24,12 +20,6 @@ permissions:
 
 jobs:
   prepare:
-    # template-files-if
-    if: >-
-      github.event.workflow_run.conclusion == 'success'
-      && github.event.workflow_run.event == 'push'
-      && github.event.workflow_run.head_repository.full_name == github.repository
-    # template-files-endif
     runs-on: ubuntu-slim
     steps:
       - name: Prepare Release Notes
