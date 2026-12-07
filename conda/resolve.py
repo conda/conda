@@ -1671,17 +1671,12 @@ class Resolve:
             psols2 = list(map(set, psolutions))
             common = set.intersection(*psols2)
             diffs = [sorted(set(sol) - common) for sol in psols2]
-            if not context.json:
-                from .gateways.streams import stdoutlog
-
-                stdoutlog(
-                    "\nWarning: {} possible package resolutions "
-                    "(only showing differing packages):{}{}".format(
-                        ">10" if nsol > 10 else nsol,
-                        dashlist(", ".join(diff) for diff in diffs),
-                        "\n  ... and others" if nsol > 10 else "",
-                    )
-                )
+            log.warning(
+                "\n%s possible package resolutions (only showing differing packages):%s%s",
+                ">10" if nsol > 10 else nsol,
+                dashlist(", ".join(diff) for diff in diffs),
+                "\n  ... and others" if nsol > 10 else "",
+            )
 
         # def stripfeat(sol):
         #     return sol.split('[')[0]

@@ -5,7 +5,6 @@
 from __future__ import annotations
 
 import copy
-import sys
 from itertools import chain
 from logging import DEBUG, getLogger
 from textwrap import dedent
@@ -361,7 +360,7 @@ class BaseSolver:
                     )
                     if conda_prefix_data.is_frozen():
                         conda_update_message += " --override-frozen"
-                print(
+                log.warning(
                     dedent(
                         f"""
 
@@ -374,8 +373,7 @@ class BaseSolver:
                             $ {conda_update_message}
 
                         """
-                    ),
-                    file=sys.stderr,
+                    )
                 )
 
     def _notify_pip_as_python_deprecation(self, link_precs):
@@ -632,13 +630,16 @@ class Solver(BaseSolver):
         if len(hard_constricting) == 0:
             return None
 
-        print(f"\n\nUpdating {spec.name} is constricted by \n")
-        for const in hard_constricting:
-            print(f"{const[0]} -> requires {const[1]}")
-        print(
+        constraints = "\n".join(
+            f"{const[0]} -> requires {const[1]}" for const in hard_constricting
+        )
+        log.warning(
+            "\n\nUpdating %s is constricted by \n\n%s\n"
             "\nIf you are sure you want an update of your package either try "
             "`conda update --all` or install a specific version of the "
-            "package you want using `conda install <pkg>=<version>`\n"
+            "package you want using `conda install <pkg>=<version>`\n",
+            spec.name,
+            constraints,
         )
         return hard_constricting
 
@@ -829,15 +830,11 @@ class Solver(BaseSolver):
                 dashlist(inconsistent_precs) if inconsistent_precs else "None",
             )
         if inconsistent_precs:
-            print(
-                dedent(
-                    """
-            The environment is inconsistent, please check the package plan carefully
-            The following packages are causing the inconsistency:"""
-                ),
-                file=sys.stderr,
+            log.warning(
+                "\nThe environment is inconsistent, please check the package plan carefully"
+                "\nThe following packages are causing the inconsistency:%s",
+                dashlist(inconsistent_precs),
             )
-            print(dashlist(inconsistent_precs), file=sys.stderr)
             for prec in inconsistent_precs:
                 # pop and save matching spec in specs_map
                 spec = ssc.specs_map.pop(prec.name, None)

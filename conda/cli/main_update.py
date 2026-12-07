@@ -7,7 +7,6 @@ Updates the specified packages in an existing environment.
 
 from __future__ import annotations
 
-import sys
 from typing import TYPE_CHECKING
 
 from ..notices import notices
@@ -91,16 +90,6 @@ def execute(args: Namespace, parser: ArgumentParser) -> int:
     from ..exceptions import CondaValueError
     from .common import validate_environment_files_consistency
     from .install import install
-
-    if context.force:
-        print(
-            "\n\n"
-            "WARNING: The --force flag will be removed in a future conda release.\n"
-            "         See 'conda update --help' for details about the --force-reinstall\n"
-            "         and --clobber flags.\n"
-            "\n",
-            file=sys.stderr,
-        )
 
     # Ensure provided combination of command line argments are valid
     # One of --file or packages or --update-all must be specified

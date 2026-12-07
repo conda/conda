@@ -6,7 +6,6 @@ from __future__ import annotations
 
 import os
 import re
-import sys
 from abc import ABC, abstractmethod
 from itertools import chain
 from logging import getLogger
@@ -35,6 +34,7 @@ from ..common.url import has_platform, path_to_url
 from ..exceptions import (
     CondaUpgradeError,
     CondaVerificationError,
+    CorruptPackageTarballError,
     NotWritableError,
     PaddingError,
     SafetyError,
@@ -1525,12 +1525,7 @@ class ExtractPackageAction(PathAction):
         except (OSError, json.JSONDecodeError, FileNotFoundError):
             # At this point, we can assume the package tarball is bad.
             # Remove everything and move on.
-            print(
-                f"ERROR: Encountered corrupt package tarball at {self.source_full_path}. Conda has "
-                "left it in place. Please report this to the maintainers "
-                "of the package."
-            )
-            sys.exit(1)
+            raise CorruptPackageTarballError(self.source_full_path)
 
         if isinstance(self.record_or_spec, MatchSpec):
             url = self.record_or_spec.get_raw_value("url")

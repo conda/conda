@@ -13,6 +13,7 @@ from argparse import (
     _AppendAction,
     _HelpAction,
     _StoreAction,
+    _StoreTrueAction,
 )
 from typing import TYPE_CHECKING
 
@@ -550,7 +551,12 @@ def add_parser_package_install_options(p: ArgumentParser) -> _ArgumentGroup:
     )
     package_install_options.add_argument(
         "--force",
-        action="store_true",
+        action=deprecated.action(
+            "27.3",
+            "27.9",
+            _StoreTrueAction,
+            addendum="Use `--force-reinstall` or `--clobber` instead.",
+        ),
         default=NULL,
         help=SUPPRESS,
     )

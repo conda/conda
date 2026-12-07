@@ -1,0 +1,25 @@
+### Title
+Solver warnings move from stdout to stderr.
+
+### Why
+"Updating X is constricted by" and "possible package resolutions" warnings used to be printed to stdout, corrupting `--json` output and spinners.
+
+### Platforms
+- [ ] Windows
+- [ ] macOS
+- [ ] Linux
+
+### Prerequisites
+`solver: classic` with a conda-pycosat-solver release that uses `log.warning` for these messages (the solver plugin owns the classic code paths).
+
+### Steps
+1. `conda create -n qa-constrict python=3.10 numpy=1.26 -y`
+2. `conda update -n qa-constrict numpy --json 1>out.json 2>err.txt`
+3. `conda install -n qa-constrict --force zlib -y`
+
+### Pass criteria
+- Step 2: `out.json` parses as JSON; any "constricted by" text is in `err.txt` only.
+- Step 3: a standard `PendingDeprecationWarning`-style message for `--force` is shown instead of the old ad-hoc banner.
+
+### Out of scope / notes
+Corrupt tarball handling is covered by the exception handler; no manual check needed.
