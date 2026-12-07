@@ -124,11 +124,11 @@ def execute(args: Namespace, parser: ArgumentParser) -> int:
     from ..core.prefix_data import PrefixData
     from ..exceptions import ArgumentError, CondaValueError, TooManyArgumentsError
     from ..gateways.disk.delete import rm_rf
-    from ..gateways.streams import stdoutlog
-    from ..reporters import confirm_yn
+    from ..plugins.reporter_backends.events import EnvironmentRemovalEvent
+    from ..reporters import confirm_yn, get_reporter
     from .common import (
         get_name_prefix_from_env_file,
-        print_activate,
+        report_activate,
         validate_environment_files_consistency,
         validate_file_exists,
         validate_subdir_config,
@@ -213,7 +213,11 @@ def execute(args: Namespace, parser: ArgumentParser) -> int:
             dry_run=False,
         )
         if env_create:
-            stdoutlog(f"Removing existing environment at '{context.target_prefix}'.")
+            get_reporter().send(
+                EnvironmentRemovalEvent(
+                    prefix=str(context.target_prefix), reason="existing"
+                )
+            )
         else:
             log.info("Removing existing environment %s", context.target_prefix)
         rm_rf(context.target_prefix)
@@ -236,6 +240,6 @@ def execute(args: Namespace, parser: ArgumentParser) -> int:
         install(args, parser, "create")
     # Run post-install steps applicable to all new environments
     prefix_data.set_nonadmin()
-    print_activate(args.name or context.target_prefix)
+    report_activate(args.name or context.target_prefix)
 
     return 0

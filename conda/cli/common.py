@@ -22,6 +22,7 @@ from ..base.constants import (
 from ..base.context import context, env_name
 from ..common.io import swallow_broken_pipe
 from ..common.path import expand, paths_equal
+from ..deprecations import deprecated
 from ..exceptions import (
     EnvironmentFileNotFound,
     EnvironmentFileTypeMismatchError,
@@ -30,7 +31,8 @@ from ..exceptions import (
 )
 from ..gateways.connection.session import CONDA_SESSION_SCHEMES
 from ..models.match_spec import MatchSpec
-from ..reporters import render_data
+from ..plugins.reporter_backends.events import ActivationHintEvent
+from ..reporters import get_reporter, render_data
 
 if TYPE_CHECKING:
     from collections.abc import Iterable
@@ -219,23 +221,26 @@ def validate_subdir_config():
                 raise OperationNotAllowed(msg)
 
 
-def print_activate(env_name_or_prefix):
+def report_activate(env_name_or_prefix) -> None:
+    """
+    Send an :class:`~conda.plugins.reporter_backends.events.ActivationHintEvent`.
+
+    Args:
+        env_name_or_prefix: Name or path of the new environment.
+    """
     if not context.quiet and not context.json:
-        if " " in env_name_or_prefix:
-            env_name_or_prefix = f'"{env_name_or_prefix}"'
-        message = dals(
-            f"""
-            #
-            # To activate this environment, use
-            #
-            #     $ conda activate {env_name_or_prefix}
-            #
-            # To deactivate an active environment, use
-            #
-            #     $ conda deactivate
-            """
+        get_reporter().send(
+            ActivationHintEvent(env_name_or_prefix=str(env_name_or_prefix))
         )
-        print(message)  # TODO: use logger
+
+
+@deprecated(
+    "27.3",
+    "27.9",
+    addendum="Use `conda.cli.common.report_activate` instead.",
+)
+def print_activate(env_name_or_prefix):
+    report_activate(env_name_or_prefix)
 
 
 def get_name_prefix_from_env_file(file: str) -> tuple[str | None, str | None]:
