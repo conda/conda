@@ -366,6 +366,14 @@ def test_spinner_tty_returns_animated_spinner(monkeypatch):
     assert isinstance(spinner, Spinner)
 
 
+def set_console_context(monkeypatch, quiet: bool = False) -> None:
+    """Pin the context flags the console renderer reads, ignoring ambient state."""
+    monkeypatch.setenv("CONDA_QUIET", str(quiet).lower())
+    monkeypatch.setenv("CONDA_JSON", "false")
+    monkeypatch.setenv("CONDA_VERBOSITY", "0")
+    reset_context()
+
+
 @pytest.mark.parametrize(
     "text,expected", [("hello", "hello\n"), ("hello\n", "hello\n")]
 )
@@ -402,6 +410,7 @@ def test_handle_envs_list_matches_legacy(mocker, capsys, show_size):
     [(True, Spinner), (False, QuietSpinner)],
 )
 def test_handle_spinner_events(monkeypatch, mocker, tty, expected_cls):
+    set_console_context(monkeypatch)
     monkeypatch.setattr("conda.plugins.reporter_backends.console.is_tty", lambda: tty)
     monkeypatch.setattr(
         "conda.plugins.reporter_backends.console.term_dumb", lambda: False
@@ -426,6 +435,7 @@ def test_handle_spinner_end_without_start_is_ignored():
 
 
 def test_handle_spinner_success_exits_cleanly(monkeypatch, capsys):
+    set_console_context(monkeypatch)
     monkeypatch.setattr("conda.plugins.reporter_backends.console.is_tty", lambda: False)
     renderer = ConsoleReporterRenderer()
 
@@ -440,6 +450,7 @@ def test_handle_spinner_success_exits_cleanly(monkeypatch, capsys):
     [(True, TQDMProgressBar), (False, QuietProgressBar)],
 )
 def test_handle_fetch_events(monkeypatch, mocker, tty, expected_cls):
+    set_console_context(monkeypatch)
     monkeypatch.setattr("conda.plugins.reporter_backends.console.is_tty", lambda: tty)
     monkeypatch.setattr(
         "conda.plugins.reporter_backends.console.term_dumb", lambda: False
@@ -467,7 +478,8 @@ def test_handle_fetch_events(monkeypatch, mocker, tty, expected_cls):
     assert not renderer._fetch_bars
 
 
-def test_handle_fetch_task_end_failure_does_not_finish_bar(mocker):
+def test_handle_fetch_task_end_failure_does_not_finish_bar(monkeypatch, mocker):
+    set_console_context(monkeypatch)
     renderer = ConsoleReporterRenderer()
     renderer.handle(FetchTaskStartEvent(task_id=1, name="n", version="1"))
     update_to = mocker.spy(renderer._fetch_bars[1], "update_to")
@@ -494,6 +506,7 @@ def test_handle_fetch_events_for_unknown_task_are_ignored():
 def test_handle_fetch_section_messages(
     monkeypatch, capsys, tty, expected_start, expected_end
 ):
+    set_console_context(monkeypatch)
     monkeypatch.setattr("conda.plugins.reporter_backends.console.is_tty", lambda: tty)
     monkeypatch.setattr(
         "conda.plugins.reporter_backends.console.term_dumb", lambda: False
@@ -510,8 +523,7 @@ def test_handle_fetch_section_messages(
 
 
 def test_handle_fetch_section_is_silent_when_quiet(monkeypatch, capsys):
-    monkeypatch.setenv("CONDA_QUIET", "true")
-    reset_context()
+    set_console_context(monkeypatch, quiet=True)
     renderer = ConsoleReporterRenderer()
 
     renderer.handle(FetchSectionStartEvent())
