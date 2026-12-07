@@ -207,7 +207,7 @@ def execute(args: Namespace, parser: ArgumentParser) -> int:
             txn = UnlinkLinkTransaction(stp)
             if not args.keep_env and not args.json and not context.dry_run:
                 if not txn.nothing_to_do:
-                    txn.print_transaction_summary()
+                    txn.report_transaction_summary()
                     confirm_yn(
                         f"Everything found within the environment ({prefix}), including "
                         "any conda environment configurations and any non-conda files, will "

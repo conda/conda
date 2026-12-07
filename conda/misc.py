@@ -176,7 +176,7 @@ def install_explicit_packages(
 
     txn = UnlinkLinkTransaction(stp)
     if not context.json and not context.quiet:
-        txn.print_transaction_summary()
+        txn.report_transaction_summary()
     txn.execute()
 
 

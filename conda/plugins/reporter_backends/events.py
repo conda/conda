@@ -10,7 +10,7 @@ Events are immutable data objects sent through
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
@@ -18,6 +18,10 @@ if TYPE_CHECKING:
 
     from ...common.path import PathType
     from ...core.prefix_data import PrefixData
+    from ...models.match_spec import MatchSpec
+    from ...models.records import PackageRecord
+
+    PrecPair = tuple[PackageRecord, PackageRecord]
 
 
 @dataclass(frozen=True)
@@ -158,3 +162,49 @@ class FetchSectionEndEvent(Event):
     """
 
     success: bool
+
+
+@dataclass(frozen=True)
+class TransactionSummaryEvent(Event):
+    """
+    Summarise the package changes planned for one prefix.
+
+    Mappings are keyed by package ``namekey``.
+
+    Args:
+        prefix: Target environment.
+        specs_to_remove: Specs requested for removal.
+        specs_to_add: Specs requested for installation or update.
+        removed_precs: Packages to be removed.
+        new_precs: Packages to be newly installed.
+        updated_precs: ``(old, new)`` pairs to be updated.
+        downgraded_precs: ``(old, new)`` pairs to be downgraded.
+        superseded_precs: ``(old, new)`` pairs superseded by another channel.
+        revised_precs: ``(old, new)`` pairs with a different build variant.
+        fetch_precs: Packages that must be downloaded.
+    """
+
+    prefix: str
+    specs_to_remove: tuple[MatchSpec, ...] = ()
+    specs_to_add: tuple[MatchSpec, ...] = ()
+    removed_precs: dict[str, PackageRecord] = field(default_factory=dict)
+    new_precs: dict[str, PackageRecord] = field(default_factory=dict)
+    updated_precs: dict[str, PrecPair] = field(default_factory=dict)
+    downgraded_precs: dict[str, PrecPair] = field(default_factory=dict)
+    superseded_precs: dict[str, PrecPair] = field(default_factory=dict)
+    revised_precs: dict[str, PrecPair] = field(default_factory=dict)
+    fetch_precs: frozenset[PackageRecord] = frozenset()
+
+
+@dataclass(frozen=True)
+class NothingToDoEvent(Event):
+    """
+    Signal that a transaction has no changes to apply.
+
+    Args:
+        message: Human-readable explanation.
+        prefix: Target environment, if known.
+    """
+
+    message: str
+    prefix: str | None = None

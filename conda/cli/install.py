@@ -60,7 +60,8 @@ from ..models.channel import all_channel_urls
 from ..models.environment import Environment
 from ..models.match_spec import MatchSpec
 from ..models.prefix_graph import PrefixGraph
-from ..reporters import confirm_yn, prompt, spinner
+from ..plugins.reporter_backends.events import NothingToDoEvent
+from ..reporters import confirm_yn, get_reporter, prompt, spinner
 from . import common
 from .common import check_non_admin
 from .main_config import set_keys
@@ -645,11 +646,16 @@ def handle_txn(
                     message="All requested packages already installed."
                 )
             else:
-                print("\n# All requested packages already installed.\n")
+                get_reporter().send(
+                    NothingToDoEvent(
+                        message="All requested packages already installed.",
+                        prefix=str(prefix),
+                    )
+                )
             return None
 
     if not context.json and confirm:
-        unlink_link_transaction.print_transaction_summary()
+        unlink_link_transaction.report_transaction_summary()
         confirm_yn()
 
     elif context.dry_run:

@@ -60,7 +60,9 @@ from ..gateways.disk.test import (
 from ..gateways.subprocess import subprocess_call
 from ..models.enums import LinkType
 from ..models.version import VersionOrder
-from ..reporters import confirm_yn, spinner
+from ..reporters import confirm_yn, get_reporter, spinner
+from ..deprecations import deprecated
+from ..plugins.reporter_backends.events import TransactionSummaryEvent
 from ..models.match_spec import MatchSpec
 from ..utils import get_comspec, human_bytes, wrap_subprocess_call
 from .package_cache_data import PackageCacheData
@@ -1348,14 +1350,28 @@ class UnlinkLinkTransaction:
 
         return legacy_action_groups
 
+    @deprecated(
+        "27.3",
+        "27.9",
+        addendum="Use `UnlinkLinkTransaction.report_transaction_summary` instead.",
+    )
     def print_transaction_summary(self):
+        return self.report_transaction_summary()
+
+    def report_transaction_summary(self):
+        """
+        Send a :class:`~conda.plugins.reporter_backends.events.TransactionSummaryEvent`
+        for each prefix in this transaction.
+
+        Returns:
+            The legacy action groups, one per prefix.
+        """
         legacy_action_groups = self._make_legacy_action_groups()
 
         download_urls = {axn.url for axn in self._pfe.cache_actions}
+        reporter = get_reporter()
 
-        for actions, (prefix, stp) in zip(
-            legacy_action_groups, self.prefix_setups.items()
-        ):
+        for prefix, stp in self.prefix_setups.items():
             change_report = self._calculate_change_report(
                 prefix,
                 stp.unlink_precs,
@@ -1364,163 +1380,30 @@ class UnlinkLinkTransaction:
                 stp.remove_specs,
                 stp.update_specs,
             )
-            change_report_str = self._change_report_str(change_report)
-            print(ensure_text_type(change_report_str))
+            reporter.send(
+                TransactionSummaryEvent(
+                    prefix=str(change_report.prefix),
+                    specs_to_remove=tuple(change_report.specs_to_remove),
+                    specs_to_add=tuple(change_report.specs_to_add),
+                    removed_precs=dict(change_report.removed_precs),
+                    new_precs=dict(change_report.new_precs),
+                    updated_precs=dict(change_report.updated_precs),
+                    downgraded_precs=dict(change_report.downgraded_precs),
+                    superseded_precs=dict(change_report.superseded_precs),
+                    revised_precs=dict(change_report.revised_precs),
+                    fetch_precs=frozenset(change_report.fetch_precs),
+                )
+            )
 
         return legacy_action_groups
 
+    @deprecated(
+        "27.3",
+        "27.9",
+        addendum="Send a `TransactionSummaryEvent` instead.",
+    )
     def _change_report_str(self, change_report):
-        # TODO (AV): add warnings about unverified packages in this function
-        builder = ["", "## Package Plan ##\n"]
-        builder.append(f"  environment location: {change_report.prefix}")
-        builder.append("")
-        if change_report.specs_to_remove:
-            builder.append(
-                "  removed specs:{}".format(
-                    dashlist(
-                        sorted(str(s) for s in change_report.specs_to_remove), indent=4
-                    )
-                )
-            )
-            builder.append("")
-        if change_report.specs_to_add:
-            builder.append(
-                f"  added / updated specs:{dashlist(sorted(str(s) for s in change_report.specs_to_add), indent=4)}"
-            )
-            builder.append("")
-
-        def channel_filt(s):
-            if context.show_channel_urls is False:
-                return ""
-            if context.show_channel_urls is None and s == DEFAULTS_CHANNEL_NAME:
-                return ""
-            return s
-
-        def print_dists(dists_extras):
-            lines = []
-            fmt = "    %-27s|%17s"
-            lines.append(fmt % ("package", "build"))
-            lines.append(fmt % ("-" * 27, "-" * 17))
-            for prec, extra in dists_extras:
-                line = fmt % (
-                    strip_global(prec.namekey) + "-" + prec.version,
-                    prec.build,
-                )
-                if extra:
-                    line += extra
-                lines.append(line)
-            return lines
-
-        convert_namekey = lambda x: ("0:" + x[7:]) if x.startswith("global:") else x
-        strip_global = lambda x: x[7:] if x.startswith("global:") else x
-
-        if change_report.fetch_precs:
-            builder.append("\nThe following packages will be downloaded:\n")
-
-            disp_lst = []
-            total_download_bytes = 0
-            for prec in sorted(
-                change_report.fetch_precs, key=lambda x: convert_namekey(x.namekey)
-            ):
-                size = prec.size
-                extra = "%15s" % human_bytes(size)
-                total_download_bytes += size
-                schannel = channel_filt(str(prec.channel.canonical_name))
-                if schannel:
-                    extra += "  " + schannel
-                disp_lst.append((prec, extra))
-            builder.extend(print_dists(disp_lst))
-
-            builder.append(" " * 4 + "-" * 60)
-            builder.append(" " * 43 + "Total: %14s" % human_bytes(total_download_bytes))
-
-        def diff_strs(unlink_prec, link_prec):
-            channel_change = unlink_prec.channel.name != link_prec.channel.name
-            subdir_change = unlink_prec.subdir != link_prec.subdir
-            version_change = unlink_prec.version != link_prec.version
-            build_change = unlink_prec.build != link_prec.build
-
-            builder_left = []
-            builder_right = []
-
-            if channel_change or subdir_change:
-                if unlink_prec.channel.name is not None:
-                    builder_left.append(unlink_prec.channel.name)
-                if link_prec.channel.name is not None:
-                    builder_right.append(link_prec.channel.name)
-            if subdir_change:
-                builder_left.append("/" + unlink_prec.subdir)
-                builder_right.append("/" + link_prec.subdir)
-            if (channel_change or subdir_change) and (version_change or build_change):
-                builder_left.append("::" + unlink_prec.name + "-")
-                builder_right.append("::" + link_prec.name + "-")
-            if version_change or build_change:
-                builder_left.append(unlink_prec.version + "-" + unlink_prec.build)
-                builder_right.append(link_prec.version + "-" + link_prec.build)
-
-            return "".join(builder_left), "".join(builder_right)
-
-        def add_single(display_key, disp_str):
-            if len(display_key) > 18:
-                display_key = display_key[:17] + "~"
-            builder.append("  %-18s %s" % (display_key, disp_str))
-
-        def add_double(display_key, left_str, right_str):
-            if len(display_key) > 18:
-                display_key = display_key[:17] + "~"
-            if len(left_str) > 38:
-                left_str = left_str[:37] + "~"
-            builder.append("  %-18s %38s --> %s" % (display_key, left_str, right_str))
-
-        def summarize_double(change_report_precs, key):
-            for namekey in sorted(change_report_precs, key=key):
-                unlink_prec, link_prec = change_report_precs[namekey]
-                left_str, right_str = diff_strs(unlink_prec, link_prec)
-                add_double(
-                    strip_global(namekey),
-                    left_str,
-                    f"{right_str} {' '.join(link_prec.metadata)}",
-                )
-
-        if change_report.new_precs:
-            builder.append("\nThe following NEW packages will be INSTALLED:\n")
-            for namekey in sorted(change_report.new_precs, key=convert_namekey):
-                link_prec = change_report.new_precs[namekey]
-                add_single(
-                    strip_global(namekey),
-                    f"{link_prec.record_id()} {' '.join(link_prec.metadata)}",
-                )
-
-        if change_report.removed_precs:
-            builder.append("\nThe following packages will be REMOVED:\n")
-            for namekey in sorted(change_report.removed_precs, key=convert_namekey):
-                unlink_prec = change_report.removed_precs[namekey]
-                builder.append(
-                    f"  {unlink_prec.name}-{unlink_prec.version}-{unlink_prec.build}"
-                )
-
-        if change_report.updated_precs:
-            builder.append("\nThe following packages will be UPDATED:\n")
-            summarize_double(change_report.updated_precs, convert_namekey)
-
-        if change_report.superseded_precs:
-            builder.append(
-                "\nThe following packages will be SUPERSEDED "
-                "by a higher-priority channel:\n"
-            )
-            summarize_double(change_report.superseded_precs, convert_namekey)
-
-        if change_report.downgraded_precs:
-            builder.append("\nThe following packages will be DOWNGRADED:\n")
-            summarize_double(change_report.downgraded_precs, convert_namekey)
-
-        if change_report.revised_precs:
-            builder.append("\nThe following packages will be REVISED:\n")
-            summarize_double(change_report.revised_precs, convert_namekey)
-
-        builder.append("")
-        builder.append("")
-        return "\n".join(builder)
+        return format_transaction_summary(change_report)
 
     @staticmethod
     def _calculate_change_report(
@@ -1587,6 +1470,166 @@ class UnlinkLinkTransaction:
             revised_precs,
         )
         return change_report
+
+
+def format_transaction_summary(change_report) -> str:
+    """
+    Format a transaction summary as the "Package Plan" console text.
+
+    Args:
+        change_report: A ``ChangeReport`` or ``TransactionSummaryEvent``.
+    """
+    # TODO (AV): add warnings about unverified packages in this function
+    builder = ["", "## Package Plan ##\n"]
+    builder.append(f"  environment location: {change_report.prefix}")
+    builder.append("")
+    if change_report.specs_to_remove:
+        builder.append(
+            "  removed specs:{}".format(
+                dashlist(
+                    sorted(str(s) for s in change_report.specs_to_remove), indent=4
+                )
+            )
+        )
+        builder.append("")
+    if change_report.specs_to_add:
+        builder.append(
+            f"  added / updated specs:{dashlist(sorted(str(s) for s in change_report.specs_to_add), indent=4)}"
+        )
+        builder.append("")
+
+    def channel_filt(s):
+        if context.show_channel_urls is False:
+            return ""
+        if context.show_channel_urls is None and s == DEFAULTS_CHANNEL_NAME:
+            return ""
+        return s
+
+    def print_dists(dists_extras):
+        lines = []
+        fmt = "    %-27s|%17s"
+        lines.append(fmt % ("package", "build"))
+        lines.append(fmt % ("-" * 27, "-" * 17))
+        for prec, extra in dists_extras:
+            line = fmt % (
+                strip_global(prec.namekey) + "-" + prec.version,
+                prec.build,
+            )
+            if extra:
+                line += extra
+            lines.append(line)
+        return lines
+
+    convert_namekey = lambda x: ("0:" + x[7:]) if x.startswith("global:") else x
+    strip_global = lambda x: x[7:] if x.startswith("global:") else x
+
+    if change_report.fetch_precs:
+        builder.append("\nThe following packages will be downloaded:\n")
+
+        disp_lst = []
+        total_download_bytes = 0
+        for prec in sorted(
+            change_report.fetch_precs, key=lambda x: convert_namekey(x.namekey)
+        ):
+            size = prec.size
+            extra = "%15s" % human_bytes(size)
+            total_download_bytes += size
+            schannel = channel_filt(str(prec.channel.canonical_name))
+            if schannel:
+                extra += "  " + schannel
+            disp_lst.append((prec, extra))
+        builder.extend(print_dists(disp_lst))
+
+        builder.append(" " * 4 + "-" * 60)
+        builder.append(" " * 43 + "Total: %14s" % human_bytes(total_download_bytes))
+
+    def diff_strs(unlink_prec, link_prec):
+        channel_change = unlink_prec.channel.name != link_prec.channel.name
+        subdir_change = unlink_prec.subdir != link_prec.subdir
+        version_change = unlink_prec.version != link_prec.version
+        build_change = unlink_prec.build != link_prec.build
+
+        builder_left = []
+        builder_right = []
+
+        if channel_change or subdir_change:
+            if unlink_prec.channel.name is not None:
+                builder_left.append(unlink_prec.channel.name)
+            if link_prec.channel.name is not None:
+                builder_right.append(link_prec.channel.name)
+        if subdir_change:
+            builder_left.append("/" + unlink_prec.subdir)
+            builder_right.append("/" + link_prec.subdir)
+        if (channel_change or subdir_change) and (version_change or build_change):
+            builder_left.append("::" + unlink_prec.name + "-")
+            builder_right.append("::" + link_prec.name + "-")
+        if version_change or build_change:
+            builder_left.append(unlink_prec.version + "-" + unlink_prec.build)
+            builder_right.append(link_prec.version + "-" + link_prec.build)
+
+        return "".join(builder_left), "".join(builder_right)
+
+    def add_single(display_key, disp_str):
+        if len(display_key) > 18:
+            display_key = display_key[:17] + "~"
+        builder.append("  %-18s %s" % (display_key, disp_str))
+
+    def add_double(display_key, left_str, right_str):
+        if len(display_key) > 18:
+            display_key = display_key[:17] + "~"
+        if len(left_str) > 38:
+            left_str = left_str[:37] + "~"
+        builder.append("  %-18s %38s --> %s" % (display_key, left_str, right_str))
+
+    def summarize_double(change_report_precs, key):
+        for namekey in sorted(change_report_precs, key=key):
+            unlink_prec, link_prec = change_report_precs[namekey]
+            left_str, right_str = diff_strs(unlink_prec, link_prec)
+            add_double(
+                strip_global(namekey),
+                left_str,
+                f"{right_str} {' '.join(link_prec.metadata)}",
+            )
+
+    if change_report.new_precs:
+        builder.append("\nThe following NEW packages will be INSTALLED:\n")
+        for namekey in sorted(change_report.new_precs, key=convert_namekey):
+            link_prec = change_report.new_precs[namekey]
+            add_single(
+                strip_global(namekey),
+                f"{link_prec.record_id()} {' '.join(link_prec.metadata)}",
+            )
+
+    if change_report.removed_precs:
+        builder.append("\nThe following packages will be REMOVED:\n")
+        for namekey in sorted(change_report.removed_precs, key=convert_namekey):
+            unlink_prec = change_report.removed_precs[namekey]
+            builder.append(
+                f"  {unlink_prec.name}-{unlink_prec.version}-{unlink_prec.build}"
+            )
+
+    if change_report.updated_precs:
+        builder.append("\nThe following packages will be UPDATED:\n")
+        summarize_double(change_report.updated_precs, convert_namekey)
+
+    if change_report.superseded_precs:
+        builder.append(
+            "\nThe following packages will be SUPERSEDED "
+            "by a higher-priority channel:\n"
+        )
+        summarize_double(change_report.superseded_precs, convert_namekey)
+
+    if change_report.downgraded_precs:
+        builder.append("\nThe following packages will be DOWNGRADED:\n")
+        summarize_double(change_report.downgraded_precs, convert_namekey)
+
+    if change_report.revised_precs:
+        builder.append("\nThe following packages will be REVISED:\n")
+        summarize_double(change_report.revised_precs, convert_namekey)
+
+    builder.append("")
+    builder.append("")
+    return "\n".join(builder)
 
 
 def run_script(

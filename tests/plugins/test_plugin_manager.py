@@ -716,7 +716,7 @@ def test_install_handle_txn_runs_validation_before_confirmation(
     calls = []
     transaction = mocker.Mock()
     transaction.nothing_to_do = False
-    transaction.print_transaction_summary.side_effect = lambda: calls.append("summary")
+    transaction.report_transaction_summary.side_effect = lambda: calls.append("summary")
     transaction.download_and_extract.side_effect = lambda: calls.append("download")
     transaction.execute.side_effect = lambda: calls.append("execute")
     validator = mocker.Mock(side_effect=lambda transaction: calls.append("validate"))
