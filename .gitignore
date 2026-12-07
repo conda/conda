@@ -7,6 +7,7 @@ docs/_build
 docs/source/dev-guide/api
 docs/source/dev-guide/umls/*.puml
 .cache/
+.conda/
 .idea/
 ve/
 MANIFEST

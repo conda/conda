@@ -103,8 +103,10 @@ def test_explicit_no_cache(mocker: MockerFixture) -> None:
         )
 
 
+@pytest.mark.usefixtures("temp_package_cache")
 def test_explicit_missing_cache_entries(
     test_recipes_channel: Path,
+    empty_env: Path,
     mocker: MockerFixture,
     conda_cli: CondaCLIFixture,
 ):
@@ -112,6 +114,8 @@ def test_explicit_missing_cache_entries(
     # ensure there is something in the cache
     stdout, stderr, excinfo = conda_cli(
         "install",
+        "--prefix",
+        empty_env,
         "small-executable",
         "--yes",
         "--download-only",

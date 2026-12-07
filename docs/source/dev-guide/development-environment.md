@@ -38,6 +38,134 @@ $ git remote add upstream git@github.com:conda/conda
 
 ````
 
+## Conda-workspaces setup
+
+Conda-workspaces manages the development environments and tasks defined in
+`pyproject.toml`. The environments use conda-forge and install this checkout
+editably. Resolved dependencies are recorded in `conda.lock`.
+
+### Install development tooling
+
+Use a [Miniforge installation](https://github.com/conda-forge/miniforge#install)
+for this workflow. Its base environment uses conda-forge. If you also use
+Anaconda Distribution or Miniconda, install Miniforge in a separate directory.
+
+Open a fresh terminal initialized by Miniforge, or the Miniforge Prompt on Windows,
+and check which installation owns `conda`:
+
+```console
+conda info --base
+```
+
+The path must point to Miniforge. From the repository root, install the tooling
+into that base environment:
+
+```console
+conda env update --name base --file dev/environment.yml
+```
+
+This installs conda-workspaces and its PyPI support once for your Miniforge
+installation. You can use them across checkouts. The environment file temporarily
+selects conda-pypi from conda-canary for
+[the editable-install cache fix](https://github.com/conda/conda-pypi/pull/565).
+The other packages come from conda-forge.
+
+Packages installed into Miniforge do not change another installation's base
+packages. The installations can still share user `.condarc` settings,
+`CONDA_*` variables, package caches, and the environment registry. Initializing
+Miniforge in your shell also changes which installation handles `conda`.
+Use a Miniforge terminal for the commands below.
+
+### Install the workspace
+
+```console
+conda workspace install --locked
+```
+
+`conda workspace install --locked` creates all supported development environments
+under `devenv/envs/`, as configured in `pyproject.toml`. To install only the
+default environment, add `-e default`.
+
+| Environment | Purpose |
+| --- | --- |
+| `default` | Everyday testing with Python 3.14 |
+| `py311` through `py315` | Testing a specific supported Python version |
+| `docs` | Documentation builds |
+| `lint` | Pre-commit checks |
+| `typing` | Mypy checks |
+| `s3` | Tests requiring the S3 dependencies |
+
+Some tools and older Python versions are unavailable on particular platforms.
+Installation skips unsupported environments. Selecting one explicitly reports
+an error. Run `conda workspace envs` to inspect the available environments.
+
+### Run development tasks
+
+Each task selects its own environment:
+
+```console
+conda task run smoketest
+conda task run unit
+conda task run integration
+conda task run docs
+conda task run docs-tests
+conda task run lint
+conda task run typing
+conda task run s3
+```
+
+Use `conda task list` to see the tasks. The test tasks accept an optional path or
+pytest node ID. Select a different Python with `-e`:
+
+```console
+conda task run unit tests/models/test_version.py
+conda task run -e py311 unit tests/models/test_version.py
+```
+
+For arbitrary pytest arguments, run Python directly:
+
+```console
+conda workspace run -e default -- python -m pytest tests/models/test_version.py -q
+```
+
+For an interactive session:
+
+```console
+conda workspace shell -e default
+python -m conda info --all
+```
+
+Use `python -m conda` to exercise the checkout. Bare `conda` continues to use the
+Miniforge installation. Run `exit` to leave the shell. The `dev/start` workflow
+below also sets up bare `conda` for activation and shell-integration development.
+
+### Return to the workspace
+
+Open a Miniforge terminal and change to the repository root. After pulling
+manifest or lockfile changes, synchronize the environments:
+
+```console
+conda workspace install --locked
+```
+
+If `dev/environment.yml` changes, repeat the tooling installation command too.
+
+### Refresh dependencies
+
+After changing dependencies in `pyproject.toml`, refresh and install the lockfile:
+
+```console
+conda task run lock
+conda workspace install --locked
+```
+
+The `lock` task uses rattler for PyPI resolution without changing your saved
+solver configuration. Commit `conda.lock` with the manifest changes.
+
+The docs tasks install `sphinxcontrib-plantuml==0.31` through pip before building.
+That release is sdist-only, which conda-pypi cannot currently resolve. It is
+pinned in the task and is not recorded in `conda.lock`.
+
 ## Development Environment Setup
 
 Create a local development environment and activate it using the `dev/start` scripts:
