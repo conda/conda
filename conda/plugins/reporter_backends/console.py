@@ -28,6 +28,7 @@ from ...core.prefix_data import PrefixData
 from ...deprecations import deprecated
 from ...exceptions import CondaError
 from ...gateways.streams import redact_token_urls
+from ...notices.views import format_more_notices_message, format_notices
 from ...utils import human_bytes
 from .. import hookimpl
 from ..types import (
@@ -48,6 +49,7 @@ from .events import (
     FetchTaskProgressEvent,
     FetchTaskStartEvent,
     NothingToDoEvent,
+    NoticesEvent,
     PackageMessagesEvent,
     RenderDataEvent,
     SpinnerEndEvent,
@@ -314,6 +316,8 @@ class ConsoleReporterRenderer(ReporterRendererBase):
                 self._environment_removal(event)
             case CloneInfoEvent():
                 self._clone_info(event)
+            case NoticesEvent():
+                self._notices(event)
             case _:
                 logger.debug("No handler for %s; ignoring", type(event).__name__)
 
@@ -355,6 +359,10 @@ class ConsoleReporterRenderer(ReporterRendererBase):
             sys.stdout.write(f"Packages: {event.packages}\n")
         if event.files is not None:
             sys.stdout.write(f"Files: {event.files}\n")
+
+    def _notices(self, event: NoticesEvent) -> None:
+        sys.stdout.write(format_notices(event.channel_notices))
+        sys.stdout.write(format_more_notices_message(event.hidden_count))
 
     def _render_data(self, event: RenderDataEvent) -> None:
         text = str(event.data)

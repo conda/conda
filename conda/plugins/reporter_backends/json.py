@@ -40,6 +40,7 @@ from .events import (
     FetchTaskProgressEvent,
     FetchTaskStartEvent,
     NothingToDoEvent,
+    NoticesEvent,
     PackageMessagesEvent,
     RenderDataEvent,
     SpinnerEndEvent,
@@ -137,11 +138,17 @@ class JSONReporterRenderer(ReporterRendererBase):
                 self._fetch_section_end(event)
             case PackageMessagesEvent():
                 self._package_messages(event)
+            case NoticesEvent():
+                self._notices(event)
             case _:
                 logger.debug("No handler for %s; ignoring", type(event).__name__)
 
     def _package_messages(self, event: PackageMessagesEvent) -> None:
         sys.stderr.write(_format_package_messages(event))
+
+    def _notices(self, event: NoticesEvent) -> None:
+        notices = [notice.to_dict() for notice in event.channel_notices]
+        sys.stdout.write(f"{json.dumps(notices)}\n")
 
     def _render_data(self, event: RenderDataEvent) -> None:
         sys.stdout.write(json.dumps(event.data))

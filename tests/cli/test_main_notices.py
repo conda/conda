@@ -537,6 +537,8 @@ def test_print_notice_message(
         {"notices": [notice_json]},
     ).notices[0]
 
-    views.print_notice_message(notice)
+    assert views.format_notice_message(notice) == expected
 
+    with pytest.deprecated_call():
+        views.print_notice_message(notice)
     assert capsys.readouterr().out == expected
