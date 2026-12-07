@@ -60,7 +60,7 @@ from ..models.channel import all_channel_urls
 from ..models.environment import Environment
 from ..models.match_spec import MatchSpec
 from ..models.prefix_graph import PrefixGraph
-from ..reporters import confirm_yn, spinner, prompt
+from ..reporters import confirm_yn, prompt, spinner
 from . import common
 from .common import check_non_admin
 from .main_config import set_keys
