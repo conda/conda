@@ -1,0 +1,19 @@
+### Enhancements
+
+* <news item>
+
+### Bug fixes
+
+* <news item>
+
+### Deprecations
+
+* <news item>
+
+### Docs
+
+* <news item>
+
+### Other
+
+* Add tests asserting that `--json` stdout for `conda install`, `create`, `update` and `remove` contains only JSON. (#16412)
