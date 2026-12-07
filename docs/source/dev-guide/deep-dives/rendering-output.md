@@ -62,7 +62,7 @@ Callers interact with the backend through the functions in {mod}`conda.reporters
 | Function | Purpose |
 | --- | --- |
 | {func}`~conda.reporters.render` | Write rendered data to stdout. |
-| {func}`~conda.reporters.get_spinner` | Return a spinner context manager for long-running work. |
+| {func}`~conda.reporters.spinner` | Context manager for long-running work. |
 | {func}`~conda.reporters.get_progress_bar` | Return a progress bar object. |
 | {func}`~conda.reporters.get_progress_bar_context_manager` | Return the context manager that wraps progress bar usage (a null context by default). |
 | {func}`~conda.reporters.confirm_yn` | Ask a yes/no question. Honors `--dry-run` and `--yes`. |
@@ -132,24 +132,24 @@ style exists for your data (as with `detail_view` and `envs_list`), prefer a sin
 
 ### Spinners
 
-A spinner tells the user that a long-running step is in progress. Use {func}`~conda.reporters.get_spinner`
+A spinner tells the user that a long-running step is in progress. Use {func}`~conda.reporters.spinner`
 as a context manager. If the body raises, `fail_message` is printed instead of `done`.
 
 ```python
-from conda.reporters import get_spinner
+from conda.reporters import spinner
 
-with get_spinner("Solving environment", fail_message="failed\n"):
+with spinner("Solving environment", fail_message="failed\n"):
     solution = solver.solve_final_state()
 ```
 
 This is how the solver and transaction code report progress, for example in `conda.core.link`:
 
 ```python
-with get_spinner("Preparing transaction"):
+with spinner("Preparing transaction"):
     ...
-with get_spinner("Verifying transaction"):
+with spinner("Verifying transaction"):
     ...
-with get_spinner("Executing transaction"):
+with spinner("Executing transaction"):
     ...
 ```
 
@@ -225,7 +225,7 @@ commentary about how conda got there, log it.**
 | Situation | Use                                                |
 | --- |----------------------------------------------------|
 | `conda list`, `conda info`, `conda config --show` output | Reporter (`render`)                                |
-| "Solving environment" status | Reporter (`get_spinner`)                           |
+| "Solving environment" status | Reporter (`spinner`)                               |
 | "Proceed ([y]/n)?" | Reporter (`confirm_yn`)                            |
 | Download progress | Reporter (`get_progress_bar`)                      |
 | "Skipping unreadable `environments.txt`" | `log.warning`                                      |
@@ -318,7 +318,7 @@ When touching code that uses one of these channels:
 
 | Existing code | Replace with |
 | --- | --- |
-| `stdoutlog(...)` conveying a command result or status | `render(...)`, `get_spinner(...)`, or `get_progress_bar(...)` |
+| `stdoutlog(...)` conveying a command result or status | `render(...)`, `spinner(...)`, or `get_progress_bar(...)` |
 | `stdoutlog(...)` conveying a caveat for the user | `log.warning(...)` |
 | `stderrlog(...)` or `getLogger("conda.stderr*")` reporting a problem | `log.warning(...)`, or raise an exception if the command cannot continue |
 | `print(...)` in a library function | `render(...)`, or `log.debug(...)` for diagnostics |
