@@ -34,11 +34,13 @@ from .events import (
     FetchTaskEndEvent,
     FetchTaskProgressEvent,
     FetchTaskStartEvent,
+    NothingToDoEvent,
     RenderDataEvent,
     SpinnerEndEvent,
     SpinnerStartEvent,
     StructuredDataEvent,
     TextEvent,
+    TransactionSummaryEvent,
 )
 
 if TYPE_CHECKING:
@@ -110,8 +112,13 @@ class JSONReporterRenderer(ReporterRendererBase):
                 sys.stdout.write(self.structured_data(event))
             case TextEvent():
                 sys.stdout.write(self.text(event))
-            case SpinnerStartEvent() | SpinnerEndEvent():
-                # Spinners are intentionally silent in JSON output.
+            case (
+                SpinnerStartEvent()
+                | SpinnerEndEvent()
+                | TransactionSummaryEvent()
+                | NothingToDoEvent()
+            ):
+                # Human-oriented events are intentionally silent in JSON output.
                 pass
             case FetchSectionStartEvent():
                 self._fetch_section_start(event)

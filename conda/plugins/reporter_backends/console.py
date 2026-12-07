@@ -41,11 +41,13 @@ from .events import (
     FetchTaskEndEvent,
     FetchTaskProgressEvent,
     FetchTaskStartEvent,
+    NothingToDoEvent,
     RenderDataEvent,
     SpinnerEndEvent,
     SpinnerStartEvent,
     StructuredDataEvent,
     TextEvent,
+    TransactionSummaryEvent,
 )
 
 if TYPE_CHECKING:
@@ -253,6 +255,10 @@ class ConsoleReporterRenderer(ReporterRendererBase):
                 self._fetch_task_end(event)
             case FetchSectionEndEvent():
                 self._fetch_section_end(event)
+            case TransactionSummaryEvent():
+                self._transaction_summary(event)
+            case NothingToDoEvent():
+                self._nothing_to_do(event)
             case _:
                 logger.debug("No handler for %s; ignoring", type(event).__name__)
 
@@ -262,6 +268,14 @@ class ConsoleReporterRenderer(ReporterRendererBase):
 
     def _render_detail_view(self, event: DetailViewEvent) -> None:
         sys.stdout.write(_format_detail_view(event.data))
+
+    def _transaction_summary(self, event: TransactionSummaryEvent) -> None:
+        from ...core.link import format_transaction_summary
+
+        sys.stdout.write(f"{format_transaction_summary(event)}\n")
+
+    def _nothing_to_do(self, event: NothingToDoEvent) -> None:
+        sys.stdout.write(f"\n# {event.message}\n\n")
 
     def _spinner_start(self, event: SpinnerStartEvent) -> None:
         spinner_cls = QuietSpinner if self.animations_disabled else Spinner

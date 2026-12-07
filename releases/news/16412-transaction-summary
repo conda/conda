@@ -1,0 +1,21 @@
+### Enhancements
+
+* Add `TransactionSummaryEvent` and `NothingToDoEvent` reporter events and send them from `conda install`, `conda create`, `conda update` and `conda remove`, so reporter backends can render the package plan. (#16412)
+* Add `UnlinkLinkTransaction.report_transaction_summary` and `conda.core.link.format_transaction_summary`. (#16412)
+
+### Bug fixes
+
+* <news item>
+
+### Deprecations
+
+* Mark `conda.core.link.UnlinkLinkTransaction.print_transaction_summary` as pending deprecation, to be removed in 27.9. Use `UnlinkLinkTransaction.report_transaction_summary` instead. (#16412)
+* Mark `conda.core.link.UnlinkLinkTransaction._change_report_str` as pending deprecation, to be removed in 27.9. Use `conda.core.link.format_transaction_summary` instead. (#16412)
+
+### Docs
+
+* <news item>
+
+### Other
+
+* <news item>
