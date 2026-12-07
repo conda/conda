@@ -13,6 +13,7 @@ from conda.plugins.reporter_backends.events import (
     CloneInfoEvent,
     EnvironmentRemovalEvent,
     NothingToDoEvent,
+    NoticesEvent,
     PackageMessagesEvent,
     TransactionSummaryEvent,
 )
@@ -143,3 +144,41 @@ def test_console_clone_info(capsys, event, expected):
 def test_json_create_remove_events_are_silent(capsys, event):
     JSONReporterRenderer().handle(event)
     assert capsys.readouterr() == ("", "")
+
+
+def _notice():
+    from conda.notices.types import ChannelNoticeResponse
+
+    return ChannelNoticeResponse(
+        "https://example.com/notices.json",
+        "example",
+        {
+            "notices": [
+                {
+                    "id": "1",
+                    "message": "hi",
+                    "level": "info",
+                    "created_at": "2026-01-01T00:00:00+00:00",
+                    "expired_at": "2027-01-01T00:00:00+00:00",
+                }
+            ]
+        },
+    ).notices[0]
+
+
+def test_console_notices(capsys):
+    ConsoleReporterRenderer().handle(NoticesEvent((_notice(),), hidden_count=2))
+    out = capsys.readouterr().out
+    assert 'Channel "example" has the following notices:' in out
+    assert "  hi\n" in out
+    assert out.endswith(
+        "There are 2 more messages. To retrieve them run:\n\nconda notices\n\n"
+    )
+
+
+def test_json_notices(capsys):
+    from conda.common.serialize import json
+
+    JSONReporterRenderer().handle(NoticesEvent((_notice(),), hidden_count=2))
+    (notice,) = json.loads(capsys.readouterr().out)
+    assert notice["message"] == "hi"

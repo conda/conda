@@ -18,6 +18,7 @@ if TYPE_CHECKING:
 
     from ...models.match_spec import MatchSpec
     from ...models.records import PackageRecord
+    from ...notices.types import ChannelNotice
 
     PrecPair = tuple[PackageRecord, PackageRecord]
 
@@ -294,3 +295,17 @@ class CloneInfoEvent(Event):
     destination: str | None = None
     packages: int | None = None
     files: int | None = None
+
+
+@dataclass(frozen=True)
+class NoticesEvent(Event):
+    """
+    Show channel notices.
+
+    Args:
+        channel_notices: Notices to display.
+        hidden_count: Number of further notices not shown.
+    """
+
+    channel_notices: tuple[ChannelNotice, ...]
+    hidden_count: int = 0

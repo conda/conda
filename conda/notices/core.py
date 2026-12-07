@@ -79,19 +79,25 @@ def retrieve_notices(
 
 def display_notices(channel_notice_set: ChannelNoticeResultSet) -> None:
     """Prints the channel notices to std out."""
-    from . import cache, views
+    from ..plugins.reporter_backends.events import NoticesEvent
+    from ..reporters import get_reporter
+    from . import cache
 
-    views.print_notices(channel_notice_set.channel_notices)
+    hidden_count = (
+        channel_notice_set.total_number_channel_notices
+        - channel_notice_set.viewed_channel_notices
+        - len(channel_notice_set.channel_notices)
+    )
+    get_reporter().send(
+        NoticesEvent(
+            channel_notices=tuple(channel_notice_set.channel_notices),
+            hidden_count=hidden_count,
+        )
+    )
 
     # Updates cache database, marking displayed notices as "viewed"
     cache_file = cache.get_notices_cache_file()
     cache.mark_channel_notices_as_viewed(cache_file, channel_notice_set.channel_notices)
-
-    views.print_more_notices_message(
-        channel_notice_set.total_number_channel_notices,
-        len(channel_notice_set.channel_notices),
-        channel_notice_set.viewed_channel_notices,
-    )
 
 
 def notices(func):

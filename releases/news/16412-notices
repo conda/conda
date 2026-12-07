@@ -1,0 +1,20 @@
+### Enhancements
+
+* Add the `NoticesEvent` reporter event and render channel notices through the active reporter backend. (#16412)
+* Add `conda.notices.views.format_notices`, `format_notice_message` and `format_more_notices_message`. (#16412)
+
+### Bug fixes
+
+* <news item>
+
+### Deprecations
+
+* Mark `conda.notices.views.print_notices`, `conda.notices.views.print_notice_message` and `conda.notices.views.print_more_notices_message` as pending deprecation, to be removed in 27.9. Send a `NoticesEvent` or use the matching `format_*` functions instead. (#16412)
+
+### Docs
+
+* <news item>
+
+### Other
+
+* <news item>
