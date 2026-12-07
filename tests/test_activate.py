@@ -2593,3 +2593,20 @@ def test_plugin_hooks_skipped_when_manager_not_loaded(command: str) -> None:
     activator.execute()
 
     assert get_plugin_manager.cache_info().currsize == 0
+
+
+@pytest.mark.usefixtures("clear_plugin_manager_cache")
+def test_cached_manager_runs_activation_hooks_in_order(mocker: MockerFixture) -> None:
+    mocker.patch(
+        "conda.plugins.manager.CondaPluginManager.load_entrypoints", return_value=0
+    )
+    callbacks = mocker.Mock()
+    plugin = PrePostCommandPlugin()
+    mocker.patch.object(plugin, "pre_command_action", callbacks.pre)
+    mocker.patch.object(plugin, "post_command_action", callbacks.post)
+    context.plugin_manager.register(plugin)
+
+    with pytest.deprecated_call(match="will be removed in 27.9"):
+        PosixActivator(["hook"]).execute()
+
+    assert callbacks.mock_calls == [mocker.call.pre("hook"), mocker.call.post("hook")]

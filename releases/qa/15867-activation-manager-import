@@ -1,0 +1,26 @@
+### Title
+Activate and deactivate an environment in an initialized shell
+
+### Why
+Shell activation now skips importing the plugin manager in a fresh conda process.
+
+### Platforms
+- [ ] Windows (cmd.exe or PowerShell)
+- [ ] macOS (zsh)
+- [ ] Linux (bash)
+
+### Prerequisites
+An initialized shell and an existing environment to activate.
+
+### Steps
+1. Open a fresh shell and note the current environment, if any.
+2. Activate a different environment with `conda activate`.
+3. Run `conda info --envs`, then `conda deactivate` and `conda info --envs` again.
+
+### Pass criteria
+The active marker moves to the requested environment and returns to the original
+environment after deactivation. If the shell started without an active
+environment, no environment is marked active after deactivation.
+
+### Out of scope / notes
+Automated tests cover callbacks registered on an already initialized plugin manager.
