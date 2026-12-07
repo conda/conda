@@ -10,6 +10,7 @@ from conda.models.records import PackageRecord
 from conda.plugins.reporter_backends.console import ConsoleReporterRenderer
 from conda.plugins.reporter_backends.events import (
     NothingToDoEvent,
+    PackageMessagesEvent,
     TransactionSummaryEvent,
 )
 from conda.plugins.reporter_backends.json import JSONReporterRenderer
@@ -49,3 +50,33 @@ def test_console_nothing_to_do(capsys):
 def test_json_install_events_are_silent(capsys, event):
     JSONReporterRenderer().handle(event)
     assert capsys.readouterr() == ("", "")
+
+
+PRE_LINK = PackageMessagesEvent(phase="pre_link", messages=(("msg.txt", "hello"),))
+POST_LINK = PackageMessagesEvent(phase="post_link", messages=(("", "done"),))
+
+
+@pytest.mark.parametrize(
+    "event,expected",
+    [
+        (
+            PRE_LINK,
+            (
+                "\n\nThe following PRELINK MESSAGES are INCLUDED:\n\n\n"
+                "  File msg.txt:\n\n  hello\n\n"
+            ),
+        ),
+        (POST_LINK, "done\n"),
+    ],
+)
+def test_console_package_messages(capsys, event, expected):
+    ConsoleReporterRenderer().handle(event)
+    assert capsys.readouterr() == (expected, "")
+
+
+@pytest.mark.parametrize("event", [PRE_LINK, POST_LINK])
+def test_json_package_messages_go_to_stderr(capsys, event):
+    JSONReporterRenderer().handle(event)
+    out, err = capsys.readouterr()
+    assert not out
+    assert err
