@@ -55,6 +55,24 @@ def test_pre_link_message(
 
 
 @pytest.mark.integration
+def test_pre_link_message_json(
+    test_recipes_channel: Path,
+    tmp_env: TmpEnvFixture,
+    conda_cli: CondaCLIFixture,
+):
+    with tmp_env() as prefix:
+        stdout, stderr, _ = conda_cli(
+            "install",
+            *("--prefix", prefix),
+            "pre_link_messages_package",
+            "--yes",
+            "--json",
+        )
+        assert "Lorem ipsum dolor sit amet" not in stdout
+        assert "Lorem ipsum dolor sit amet" in stderr
+
+
+@pytest.mark.integration
 def test_find_conflicts_called_once(
     test_recipes_channel: Path,
     mocker: MockerFixture,

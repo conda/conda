@@ -1,0 +1,19 @@
+### Enhancements
+
+* Add the `PackageMessagesEvent` reporter event for pre-link and post-link package messages. (#16412)
+
+### Bug fixes
+
+* Write pre-link package messages to stderr when `--json` is used so they no longer corrupt JSON output. (#16412)
+
+### Deprecations
+
+* <news item>
+
+### Docs
+
+* <news item>
+
+### Other
+
+* <news item>

@@ -12,6 +12,7 @@ import logging
 import sys
 from errno import EPIPE, ESHUTDOWN
 from itertools import cycle
+from textwrap import indent
 from threading import Event, Thread
 from time import sleep
 from typing import TYPE_CHECKING
@@ -43,6 +44,7 @@ from .events import (
     FetchTaskProgressEvent,
     FetchTaskStartEvent,
     NothingToDoEvent,
+    PackageMessagesEvent,
     RenderDataEvent,
     SpinnerEndEvent,
     SpinnerStartEvent,
@@ -254,6 +256,17 @@ def _format_fetch_description(name: str, version: str, size: int | None) -> str:
     return description
 
 
+def _format_package_messages(event: PackageMessagesEvent) -> str:
+    if event.phase == "post_link":
+        return "".join(f"{content}\n" for _, content in event.messages)
+    parts = ["\n\nThe following PRELINK MESSAGES are INCLUDED:\n\n\n"]
+    for name, content in event.messages:
+        parts.append(f"  File {name}:\n\n")
+        parts.append(f"{indent(content, '  ')}\n")
+        parts.append("\n")
+    return "".join(parts)
+
+
 class ConsoleReporterRenderer(ReporterRendererBase):
     """
     Default implementation for console reporting in conda
@@ -289,8 +302,13 @@ class ConsoleReporterRenderer(ReporterRendererBase):
                 self._transaction_summary(event)
             case NothingToDoEvent():
                 self._nothing_to_do(event)
+            case PackageMessagesEvent():
+                self._package_messages(event)
             case _:
                 logger.debug("No handler for %s; ignoring", type(event).__name__)
+
+    def _package_messages(self, event: PackageMessagesEvent) -> None:
+        sys.stdout.write(_format_package_messages(event))
 
     def _render_data(self, event: RenderDataEvent) -> None:
         text = str(event.data)

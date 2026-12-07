@@ -14,7 +14,6 @@ from itertools import chain
 from logging import getLogger
 from os.path import dirname, isdir, join
 from pathlib import Path
-from textwrap import indent
 from traceback import format_exception_only
 from typing import TYPE_CHECKING, NamedTuple
 
@@ -62,7 +61,10 @@ from ..models.enums import LinkType
 from ..models.version import VersionOrder
 from ..reporters import confirm_yn, get_reporter, spinner
 from ..deprecations import deprecated
-from ..plugins.reporter_backends.events import TransactionSummaryEvent
+from ..plugins.reporter_backends.events import (
+    PackageMessagesEvent,
+    TransactionSummaryEvent,
+)
 from ..models.match_spec import MatchSpec
 from ..utils import get_comspec, human_bytes, wrap_subprocess_call
 from .package_cache_data import PackageCacheData
@@ -350,13 +352,16 @@ class UnlinkLinkTransaction:
                 item for item in prelink_msg_dir.glob("**/*") if item.is_file()
             )
             if prelink_msg_dir.is_dir() and all_msg_subdir:
-                print("\n\nThe following PRELINK MESSAGES are INCLUDED:\n\n")
+                get_reporter().send(
+                    PackageMessagesEvent(
+                        phase="pre_link",
+                        messages=tuple(
+                            (msg_file.name, msg_file.read_text())
+                            for msg_file in all_msg_subdir
+                        ),
+                    )
+                )
                 flag_pre_link = True
-
-                for msg_file in all_msg_subdir:
-                    print(f"  File {msg_file.name}:\n")
-                    print(indent(msg_file.read_text(), "  "))
-                    print()
         if flag_pre_link:
             confirm_yn()
 
@@ -1793,7 +1798,9 @@ def messages(prefix):
                 m = fi.read()
                 if hasattr(m, "decode"):
                     m = m.decode("utf-8")
-                print(m, file=sys.stderr if context.json else sys.stdout)
+                get_reporter().send(
+                    PackageMessagesEvent(phase="post_link", messages=(("", m),))
+                )
                 return m
     finally:
         rm_rf(path)

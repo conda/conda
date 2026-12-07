@@ -1,0 +1,25 @@
+### Title
+Pre-link package messages no longer pollute `--json` stdout.
+
+### Why
+Packages shipping `info/prelink_messages` printed them to stdout even with `--json`, producing invalid JSON.
+
+### Platforms
+- [ ] Windows
+- [ ] macOS
+- [ ] Linux
+
+### Prerequisites
+A package with `info/prelink_messages` (e.g. `pre_link_messages_package` from `tests/data/test-recipes`).
+
+### Steps
+1. `conda create -n qa-prelink -y`
+2. `conda install -n qa-prelink -c ./tests/data/test-recipes pre_link_messages_package -y`
+3. `conda install -n qa-prelink -c ./tests/data/test-recipes pre_link_messages_package --force-reinstall -y --json 1>out.json 2>err.txt`
+
+### Pass criteria
+- Step 2: the "PRELINK MESSAGES" block is shown on the console exactly as before.
+- Step 3: `out.json` parses as JSON; the messages appear in `err.txt`.
+
+### Out of scope / notes
+Covered by `tests/cli/test_cli_install.py::test_pre_link_message_json`; manual check confirms real terminal behavior.

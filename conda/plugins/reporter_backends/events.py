@@ -14,7 +14,7 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
-    from typing import Any
+    from typing import Any, Literal
 
     from ...common.path import PathType
     from ...core.prefix_data import PrefixData
@@ -208,3 +208,19 @@ class NothingToDoEvent(Event):
 
     message: str
     prefix: str | None = None
+
+
+@dataclass(frozen=True)
+class PackageMessagesEvent(Event):
+    """
+    Show messages shipped with or produced by packages during linking.
+
+    Args:
+        phase: ``"pre_link"`` for ``info/prelink_messages`` files, or ``"post_link"``
+            for ``.messages.txt`` written by link scripts.
+        messages: ``(name, content)`` pairs; ``name`` is the message file name for
+            pre-link messages and empty for post-link messages.
+    """
+
+    phase: Literal["pre_link", "post_link"]
+    messages: tuple[tuple[str, str], ...]
