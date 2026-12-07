@@ -1,0 +1,3 @@
+### Enhancements
+
+* Speed up `conda --version` and `conda -V` by deferring the exception handler import. (#15867)
