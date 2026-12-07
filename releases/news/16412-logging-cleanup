@@ -1,0 +1,20 @@
+### Enhancements
+
+* <news item>
+
+### Bug fixes
+
+* Send the "Updating X is constricted by" and "possible package resolutions" solver warnings to stderr through `logging` so they no longer corrupt `--json` output. (#16412)
+* Raise `CorruptPackageTarballError` instead of printing to stdout and calling `sys.exit` when a corrupt package tarball is encountered. (#16412)
+
+### Deprecations
+
+* Mark the `--force` flag of `conda install`, `conda update` and `conda create` as pending deprecation, to be removed in 27.9. Use `--force-reinstall` or `--clobber` instead. (#16412)
+
+### Docs
+
+* <news item>
+
+### Other
+
+* Route the outdated conda, inconsistent environment, noarch repodata 404, missing boto3 and menuinst warnings through `logging` instead of direct writes to stdout/stderr. (#16412)

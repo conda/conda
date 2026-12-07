@@ -1389,6 +1389,15 @@ class CorruptedEnvironmentError(CondaError):
         )
 
 
+class CorruptPackageTarballError(CondaError):
+    def __init__(self, tarball_path: PathType, **kwargs):
+        message = (
+            "Encountered corrupt package tarball at %(tarball_path)s. Conda has "
+            "left it in place. Please report this to the maintainers of the package."
+        )
+        super().__init__(message, tarball_path=tarball_path, **kwargs)
+
+
 class CondaHistoryError(CondaError):
     def __init__(self, message: str):
         msg = f"{message}"
