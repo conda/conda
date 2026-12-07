@@ -224,3 +224,49 @@ class PackageMessagesEvent(Event):
 
     phase: Literal["pre_link", "post_link"]
     messages: tuple[tuple[str, str], ...]
+
+
+@dataclass(frozen=True)
+class ActivationHintEvent(Event):
+    """
+    Tell the user how to activate a newly created environment.
+
+    Args:
+        env_name_or_prefix: Name or path to pass to ``conda activate``.
+    """
+
+    env_name_or_prefix: str
+
+
+@dataclass(frozen=True)
+class EnvironmentRemovalEvent(Event):
+    """
+    Announce that an environment, or its packages, is being removed.
+
+    Args:
+        prefix: Target environment.
+        reason: ``"existing"`` when ``create`` replaces an existing environment,
+            ``"all"`` for ``remove --all``, or ``"empty"`` when the environment
+            has no conda packages.
+    """
+
+    prefix: str
+    reason: Literal["existing", "all", "empty"]
+
+
+@dataclass(frozen=True)
+class CloneInfoEvent(Event):
+    """
+    Report details about an environment clone. Fields left as ``None`` are not shown.
+
+    Args:
+        source: Environment being cloned.
+        destination: Environment being created.
+        packages: Number of packages to clone.
+        files: Number of untracked files to copy.
+    """
+
+    source: str | None = None
+    destination: str | None = None
+    packages: int | None = None
+    files: int | None = None

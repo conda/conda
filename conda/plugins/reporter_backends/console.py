@@ -27,6 +27,7 @@ from ...common.terminal import is_tty, term_dumb
 from ...core.prefix_data import PrefixData
 from ...deprecations import deprecated
 from ...exceptions import CondaError
+from ...gateways.streams import redact_token_urls
 from ...utils import human_bytes
 from .. import hookimpl
 from ..types import (
@@ -36,7 +37,10 @@ from ..types import (
     SpinnerBase,
 )
 from .events import (
+    ActivationHintEvent,
+    CloneInfoEvent,
     DetailViewEvent,
+    EnvironmentRemovalEvent,
     EnvsListEvent,
     FetchSectionEndEvent,
     FetchSectionStartEvent,
@@ -304,11 +308,53 @@ class ConsoleReporterRenderer(ReporterRendererBase):
                 self._nothing_to_do(event)
             case PackageMessagesEvent():
                 self._package_messages(event)
+            case ActivationHintEvent():
+                self._activation_hint(event)
+            case EnvironmentRemovalEvent():
+                self._environment_removal(event)
+            case CloneInfoEvent():
+                self._clone_info(event)
             case _:
                 logger.debug("No handler for %s; ignoring", type(event).__name__)
 
     def _package_messages(self, event: PackageMessagesEvent) -> None:
         sys.stdout.write(_format_package_messages(event))
+
+    def _activation_hint(self, event: ActivationHintEvent) -> None:
+        name = event.env_name_or_prefix
+        if " " in name:
+            name = f'"{name}"'
+        sys.stdout.write(
+            "#\n"
+            "# To activate this environment, use\n"
+            "#\n"
+            f"#     $ conda activate {name}\n"
+            "#\n"
+            "# To deactivate an active environment, use\n"
+            "#\n"
+            "#     $ conda deactivate\n"
+            "\n"
+        )
+
+    def _environment_removal(self, event: EnvironmentRemovalEvent) -> None:
+        match event.reason:
+            case "existing":
+                text = f"Removing existing environment at '{event.prefix}'.\n"
+            case "all":
+                text = f"\nRemove all packages in environment {event.prefix}:\n\n"
+            case "empty":
+                text = f"No conda packages found in {event.prefix}.\n"
+        sys.stdout.write(redact_token_urls(text))
+
+    def _clone_info(self, event: CloneInfoEvent) -> None:
+        if event.source is not None:
+            sys.stdout.write(f"Source:      {event.source}\n")
+        if event.destination is not None:
+            sys.stdout.write(f"Destination: {event.destination}\n")
+        if event.packages is not None:
+            sys.stdout.write(f"Packages: {event.packages}\n")
+        if event.files is not None:
+            sys.stdout.write(f"Files: {event.files}\n")
 
     def _render_data(self, event: RenderDataEvent) -> None:
         text = str(event.data)

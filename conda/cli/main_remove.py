@@ -160,6 +160,8 @@ def execute(args: Namespace, parser: ArgumentParser) -> int:
     )
     from ..gateways.disk.delete import path_is_clean, rm_rf
     from ..models.match_spec import MatchSpec
+    from ..plugins.reporter_backends.events import EnvironmentRemovalEvent
+    from ..reporters import get_reporter
     from .common import check_non_admin, specs_from_args
     from .install import handle_txn
 
@@ -193,7 +195,9 @@ def execute(args: Namespace, parser: ArgumentParser) -> int:
                 "cannot remove root environment, add -n NAME or -p PREFIX option"
             )
         if not args.json:
-            print(f"\nRemove all packages in environment {prefix}:\n")
+            get_reporter().send(
+                EnvironmentRemovalEvent(prefix=str(prefix), reason="all")
+            )
 
         if "package_names" in args:
             stp = PrefixSetup(
@@ -230,7 +234,9 @@ def execute(args: Namespace, parser: ArgumentParser) -> int:
                 if not txn.nothing_to_do:
                     handle_txn(txn, prefix, args, False, True)
                 elif not args.json:
-                    print(f"No conda packages found in {prefix}.")
+                    get_reporter().send(
+                        EnvironmentRemovalEvent(prefix=str(prefix), reason="empty")
+                    )
         if not context.dry_run:
             if not args.keep_env:
                 rm_rf(prefix)

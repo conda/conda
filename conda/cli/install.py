@@ -60,7 +60,7 @@ from ..models.channel import all_channel_urls
 from ..models.environment import Environment
 from ..models.match_spec import MatchSpec
 from ..models.prefix_graph import PrefixGraph
-from ..plugins.reporter_backends.events import NothingToDoEvent
+from ..plugins.reporter_backends.events import CloneInfoEvent, NothingToDoEvent
 from ..reporters import confirm_yn, get_reporter, prompt, spinner
 from . import common
 from .common import check_non_admin
@@ -119,8 +119,9 @@ def clone(src_arg, dst_prefix, json=False, quiet=False, index_args=None):
     src_prefix = str(source_prefix_data.prefix_path)
 
     if not json:
-        print(f"Source:      {src_prefix}")
-        print(f"Destination: {dst_prefix}")
+        get_reporter().send(
+            CloneInfoEvent(source=src_prefix, destination=str(dst_prefix))
+        )
 
     actions, untracked_files = clone_env(
         src_prefix, dst_prefix, verbose=not json, quiet=quiet, index_args=index_args

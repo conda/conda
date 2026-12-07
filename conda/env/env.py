@@ -454,4 +454,4 @@ def print_result(args, prefix, result):
                 actions["PIP"] = result["pip"]
             common.stdout_json_success(prefix=prefix, actions=actions)
     else:
-        common.print_activate(args.name or prefix)
+        common.report_activate(args.name or prefix)

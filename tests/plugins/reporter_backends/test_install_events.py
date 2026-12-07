@@ -9,6 +9,9 @@ from conda.models.match_spec import MatchSpec
 from conda.models.records import PackageRecord
 from conda.plugins.reporter_backends.console import ConsoleReporterRenderer
 from conda.plugins.reporter_backends.events import (
+    ActivationHintEvent,
+    CloneInfoEvent,
+    EnvironmentRemovalEvent,
     NothingToDoEvent,
     PackageMessagesEvent,
     TransactionSummaryEvent,
@@ -80,3 +83,63 @@ def test_json_package_messages_go_to_stderr(capsys, event):
     out, err = capsys.readouterr()
     assert not out
     assert err
+
+
+def test_console_activation_hint_matches_legacy(capsys):
+    from conda.auxlib.ish import dals
+
+    ConsoleReporterRenderer().handle(ActivationHintEvent("my env"))
+    legacy = dals(
+        """
+        #
+        # To activate this environment, use
+        #
+        #     $ conda activate "my env"
+        #
+        # To deactivate an active environment, use
+        #
+        #     $ conda deactivate
+        """
+    )
+    assert capsys.readouterr().out == f"{legacy}\n"
+
+
+@pytest.mark.parametrize(
+    "reason,expected",
+    [
+        ("existing", "Removing existing environment at '/opt/env'.\n"),
+        ("all", "\nRemove all packages in environment /opt/env:\n\n"),
+        ("empty", "No conda packages found in /opt/env.\n"),
+    ],
+)
+def test_console_environment_removal(capsys, reason, expected):
+    ConsoleReporterRenderer().handle(EnvironmentRemovalEvent("/opt/env", reason))
+    assert capsys.readouterr().out == expected
+
+
+@pytest.mark.parametrize(
+    "event,expected",
+    [
+        (
+            CloneInfoEvent(source="/a", destination="/b"),
+            "Source:      /a\nDestination: /b\n",
+        ),
+        (CloneInfoEvent(packages=3, files=0), "Packages: 3\nFiles: 0\n"),
+    ],
+)
+def test_console_clone_info(capsys, event, expected):
+    ConsoleReporterRenderer().handle(event)
+    assert capsys.readouterr().out == expected
+
+
+@pytest.mark.parametrize(
+    "event",
+    [
+        ActivationHintEvent("env"),
+        EnvironmentRemovalEvent("/opt/env", "all"),
+        CloneInfoEvent(source="/a", destination="/b"),
+    ],
+)
+def test_json_create_remove_events_are_silent(capsys, event):
+    JSONReporterRenderer().handle(event)
+    assert capsys.readouterr() == ("", "")

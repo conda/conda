@@ -13,6 +13,7 @@ from conda.cli.common import (
     get_name_prefix_from_env_file,
     is_active_prefix,
     print_activate,
+    report_activate,
     validate_file_exists,
     validate_subdir_config,
 )
@@ -132,8 +133,8 @@ def test_validate_subdir_config_invalid_subdir(
         validate_subdir_config()
 
 
-def test_print_activate(capsys):
-    print_activate("test_env")
+def test_report_activate(capsys):
+    report_activate("test_env")
 
     captured = capsys.readouterr()
 
@@ -141,12 +142,18 @@ def test_print_activate(capsys):
     assert "To deactivate an active environment" in captured.out
 
 
+def test_print_activate_deprecated(capsys):
+    with pytest.deprecated_call():
+        print_activate("test_env")
+    assert "To activate this environment" in capsys.readouterr().out
+
+
 @pytest.mark.parametrize("env_var", ["CONDA_QUIET", "CONDA_JSON"])
-def test_print_activate_no_output(capsys, monkeypatch, env_var):
+def test_report_activate_no_output(capsys, monkeypatch, env_var):
     monkeypatch.setenv(env_var, "true")
     reset_context()
 
-    print_activate("test_env")
+    report_activate("test_env")
 
     captured = capsys.readouterr()
     assert captured.out == ""

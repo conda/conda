@@ -29,7 +29,10 @@ from ..types import (
 )
 from .console import _format_package_messages
 from .events import (
+    ActivationHintEvent,
+    CloneInfoEvent,
     DetailViewEvent,
+    EnvironmentRemovalEvent,
     EnvsListEvent,
     FetchSectionEndEvent,
     FetchSectionStartEvent,
@@ -116,6 +119,9 @@ class JSONReporterRenderer(ReporterRendererBase):
                 | SpinnerEndEvent()
                 | TransactionSummaryEvent()
                 | NothingToDoEvent()
+                | ActivationHintEvent()
+                | CloneInfoEvent()
+                | EnvironmentRemovalEvent()
             ):
                 # Human-oriented events are intentionally silent in JSON output.
                 pass

@@ -327,8 +327,12 @@ def clone_env(prefix1, prefix2, verbose=True, quiet=False, index_args=None):
             raise DisallowedPackageError(prec)
 
     if verbose:
-        print("Packages: %d" % len(precs))
-        print("Files: %d" % len(untracked_files))
+        from .plugins.reporter_backends.events import CloneInfoEvent
+        from .reporters import get_reporter
+
+        get_reporter().send(
+            CloneInfoEvent(packages=len(precs), files=len(untracked_files))
+        )
 
     if context.dry_run:
         raise DryRunExit()
