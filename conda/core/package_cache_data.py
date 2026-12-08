@@ -367,7 +367,7 @@ class PackageCacheData(metaclass=PackageCacheType):
         pc_entry = first(
             (pc_entry for pc_entry in self.values()),
             key=lambda pce: (
-                pce.tarball_basename == tarball_basename and pce.get("md5") == md5sum
+                pce.tarball_basename == tarball_basename and pce._md5() == md5sum
             ),
         )
         return pc_entry
@@ -668,7 +668,11 @@ class ProgressiveFetchExtract:
         # If one exists, no actions are needed.
         sha256 = pref_or_spec.get("sha256")
         size = pref_or_spec.get("size")
-        md5 = pref_or_spec.get("md5")
+        md5 = (
+            pref_or_spec._md5()
+            if isinstance(pref_or_spec, PackageCacheRecord)
+            else pref_or_spec.get("md5")
+        )
 
         extracted_pcrec = next(
             (
@@ -710,7 +714,7 @@ class ProgressiveFetchExtract:
             and pcrec_from_writable_cache.get("url")
         ):
             # extract in place
-            cached_md5 = pcrec_from_writable_cache.get("md5")
+            cached_md5 = pcrec_from_writable_cache._md5()
             extract_action = ExtractPackageAction(
                 source_full_path=pcrec_from_writable_cache.package_tarball_full_path,
                 target_pkgs_dir=dirname(
@@ -745,7 +749,7 @@ class ProgressiveFetchExtract:
             # we found a tarball, but it's in a read-only package cache
             # we need to link the tarball into the first writable package cache,
             #   and then extract
-            cached_md5 = pcrec_from_read_only_cache.get("md5")
+            cached_md5 = pcrec_from_read_only_cache._md5()
             if cached_md5 is not None:
                 md5 = cached_md5
             cache_action = CacheUrlAction(

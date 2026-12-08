@@ -416,6 +416,24 @@ class _DeletedTimestamp:
         return 0
 
 
+class _NoarchPackageType:
+    """Fall back to the package type implied by ``noarch`` when none is stored."""
+
+    def __get__(self, record, owner):
+        if record is None:
+            return None  # dataclass constructor default
+        value = record.__dict__.get("package_type")
+        if value is None and (noarch := record.noarch) is not None:
+            return NOARCH_TO_PACKAGE_TYPE.get(NoarchType.coerce(noarch))
+        return value
+
+    def __set__(self, record, value):
+        record.__dict__["package_type"] = value
+
+    def __delete__(self, record):
+        record.__dict__.pop("package_type", None)
+
+
 @dataclass(init=False, eq=False, repr=False)
 class PackageRecord(DictSafeMixin):
     """Representation of a concrete package archive (tarball or .conda file).
@@ -493,7 +511,7 @@ class PackageRecord(DictSafeMixin):
     python_site_packages_path: str | None = None
     license: str | None = None
     license_family: str | None = None
-    package_type: PackageType | None = None
+    package_type: PackageType | None = _NoarchPackageType()
 
     timestamp: int | float = _DeletedTimestamp()
     indexed_timestamp: int | float = 0
@@ -519,7 +537,8 @@ class PackageRecord(DictSafeMixin):
                 for base in cls.__mro__[1:]:
                     if name in base.__dict__:
                         if isinstance(
-                            value := base.__dict__[name], (property, _DeletedTimestamp)
+                            value := base.__dict__[name],
+                            (property, _DeletedTimestamp, _NoarchPackageType),
                         ):
                             setattr(cls, name, value)
                         break
@@ -607,7 +626,7 @@ class PackageRecord(DictSafeMixin):
             or item in FIELDS_EXCLUDED_FROM_DUMP
         ):
             return False
-        value = self.get(item)
+        value = getattr(self, item, None)
         if item in SEQUENCE_FIELDS or item == "extra_depends":
             return bool(value)
         return value is not None
@@ -618,13 +637,13 @@ class PackageRecord(DictSafeMixin):
                 yield name
 
     def items(self):
-        return ((name, self[name]) for name in self)
+        return ((name, getattr(self, name)) for name in self)
 
     def __getitem__(self, item: str) -> Any:
-        value = self.get(item, SENTINEL)
-        if value is SENTINEL:
-            raise KeyError(item)
-        return value
+        try:
+            return getattr(self, item)
+        except AttributeError:
+            raise KeyError(item) from None
 
     def get(self, item: str, default: Any = None) -> Any:
         return getattr(self, item, default)
@@ -740,9 +759,11 @@ class PackageRecord(DictSafeMixin):
     def dump(self) -> dict[str, Any]:
         result: dict[str, Any] = {}
         transforms = self.DUMP_TRANSFORMS
-        # Only cache records need explicit checksum access during serialization.
+        # Cache records serialize a calculated checksum without the deprecation warning.
         get = (
-            PackageCacheRecord.get if isinstance(self, PackageCacheRecord) else getattr
+            PackageCacheRecord._read_field
+            if isinstance(self, PackageCacheRecord)
+            else getattr
         )
         for name, include_default, default in get_dump_specs(self.__class__):
             val = get(self, name, SENTINEL)
@@ -789,7 +810,7 @@ class PackageRecord(DictSafeMixin):
                     # Empty sequences and zero timestamps still take precedence.
                     for name in FIELDS_WITHOUT_DEFAULT_IN_DUMP:
                         if name not in src:
-                            value = obj.get(name)
+                            value = getattr(obj, name, None)
                             if value == () or value == 0:
                                 src[name] = value
             elif is_dataclass(obj):
@@ -824,10 +845,15 @@ class PackageRecord(DictSafeMixin):
 
     def __repr__(self) -> str:
         parts: list[str] = []
+        get = (
+            PackageCacheRecord._read_field
+            if isinstance(self, PackageCacheRecord)
+            else getattr
+        )
         for f_obj in fields(self.__class__):
             if f_obj.name in CACHE_FIELDS or f_obj.name == "metadata":
                 continue
-            val = self.get(f_obj.name, SENTINEL)
+            val = get(self, f_obj.name, SENTINEL)
             if val is SENTINEL or val is None or val == () or val == "":
                 continue
             parts.append(f"{f_obj.name}={val!r}")
@@ -959,28 +985,6 @@ class PackageRecord(DictSafeMixin):
         )
 
 
-def _make_package_type_property() -> property:
-    def get(self):
-        value = self.__dict__.get("package_type")
-        if value is not None:
-            return value
-        noarch = self.noarch
-        if noarch is None:
-            return None
-        return NOARCH_TO_PACKAGE_TYPE.get(NoarchType.coerce(noarch))
-
-    def set(self, value):
-        self.__dict__["package_type"] = value
-
-    def delete(self):
-        self.__dict__.pop("package_type", None)
-
-    return property(get, set, delete)
-
-
-PackageRecord.package_type = _make_package_type_property()
-
-
 @dataclass(init=False, eq=False, repr=False)
 class PackageCacheRecord(PackageRecord):
     """Representation of a package in the local package cache.
@@ -1030,10 +1034,13 @@ class PackageCacheRecord(PackageRecord):
         Accept missing values and the requested package's legacy archive metadata.
         """
         for key in ("size", "md5"):
-            expected = package_ref.get(key)
+            if key == "md5" and isinstance(package_ref, PackageCacheRecord):
+                expected = package_ref._md5()
+            else:
+                expected = package_ref.get(key)
             if expected is None:
                 continue
-            cached = self.get(key)
+            cached = self._md5() if key == "md5" else self.get(key)
             if cached is not None and cached not in (
                 expected,
                 package_ref.get(f"legacy_bz2_{key}"),
@@ -1041,11 +1048,35 @@ class PackageCacheRecord(PackageRecord):
                 return False
         return True
 
-    def get(self, item: str, default: Any = None) -> Any:
-        if item == "md5":
-            stored = self.__dict__.get("md5")
-            return stored if stored is not None else self.calculate_md5sum()
-        return super().get(item, default)
+    @property
+    def md5(self) -> str | None:
+        auto = self.__dict__.get("md5") is None
+        value = self._md5()
+        if auto and value is not None:
+            deprecated.topic(
+                "27.3",
+                "27.9",
+                topic="Implicit md5 auto-compute on PackageCacheRecord.md5",
+                addendum="Call PackageCacheRecord.calculate_md5sum() explicitly instead.",
+            )
+        return value
+
+    @md5.setter
+    def md5(self, value: str | None) -> None:
+        self.__dict__["md5"] = value
+
+    @md5.deleter
+    def md5(self) -> None:
+        self.__dict__.pop("md5", None)
+
+    def _md5(self) -> str | None:
+        """Return the stored checksum, or calculate it without a warning."""
+        stored = self.__dict__.get("md5")
+        return self.calculate_md5sum() if stored is None else stored
+
+    def _read_field(self, name: str, default: Any) -> Any:
+        """Read a field for serialization without the implicit-checksum warning."""
+        return self._md5() if name == "md5" else getattr(self, name, default)
 
     def calculate_md5sum(self) -> str | None:
         memoized = self._memoized_md5
@@ -1060,35 +1091,6 @@ class PackageCacheRecord(PackageRecord):
         return None
 
     _calculate_md5sum = calculate_md5sum
-
-
-def _make_md5_auto_compute_property() -> property:
-    """Keep automatic checksum calculation backed by the instance dictionary."""
-
-    def fget(self: PackageCacheRecord) -> str | None:
-        value = self.__dict__.get("md5")
-        if value is not None:
-            return value
-        auto = self.calculate_md5sum()
-        if auto is not None:
-            deprecated.topic(
-                "27.3",
-                "27.9",
-                topic="Implicit md5 auto-compute on PackageCacheRecord.md5",
-                addendum="Call PackageCacheRecord.calculate_md5sum() explicitly instead.",
-            )
-        return auto
-
-    def fset(self: PackageCacheRecord, value: str | None) -> None:
-        self.__dict__["md5"] = value
-
-    def fdel(self: PackageCacheRecord) -> None:
-        self.__dict__.pop("md5", None)
-
-    return property(fget, fset, fdel)
-
-
-PackageCacheRecord.md5 = _make_md5_auto_compute_property()
 
 
 @dataclass(init=False, eq=False, repr=False)

@@ -817,7 +817,6 @@ def test_package_cache_record_md5_auto_compute(cache_record_factory, mocker):
     assert PackageRecord.from_objects(record).md5 == checksum
     assert MatchSpec(md5=checksum).match(record)
     assert record.matches_metadata(record)
-    assert dict(record.items())["md5"] == checksum
     assert checksum in repr(record)
     assert record.calculate_md5sum() == record._calculate_md5sum() == checksum
     record["md5"] = "override"
@@ -827,6 +826,21 @@ def test_package_cache_record_md5_auto_compute(cache_record_factory, mocker):
     with pytest.deprecated_call(match="Implicit md5 auto-compute"):
         assert record.md5 == checksum
     compute_sum.assert_called_once()
+
+
+@pytest.mark.parametrize(
+    "read",
+    [
+        pytest.param(lambda record: record.get("md5"), id="get"),
+        pytest.param(lambda record: record["md5"], id="getitem"),
+        pytest.param(lambda record: dict(record.items())["md5"], id="items"),
+        pytest.param(lambda record: "md5" in record, id="contains"),
+    ],
+)
+def test_package_cache_record_md5_mapping_access_warns(cache_record_factory, read):
+    record = cache_record_factory()
+    with pytest.deprecated_call(match="Implicit md5 auto-compute"):
+        assert read(record)
 
 
 def test_cache_record_missing_archive(cache_record_factory, pkg_tarball):
@@ -853,6 +867,23 @@ def test_cache_insert_computed_checksum(cache_record_factory, temp_package_cache
         cache.tarball_file_in_this_cache(record.package_tarball_full_path, checksum)
         is record
     )
+
+
+def test_extract_action_computed_checksum(cache_record_factory, temp_package_cache):
+    from pathlib import Path
+
+    from conda.core.package_cache_data import PackageCacheData, ProgressiveFetchExtract
+
+    record = cache_record_factory(
+        url="https://repo.example/noarch/pkg.tar.bz2", size=len(b"hello world")
+    )
+    (Path(record.extracted_package_dir) / "info").mkdir(parents=True)
+    PackageCacheData.first_writable().insert(record)
+    cache_action, extract_action = ProgressiveFetchExtract.make_actions_for_record(
+        record
+    )
+    assert cache_action is None
+    assert extract_action.md5 == "5eb63bbbe01eeed093cb22bb8f5acdc3"
 
 
 @pytest.mark.parametrize(
@@ -1274,7 +1305,8 @@ def test_package_record_subclass_custom_pkey():
 )
 def test_record_mapping_and_dictionary(record_class, cache_record_factory):
     record = (
-        cache_record_factory()
+        # A stored checksum keeps iteration free of the auto-compute warning.
+        cache_record_factory(md5="5eb63bbbe01eeed093cb22bb8f5acdc3")
         if record_class is PackageCacheRecord
         else record_class(**COMMON_KWARGS)
     )

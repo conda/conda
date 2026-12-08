@@ -396,7 +396,17 @@ class MatchSpec(metaclass=MatchSpecType):
         return True
 
     def _match_individual(self, record, field_name, match_component):
-        val = record.get("md5") if field_name == "md5" else getattr(record, field_name)
+        if field_name != "md5":
+            val = getattr(record, field_name)
+        else:
+            from .records import PackageCacheRecord
+
+            # Cache records calculate a missing checksum without the deprecation warning.
+            val = (
+                record._md5()
+                if isinstance(record, PackageCacheRecord)
+                else getattr(record, field_name)
+            )
         try:
             return match_component.match(val)
         except AttributeError:
