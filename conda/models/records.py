@@ -142,10 +142,6 @@ SEQUENCE_FIELDS = frozenset(
     }
 )
 
-PKEY_FIELDS = frozenset(
-    {"channel", "subdir", "name", "version", "build_number", "build", "fn"}
-)
-
 CACHE_FIELDS = frozenset(
     {"_pkey_cache", "_hash_cache", "_sort_key_cache", "_memoized_md5"}
 )
@@ -195,11 +191,11 @@ class Dumpable(Protocol):
 
 
 @cache
-def get_field_info(cls: type) -> tuple[tuple[str, Any, Any], ...]:
+def get_field_info(cls: type, *, init: bool = True) -> tuple[tuple[str, Any, Any], ...]:
     """Return initialization metadata for each constructor field of *cls*."""
     info: list[tuple[str, Any, Any]] = []
     for f in fields(cls):
-        if not f.init:
+        if f.init != init:
             continue
         default = f.default if f.default is not MISSING else SENTINEL
         default_factory = (
@@ -244,8 +240,8 @@ def resolve_subdir(val: Any, record: PackageRecord) -> str | None:
         subdir = Channel(url).subdir
         if subdir:
             return subdir
-    plat = record.platform
-    arch = record.arch
+    plat = getattr(record, "platform", None)
+    arch = getattr(record, "arch", None)
     if plat is not None:
         plat_name = plat.name if isinstance(plat, Platform) else str(plat)
         if not arch:
@@ -270,13 +266,8 @@ def resolve_fn(val: Any, record: PackageRecord) -> str:
 
 
 def resolve_timestamp(val: Any, record: PackageRecord) -> int | float:
-    if not val and record.date:
-        from boltons.timeutils import dt_to_timestamp, isoparse
-
-        try:
-            return int(dt_to_timestamp(isoparse(record.date)))
-        except (TypeError, ValueError):
-            return 0
+    if val is None:
+        return 0
     if val and val > TS_BOUNDARY:
         return val / 1000
     return val
@@ -325,7 +316,7 @@ def resolve_extra_depends(val: Any, record: PackageRecord) -> Mapping:
         return frozendict()
     if not isinstance(val, Mapping):
         raise ValidationError("extra_depends", val)
-    return deepfreeze(val)
+    return deepfreeze(val) if val else frozendict()
 
 
 def resolve_noarch(val: Any, record: PackageRecord) -> NoarchType | None:
@@ -409,14 +400,32 @@ def coerce_and_validate(name: str, val: Any) -> Any:
     return val
 
 
-@dataclass(slots=True, init=False, eq=False, repr=False)
-class PackageRecord:
+class _DeletedTimestamp:
+    """Read the date only when the stored timestamp no longer shadows this descriptor."""
+
+    def __get__(self, record, owner):
+        if record is None:
+            return 0  # dataclass constructor default
+        from boltons.timeutils import dt_to_timestamp, isoparse
+
+        if date := getattr(record, "date", None):
+            try:
+                return int(dt_to_timestamp(isoparse(date)))
+            except ValueError:
+                pass
+        return 0
+
+
+@dataclass(init=False, eq=False, repr=False)
+class PackageRecord(DictSafeMixin):
     """Representation of a concrete package archive (tarball or .conda file).
 
     The subclasses add information for solved, cached, and installed packages,
     but do not add fields to :attr:`_pkey`. Records with the same identity
     fields therefore compare equal and produce the same hash across subclasses.
     """
+
+    _required_fields: ClassVar[tuple[str, ...]] = REQUIRED_FIELDS
 
     ALIASES: ClassVar[dict[str, str]] = {
         "build_string": "build",
@@ -465,12 +474,12 @@ class PackageRecord:
 
     md5: str | None = None
     legacy_bz2_md5: str | None = None
-    legacy_bz2_size: int | None = None
+    legacy_bz2_size: int | None
     url: str | None = None
     sha256: str | None = None
 
-    arch: str | None = None
-    platform: Platform | None = None
+    arch: str | None
+    platform: Platform | None
 
     depends: tuple[str, ...] = ()
     constrains: tuple[str, ...] = ()
@@ -486,10 +495,10 @@ class PackageRecord:
     license_family: str | None = None
     package_type: PackageType | None = None
 
-    timestamp: int | float = 0
+    timestamp: int | float = _DeletedTimestamp()
     indexed_timestamp: int | float = 0
-    date: str | None = None
-    size: int | None = None
+    date: str | None
+    size: int | None
 
     metadata: set[str] = field(default_factory=set, repr=False)
     _pkey_cache: tuple | None = field(
@@ -500,6 +509,21 @@ class PackageRecord:
         default=None, repr=False, compare=False, init=False
     )
 
+    def __init_subclass__(cls, **kwargs):
+        super().__init_subclass__(**kwargs)
+        if "__dataclass_fields__" not in cls.__dict__:
+            return
+        # A slotted dataclass rebuild can mask inherited computed fields.
+        for name in ("md5", "package_type", "timestamp"):
+            if name in cls.__dict__.get("__slots__", ()):
+                for base in cls.__mro__[1:]:
+                    if name in base.__dict__:
+                        if isinstance(
+                            value := base.__dict__[name], (property, _DeletedTimestamp)
+                        ):
+                            setattr(cls, name, value)
+                        break
+
     def __init__(self, **kwargs: Any) -> None:
         setattr_ = object.__setattr__
 
@@ -507,8 +531,8 @@ class PackageRecord:
             if alias in kwargs and canonical not in kwargs:
                 kwargs[canonical] = kwargs.pop(alias)
 
-        for name in REQUIRED_FIELDS:
-            if name not in kwargs:
+        for name in self._required_fields:
+            if name not in kwargs or kwargs[name] is None:
                 raise ValidationError(
                     name,
                     msg=(
@@ -522,28 +546,37 @@ class PackageRecord:
             if val is SENTINEL:
                 if default_factory is not None:
                     val = default_factory()
+                elif (
+                    default is None
+                    and name not in self.FIELD_RESOLVERS
+                    and getattr(type(self), name, SENTINEL) is None
+                ):
+                    continue
                 else:
                     val = default
+            if val is SENTINEL:
+                continue
             if name not in self.FIELD_RESOLVERS:
                 val = coerce_and_validate(name, val)
             setattr_(self, name, val)
 
-        for f_obj in fields(self.__class__):
-            if f_obj.init:
-                continue
-            if f_obj.default_factory is not MISSING:
-                setattr_(self, f_obj.name, f_obj.default_factory())
-            elif f_obj.default is not MISSING:
-                setattr_(self, f_obj.name, f_obj.default)
+        for name, default, default_factory in get_field_info(type(self), init=False):
+            if default_factory is not None:
+                setattr_(self, name, default_factory())
+            elif (
+                default is not SENTINEL
+                and getattr(type(self), name, SENTINEL) is not default
+            ):
+                setattr_(self, name, default)
 
         for name, resolve in self.FIELD_RESOLVERS.items():
-            val = getattr(self, name, SENTINEL)
+            val = (
+                self.__dict__.get(name, SENTINEL)
+                if name == "package_type"
+                else getattr(self, name, SENTINEL)
+            )
             if val is not SENTINEL:
-                resolved = (
-                    val
-                    if name == "timestamp" and name in kwargs and not val
-                    else resolve(val, self)
-                )
+                resolved = resolve(val, self)
                 setattr_(self, name, coerce_and_validate(name, resolved))
 
         for fname in INTERN_FIELDS:
@@ -552,18 +585,46 @@ class PackageRecord:
                 setattr_(self, fname, sys.intern(val))
 
     def __setattr__(self, name: str, value: Any) -> None:
+        if value is None and (
+            name in self._required_fields or name in ("timestamp", "date")
+        ):
+            raise ValidationError(name)
         if resolve := self.FIELD_RESOLVERS.get(name):
             value = resolve(value, self)
         value = coerce_and_validate(name, value)
         object.__setattr__(self, name, value)
-        if name in PKEY_FIELDS and hasattr(self, "_pkey_cache"):
-            self._invalidate_pkey()
+
+    def __delattr__(self, name: str) -> None:
+        if name in self._required_fields:
+            raise AttributeError(f"The {name} field is required and cannot be deleted.")
+        if name == "timestamp" and name not in self.__dict__:
+            return
+        object.__delattr__(self, name)
+
+    def __contains__(self, item: str) -> bool:
+        if (
+            item not in get_known_fields(type(self))
+            or item in FIELDS_EXCLUDED_FROM_DUMP
+        ):
+            return False
+        value = self.get(item)
+        if item in SEQUENCE_FIELDS or item == "extra_depends":
+            return bool(value)
+        return value is not None
+
+    def __iter__(self):
+        for name, _, _ in get_field_info(type(self)):
+            if name in self:
+                yield name
+
+    def items(self):
+        return ((name, self[name]) for name in self)
 
     def __getitem__(self, item: str) -> Any:
-        try:
-            return getattr(self, item)
-        except AttributeError:
-            raise KeyError(item) from None
+        value = self.get(item, SENTINEL)
+        if value is SENTINEL:
+            raise KeyError(item)
+        return value
 
     def get(self, item: str, default: Any = None) -> Any:
         return getattr(self, item, default)
@@ -618,11 +679,6 @@ class PackageRecord:
         result = tuple(pk)
         object.__setattr__(self, "_pkey_cache", result)
         return result
-
-    def _invalidate_pkey(self) -> None:
-        object.__setattr__(self, "_pkey_cache", None)
-        object.__setattr__(self, "_hash_cache", None)
-        object.__setattr__(self, "_sort_key_cache", None)
 
     def __hash__(self) -> int:
         cached = self._hash_cache
@@ -684,8 +740,12 @@ class PackageRecord:
     def dump(self) -> dict[str, Any]:
         result: dict[str, Any] = {}
         transforms = self.DUMP_TRANSFORMS
+        # Only cache records need explicit checksum access during serialization.
+        get = (
+            PackageCacheRecord.get if isinstance(self, PackageCacheRecord) else getattr
+        )
         for name, include_default, default in get_dump_specs(self.__class__):
-            val = getattr(self, name, SENTINEL)
+            val = get(self, name, SENTINEL)
             if val is SENTINEL:
                 continue
 
@@ -729,7 +789,7 @@ class PackageRecord:
                     # Empty sequences and zero timestamps still take precedence.
                     for name in FIELDS_WITHOUT_DEFAULT_IN_DUMP:
                         if name not in src:
-                            value = getattr(obj, name, None)
+                            value = obj.get(name)
                             if value == () or value == 0:
                                 src[name] = value
             elif is_dataclass(obj):
@@ -767,7 +827,7 @@ class PackageRecord:
         for f_obj in fields(self.__class__):
             if f_obj.name in CACHE_FIELDS or f_obj.name == "metadata":
                 continue
-            val = getattr(self, f_obj.name, SENTINEL)
+            val = self.get(f_obj.name, SENTINEL)
             if val is SENTINEL or val is None or val == () or val == "":
                 continue
             parts.append(f"{f_obj.name}={val!r}")
@@ -899,7 +959,29 @@ class PackageRecord:
         )
 
 
-@dataclass(slots=True, init=False, eq=False, repr=False)
+def _make_package_type_property() -> property:
+    def get(self):
+        value = self.__dict__.get("package_type")
+        if value is not None:
+            return value
+        noarch = self.noarch
+        if noarch is None:
+            return None
+        return NOARCH_TO_PACKAGE_TYPE.get(NoarchType.coerce(noarch))
+
+    def set(self, value):
+        self.__dict__["package_type"] = value
+
+    def delete(self):
+        self.__dict__.pop("package_type", None)
+
+    return property(get, set, delete)
+
+
+PackageRecord.package_type = _make_package_type_property()
+
+
+@dataclass(init=False, eq=False, repr=False)
 class PackageCacheRecord(PackageRecord):
     """Representation of a package in the local package cache.
 
@@ -908,10 +990,16 @@ class PackageCacheRecord(PackageRecord):
     prefix records continue to compare equal and produce the same hash.
     """
 
+    _required_fields: ClassVar[tuple[str, ...]] = (
+        *REQUIRED_FIELDS,
+        "package_tarball_full_path",
+        "extracted_package_dir",
+    )
+
     # Full path to the local package archive.
-    package_tarball_full_path: str = ""
+    package_tarball_full_path: str
     # Full path to the local extracted package directory.
-    extracted_package_dir: str = ""
+    extracted_package_dir: str
     _memoized_md5: str | None = field(
         default=None, repr=False, compare=False, init=False
     )
@@ -953,6 +1041,12 @@ class PackageCacheRecord(PackageRecord):
                 return False
         return True
 
+    def get(self, item: str, default: Any = None) -> Any:
+        if item == "md5":
+            stored = self.__dict__.get("md5")
+            return stored if stored is not None else self.calculate_md5sum()
+        return super().get(item, default)
+
     def calculate_md5sum(self) -> str | None:
         memoized = self._memoized_md5
         if memoized:
@@ -965,26 +1059,14 @@ class PackageCacheRecord(PackageRecord):
             return md5sum
         return None
 
+    _calculate_md5sum = calculate_md5sum
+
 
 def _make_md5_auto_compute_property() -> property:
-    """Build the backwards-compatible ``md5`` descriptor for PackageCacheRecord.
-
-    The old ``Md5Field`` descriptor hashed the tarball on attribute read when
-    the field was unset. That behaviour is kept one release cycle via this
-    property; the getter falls through to :meth:`calculate_md5sum` and uses
-    the ``deprecated`` framework to nudge callers toward the explicit method.
-
-    The property is attached after the class body because
-    ``@dataclass(slots=True)`` strips class attributes whose names match
-    inherited fields (``md5`` lives on :class:`PackageRecord`) before
-    allocating slots, which otherwise silently drops an inline property.
-    Storage stays on the inherited slot so ``record.md5 = "abc"`` keeps
-    working.
-    """
-    slot = PackageRecord.__dict__["md5"]
+    """Keep automatic checksum calculation backed by the instance dictionary."""
 
     def fget(self: PackageCacheRecord) -> str | None:
-        value = slot.__get__(self, type(self))
+        value = self.__dict__.get("md5")
         if value is not None:
             return value
         auto = self.calculate_md5sum()
@@ -998,15 +1080,18 @@ def _make_md5_auto_compute_property() -> property:
         return auto
 
     def fset(self: PackageCacheRecord, value: str | None) -> None:
-        slot.__set__(self, value)
+        self.__dict__["md5"] = value
 
-    return property(fget, fset)
+    def fdel(self: PackageCacheRecord) -> None:
+        self.__dict__.pop("md5", None)
+
+    return property(fget, fset, fdel)
 
 
 PackageCacheRecord.md5 = _make_md5_auto_compute_property()
 
 
-@dataclass(slots=True, init=False, eq=False, repr=False)
+@dataclass(init=False, eq=False, repr=False)
 class SolvedRecord(PackageRecord):
     """Representation of a package returned as part of a solver solution.
 
@@ -1025,17 +1110,17 @@ class SolvedRecord(PackageRecord):
     }
 
     # The MatchSpec explicitly requested by the user, if any.
-    requested_spec: str | None = None
+    requested_spec: str | None
     # All MatchSpecs explicitly requested by the user, if available.
-    _requested_specs: tuple[str, ...] | None = None
+    _requested_specs: tuple[str, ...] | None
 
     @property
     def requested_specs(self) -> tuple[str, ...]:
         """Return plural requested specs, falling back to ``requested_spec``."""
-        val = self._requested_specs
+        val = self.get("_requested_specs")
         if val:
             return tuple(val)
-        spec = self.requested_spec
+        spec = self.get("requested_spec")
         if spec:
             return (spec,)
         return ()
@@ -1050,7 +1135,7 @@ class SolvedRecord(PackageRecord):
         return dumped
 
 
-@dataclass(slots=True, init=False, eq=False, repr=False)
+@dataclass(init=False, eq=False, repr=False)
 class PrefixRecord(SolvedRecord):
     """Representation of a package installed in a local conda environment.
 
@@ -1066,13 +1151,13 @@ class PrefixRecord(SolvedRecord):
     }
 
     # Local cache paths, if known.
-    package_tarball_full_path: str = ""
-    extracted_package_dir: str = ""
+    package_tarball_full_path: str
+    extracted_package_dir: str
     # Files and detailed path/link metadata recorded for the installation.
     files: tuple[str, ...] = ()
-    paths_data: Any = None
-    link: Any = None
-    auth: str | None = None
+    paths_data: Any
+    link: Any
+    auth: str | None
 
     def _get_json_fn(self) -> str:
         return f"{self.name}-{self.version}-{self.build}.json"
@@ -1094,8 +1179,8 @@ class PrefixRecord(SolvedRecord):
             total_size += meta_file.stat().st_size
         except OSError:
             pass
-        if self.paths_data is not None:
-            for path_data in self.paths_data.paths:
+        if paths_data := self.get("paths_data"):
+            for path_data in paths_data.paths:
                 if path_data.path_type in (PathEnum.softlink, PathEnum.directory):
                     continue
                 if getattr(path_data, "size_in_bytes", None) is not None:
@@ -1141,7 +1226,7 @@ for _name in (
         addendum=(
             "auxlib.Entity-based record field descriptors are no longer used "
             "by conda's record classes; record classes have moved to "
-            "``@dataclass(slots=True)``. Subclasses of "
+            "``@dataclass``. Subclasses of "
             "``conda.auxlib.entity.Entity`` can keep the descriptor by "
             "vendoring it or by importing the base class from "
             "``conda.auxlib.entity`` directly."

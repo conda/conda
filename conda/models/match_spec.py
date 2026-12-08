@@ -396,7 +396,7 @@ class MatchSpec(metaclass=MatchSpecType):
         return True
 
     def _match_individual(self, record, field_name, match_component):
-        val = getattr(record, field_name)
+        val = record.get("md5") if field_name == "md5" else getattr(record, field_name)
         try:
             return match_component.match(val)
         except AttributeError:

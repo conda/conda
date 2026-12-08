@@ -1,7 +1,7 @@
 ### Enhancements
 
 * Rewrite `PackageRecord`, `PackageCacheRecord`, `SolvedRecord`, and
-  `PrefixRecord` in `conda.models.records` as `@dataclass(slots=True)`
+  `PrefixRecord` in `conda.models.records` as `@dataclass`
   classes to reduce per-record construction and serialisation overhead.
   (#15867 via #15916)
 ### Deprecations
@@ -15,10 +15,16 @@
 * Mark implicit md5 auto-computation on `PackageCacheRecord.md5` as pending
   deprecation, to be removed in 27.9. Call
   `PackageCacheRecord.calculate_md5sum()` explicitly instead. (#15867 via #15916)
+* Replace record inheritance from `auxlib.Entity` with dataclasses.
+  `isinstance(record, Entity)` is no longer true. Entity-specific `fields`,
+  `__fields__`, and `validate()` APIs and Field-based subclass extensions
+  no longer apply to record classes.
+  Use `dataclasses.fields()` for field metadata and the record's own
+  construction and serialization methods. (#15867 via #15916)
 
-### Other
+### Bug fixes
 
-* Keep `PrefixRecord.extracted_package_dir` defaulting to `""` (matching the
-  original `StringField(required=False)` semantics) rather than `None`,
-  keeping `basename(extracted_package_dir)` callable on unpopulated records.
-  (#15867 via #15916)
+* Preserve record mapping methods, writable instance dictionaries, noarch
+  package types, omitted optional fields, cached identity, and required cache
+  paths during the dataclass migration. Keep internal checksum access free
+  of new warnings and handle missing download sizes. (#15867 via #15916)
