@@ -19,10 +19,10 @@ import enum
 import json  # noqa: TID251
 import sys
 from collections.abc import Mapping
-from dataclasses import MISSING, dataclass, field, fields, is_dataclass
+from dataclasses import MISSING, dataclass, field, fields
 from functools import cache, partial
 from pathlib import Path
-from typing import TYPE_CHECKING, ClassVar, Protocol, runtime_checkable
+from typing import TYPE_CHECKING, ClassVar
 
 from boltons.timeutils import dt_to_timestamp, isoparse
 from frozendict import deepfreeze, frozendict
@@ -318,7 +318,6 @@ CACHE_FIELDS = frozenset(
     {"_pkey_cache", "_hash_cache", "_sort_key_cache", "_memoized_md5"}
 )
 
-FIELDS_EXCLUDED_FROM_DUMP = frozenset({"metadata"})
 
 FIELDS_WITHOUT_DEFAULT_IN_DUMP = frozenset(
     {
@@ -357,11 +356,6 @@ def _safe_opt_str(val: Any) -> tuple[int, str]:
     return (0, "") if val is None else (1, str(val))
 
 
-@runtime_checkable
-class Dumpable(Protocol):
-    def dump(self) -> dict[str, Any]: ...
-
-
 @cache
 def get_field_info(cls: type, *, init: bool = True) -> tuple[tuple[str, Any, Any], ...]:
     """Return initialization metadata for each constructor field of *cls*."""
@@ -382,7 +376,7 @@ def get_dump_specs(cls: type) -> tuple[tuple[str, bool, Any], ...]:
     """Return (name, include_default, field_default) per dumpable field."""
     specs: list[tuple[str, bool, Any]] = []
     for f in fields(cls):
-        if f.name in CACHE_FIELDS or f.name in FIELDS_EXCLUDED_FROM_DUMP:
+        if f.name in CACHE_FIELDS or f.name == "metadata":
             continue
         include_default = f.name not in FIELDS_WITHOUT_DEFAULT_IN_DUMP
         default = f.default if f.default is not MISSING else SENTINEL
@@ -537,7 +531,7 @@ def dump_enum(val: Any) -> Any:
 
 
 def dump_nested(val: Any) -> Any:
-    return val.dump() if isinstance(val, Dumpable) else val
+    return val.dump() if hasattr(val, "dump") else val
 
 
 def coerce_and_validate(name: str, val: Any) -> Any:
@@ -750,22 +744,6 @@ class PackageRecord(DictSafeMixin):
         default=None, repr=False, compare=False, init=False
     )
 
-    def __init_subclass__(cls, **kwargs):
-        super().__init_subclass__(**kwargs)
-        if "__dataclass_fields__" not in cls.__dict__:
-            return
-        # A slotted dataclass rebuild can mask inherited computed fields.
-        for name in ("md5", "package_type", "timestamp"):
-            if name in cls.__dict__.get("__slots__", ()):
-                for base in cls.__mro__[1:]:
-                    if name in base.__dict__:
-                        if isinstance(
-                            value := base.__dict__[name],
-                            (property, _DeletedTimestamp, _NoarchPackageType),
-                        ):
-                            setattr(cls, name, value)
-                        break
-
     def __init__(self, **kwargs: Any) -> None:
         setattr_ = object.__setattr__
 
@@ -844,10 +822,7 @@ class PackageRecord(DictSafeMixin):
         object.__delattr__(self, name)
 
     def __contains__(self, item: str) -> bool:
-        if (
-            item not in get_known_fields(type(self))
-            or item in FIELDS_EXCLUDED_FROM_DUMP
-        ):
+        if item not in get_known_fields(type(self)) or item == "metadata":
             return False
         value = getattr(self, item, None)
         if item in SEQUENCE_FIELDS or item == "extra_depends":
@@ -862,15 +837,6 @@ class PackageRecord(DictSafeMixin):
     def items(self):
         return ((name, getattr(self, name)) for name in self)
 
-    def __getitem__(self, item: str) -> Any:
-        try:
-            return getattr(self, item)
-        except AttributeError:
-            raise KeyError(item) from None
-
-    def get(self, item: str, default: Any = None) -> Any:
-        return getattr(self, item, default)
-
     @property
     def channel_name(self) -> str | None:
         """str: The canonical name of the channel of this package.
@@ -881,20 +847,6 @@ class PackageRecord(DictSafeMixin):
         if ch is None:
             return None
         return getattr(ch, "canonical_name", str(ch))
-
-    def effective_package_type(self) -> PackageType | None:
-        val = self.package_type
-        if val is not None:
-            return val
-        noarch_val = self.noarch
-        if noarch_val:
-            noarch_coerced = (
-                noarch_val
-                if isinstance(noarch_val, NoarchType)
-                else NoarchType.coerce(noarch_val)
-            )
-            return NOARCH_TO_PACKAGE_TYPE.get(noarch_coerced)
-        return None
 
     @property
     def _pkey(self) -> tuple:
@@ -1049,7 +1001,7 @@ class PackageRecord(DictSafeMixin):
         for obj in objects:
             if isinstance(obj, dict):
                 src = obj
-            elif isinstance(obj, Dumpable):
+            elif hasattr(obj, "dump"):
                 src = obj.dump()
                 if isinstance(obj, PackageRecord):
                     # Empty sequences and zero timestamps still take precedence.
@@ -1058,10 +1010,6 @@ class PackageRecord(DictSafeMixin):
                             value = getattr(obj, name, None)
                             if value == () or value == 0:
                                 src[name] = value
-            elif is_dataclass(obj):
-                src = {f.name: getattr(obj, f.name) for f in fields(obj)}
-            elif hasattr(obj, "__dict__"):
-                src = obj.__dict__
             else:
                 src = {
                     name: getattr(obj, name)
@@ -1147,7 +1095,7 @@ class PackageRecord(DictSafeMixin):
 
     @property
     def is_unmanageable(self) -> bool:
-        return self.effective_package_type() in PackageType.unmanageable_package_types()
+        return self.package_type in PackageType.unmanageable_package_types()
 
     @property
     def combined_depends(self) -> tuple:

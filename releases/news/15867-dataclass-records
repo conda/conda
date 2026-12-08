@@ -21,10 +21,3 @@
   no longer apply to record classes.
   Use `dataclasses.fields()` for field metadata and the record's own
   construction and serialization methods. (#15867 via #15916)
-
-### Bug fixes
-
-* Preserve record mapping methods, writable instance dictionaries, noarch
-  package types, omitted optional fields, cached identity, and required cache
-  paths during the dataclass migration. Keep internal checksum access free
-  of new warnings and handle missing download sizes. (#15867 via #15916)

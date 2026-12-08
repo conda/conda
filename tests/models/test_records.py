@@ -661,17 +661,6 @@ def test_subdir_derived_from_url() -> None:
     assert rec.subdir == "win-32"
 
 
-def test_effective_package_type_from_noarch() -> None:
-    rec = PackageRecord(
-        name="t",
-        version="1",
-        build="0",
-        build_number=0,
-        noarch="python",
-    )
-    assert rec.effective_package_type() == PackageType.NOARCH_PYTHON
-
-
 def test_get_method() -> None:
     rec = PackageRecord(**COMMON_KWARGS)
     assert rec.get("version") == "1.21.0"
@@ -1381,27 +1370,6 @@ def test_cache_paths_required(name, cache_record_factory):
         setattr(record, name, None)
     with pytest.raises(AttributeError, match=name):
         delattr(record, name)
-
-
-def test_slotted_dataclass_preserves_computed_fields(cache_record_factory):
-    @dataclass(slots=True, init=False, eq=False, repr=False)
-    class CachedRecord(PackageCacheRecord):
-        pass
-
-    kwargs = cache_record_factory(noarch="python").dump()
-    kwargs.pop("md5")
-    kwargs.pop("package_type")
-    record = CachedRecord(**kwargs)
-
-    record.date = "1970-01-02"
-    del record.timestamp
-    assert record.timestamp == 86400
-
-    with pytest.deprecated_call(match="Implicit md5 auto-compute"):
-        assert record.md5 == "5eb63bbbe01eeed093cb22bb8f5acdc3"
-    assert record.package_type is PackageType.NOARCH_PYTHON
-    record.noarch = "generic"
-    assert record.dump()["package_type"] == "noarch_generic"
 
 
 def test_constructor_field_metadata_is_cached(mocker):
