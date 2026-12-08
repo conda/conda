@@ -623,15 +623,15 @@ class PackageRecord(DictSafeMixin):
             subdir = Channel(url).subdir
             if subdir:
                 return subdir
-        plat = getattr(self, "platform", None)
+        # platform may not be converted yet, so convert it here, as main's SubdirField did.
+        plat = self._resolve_platform(getattr(self, "platform", None))
         arch = getattr(self, "arch", None)
         if plat is not None:
-            plat_name = plat.name if isinstance(plat, Platform) else str(plat)
             if not arch:
                 return "noarch"
             if "x86" in arch:
                 arch = "64" if "64" in arch else "32"
-            return f"{plat_name}-{arch}"
+            return f"{plat.name}-{arch}"
         return context.subdir
 
     def _resolve_fn(self, val: Any) -> str:

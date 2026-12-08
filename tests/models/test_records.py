@@ -661,6 +661,22 @@ def test_subdir_derived_from_url() -> None:
     assert rec.subdir == "win-32"
 
 
+@pytest.mark.parametrize(
+    "platform, arch, subdir",
+    [
+        ("osx", "x86_64", "osx-64"),
+        ("darwin", "x86_64", "osx-64"),
+        ("win32", "x86", "win-32"),
+        ("linux", None, "noarch"),
+    ],
+)
+def test_subdir_derived_from_platform(platform, arch, subdir):
+    rec = PackageRecord(
+        name="t", version="1", build="0", build_number=0, platform=platform, arch=arch
+    )
+    assert rec.subdir == subdir
+
+
 def test_get_method() -> None:
     rec = PackageRecord(**COMMON_KWARGS)
     assert rec.get("version") == "1.21.0"
