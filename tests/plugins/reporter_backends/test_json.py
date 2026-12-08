@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: BSD-3-Clause
 import pytest
 
-from conda.base.context import context
+from conda.base.context import context, reset_context
 from conda.common.serialize import json
 from conda.plugins.reporter_backends.events import (
     DetailViewEvent,
@@ -131,7 +131,17 @@ def test_handle_spinner_events_are_silent(capsys):
     assert capsys.readouterr().out == ""
 
 
-def test_handle_fetch_events_match_legacy_progress_bar(mocker):
+def set_json_context(monkeypatch) -> None:
+    """Pin the context flags the JSON renderer reads, ignoring ambient state."""
+    monkeypatch.setenv("CONDA_QUIET", "false")
+    monkeypatch.setenv("CONDA_VERBOSITY", "0")
+    reset_context()
+
+
+def test_handle_fetch_events_match_legacy_progress_bar(mocker, monkeypatch):
+    set_json_context(monkeypatch)
+    mocker.patch("conda.plugins.reporter_backends.json.is_tty", return_value=True)
+    mocker.patch("conda.plugins.reporter_backends.json.term_dumb", return_value=False)
     mock_stdout = mocker.patch("conda.plugins.reporter_backends.json.sys.stdout")
     renderer = JSONReporterRenderer()
 
@@ -177,7 +187,10 @@ def test_handle_fetch_events_for_unknown_task_are_ignored(mocker):
     mock_stdout.write.assert_not_called()
 
 
-def test_handle_fetch_task_start_without_name_has_empty_description(mocker):
+def test_handle_fetch_task_start_without_name_has_empty_description(
+    mocker, monkeypatch
+):
+    set_json_context(monkeypatch)
     mocker.patch("conda.plugins.reporter_backends.json.is_tty", return_value=True)
     mocker.patch("conda.plugins.reporter_backends.json.term_dumb", return_value=False)
     mock_stdout = mocker.patch("conda.plugins.reporter_backends.json.sys.stdout")
