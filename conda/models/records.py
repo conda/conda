@@ -390,124 +390,6 @@ def get_known_fields(cls: type) -> frozenset[str]:
     return frozenset(f.name for f in fields(cls) if f.init)
 
 
-def resolve_channel(val: Any, record: PackageRecord) -> Channel | None:
-    if val is not None:
-        if isinstance(val, Channel):
-            return val
-        return Channel(val)
-    return Channel(record.url)
-
-
-def resolve_subdir(val: Any, record: PackageRecord) -> str | None:
-    if val is not None:
-        return val
-    url = record.url
-    if url:
-        subdir = Channel(url).subdir
-        if subdir:
-            return subdir
-    plat = getattr(record, "platform", None)
-    arch = getattr(record, "arch", None)
-    if plat is not None:
-        plat_name = plat.name if isinstance(plat, Platform) else str(plat)
-        if not arch:
-            return "noarch"
-        if "x86" in arch:
-            arch = "64" if "64" in arch else "32"
-        return f"{plat_name}-{arch}"
-    return context.subdir
-
-
-def resolve_fn(val: Any, record: PackageRecord) -> str:
-    if val is not None:
-        return val
-    url = record.url
-    if url:
-        fn = Channel(url).package_filename
-        if fn:
-            return fn
-    return f"{record.name}-{record.version}-{record.build}"
-
-
-def resolve_timestamp(val: Any, record: PackageRecord) -> int | float:
-    if val is None:
-        return 0
-    if val and val > TS_BOUNDARY:
-        return val / 1000
-    return val
-
-
-def resolve_features(val: Any, record: PackageRecord) -> tuple[str, ...]:
-    if isinstance(val, tuple):
-        return val
-    if not val:
-        return ()
-    if isinstance(val, str):
-        val = val.replace(" ", ",").split(",")
-    return tuple(f for f in (ff.strip() for ff in val) if f)
-
-
-def resolve_as_tuple(
-    val: Any,
-    record: PackageRecord,
-    field_name: str = "sequence",
-) -> tuple:
-    if isinstance(val, tuple):
-        return val
-    if not val:
-        return ()
-    if isinstance(val, str):
-        raise ValidationError(field_name, val)
-    return tuple(val)
-
-
-def resolve_optional_tuple(val: Any, record: PackageRecord) -> tuple | None:
-    if val is None:
-        return None
-    return resolve_as_tuple(val, record, "_requested_specs")
-
-
-def resolve_extra_depends(val: Any, record: PackageRecord) -> Mapping:
-    if val is None:
-        return frozendict()
-    if not isinstance(val, Mapping):
-        raise ValidationError("extra_depends", val)
-    return deepfreeze(val) if val else frozendict()
-
-
-def resolve_noarch(val: Any, record: PackageRecord) -> NoarchType | None:
-    if val is None or isinstance(val, NoarchType):
-        return val
-    return NoarchType.coerce(val)
-
-
-def resolve_package_type(val: Any, record: PackageRecord) -> PackageType | None:
-    if val is None or isinstance(val, PackageType):
-        return val
-    return PackageType(val)
-
-
-def resolve_platform(val: Any, record: PackageRecord) -> Platform | None:
-    if val is None or isinstance(val, Platform):
-        return val
-    try:
-        return Platform(val)
-    except ValueError:
-        return Platform[val]
-
-
-def resolve_paths_data(val: Any, record: PrefixRecord) -> Any:
-    if isinstance(val, dict):
-        return PathsData(**val)
-    return val
-
-
-def resolve_link(val: Any, record: PrefixRecord) -> Any:
-    if isinstance(val, dict):
-        return Link(**val)
-    return val
-
-
 def dump_channel(val: Any) -> str:
     return str(val) if val else ""
 
@@ -613,24 +495,6 @@ class PackageRecord(DictSafeMixin):
         "build_string": "build",
         "schannel": "channel",
         "filename": "fn",
-    }
-
-    FIELD_RESOLVERS: ClassVar[dict[str, Callable]] = {
-        "channel": resolve_channel,
-        "subdir": resolve_subdir,
-        "fn": resolve_fn,
-        "timestamp": resolve_timestamp,
-        "indexed_timestamp": resolve_timestamp,
-        "track_features": resolve_features,
-        "features": resolve_features,
-        "depends": partial(resolve_as_tuple, field_name="depends"),
-        "constrains": partial(resolve_as_tuple, field_name="constrains"),
-        "flags": partial(resolve_as_tuple, field_name="flags"),
-        "extra_depends": resolve_extra_depends,
-        "files": partial(resolve_as_tuple, field_name="files"),
-        "noarch": resolve_noarch,
-        "package_type": resolve_package_type,
-        "platform": resolve_platform,
     }
 
     DUMP_TRANSFORMS: ClassVar[dict[str, Callable]] = {
@@ -744,6 +608,110 @@ class PackageRecord(DictSafeMixin):
         default=None, repr=False, compare=False, init=False
     )
 
+    def _resolve_channel(self, val: Any) -> Channel | None:
+        if val is not None:
+            if isinstance(val, Channel):
+                return val
+            return Channel(val)
+        return Channel(self.url)
+
+    def _resolve_subdir(self, val: Any) -> str | None:
+        if val is not None:
+            return val
+        url = self.url
+        if url:
+            subdir = Channel(url).subdir
+            if subdir:
+                return subdir
+        plat = getattr(self, "platform", None)
+        arch = getattr(self, "arch", None)
+        if plat is not None:
+            plat_name = plat.name if isinstance(plat, Platform) else str(plat)
+            if not arch:
+                return "noarch"
+            if "x86" in arch:
+                arch = "64" if "64" in arch else "32"
+            return f"{plat_name}-{arch}"
+        return context.subdir
+
+    def _resolve_fn(self, val: Any) -> str:
+        if val is not None:
+            return val
+        url = self.url
+        if url:
+            fn = Channel(url).package_filename
+            if fn:
+                return fn
+        return f"{self.name}-{self.version}-{self.build}"
+
+    def _resolve_timestamp(self, val: Any) -> int | float:
+        if val is None:
+            return 0
+        if val and val > TS_BOUNDARY:
+            return val / 1000
+        return val
+
+    def _resolve_features(self, val: Any) -> tuple[str, ...]:
+        if isinstance(val, tuple):
+            return val
+        if not val:
+            return ()
+        if isinstance(val, str):
+            val = val.replace(" ", ",").split(",")
+        return tuple(f for f in (ff.strip() for ff in val) if f)
+
+    def _resolve_as_tuple(self, val: Any, field_name: str = "sequence") -> tuple:
+        if isinstance(val, tuple):
+            return val
+        if not val:
+            return ()
+        if isinstance(val, str):
+            raise ValidationError(field_name, val)
+        return tuple(val)
+
+    def _resolve_extra_depends(self, val: Any) -> Mapping:
+        if val is None:
+            return frozendict()
+        if not isinstance(val, Mapping):
+            raise ValidationError("extra_depends", val)
+        return deepfreeze(val) if val else frozendict()
+
+    def _resolve_noarch(self, val: Any) -> NoarchType | None:
+        if val is None or isinstance(val, NoarchType):
+            return val
+        return NoarchType.coerce(val)
+
+    def _resolve_package_type(self, val: Any) -> PackageType | None:
+        if val is None or isinstance(val, PackageType):
+            return val
+        return PackageType(val)
+
+    def _resolve_platform(self, val: Any) -> Platform | None:
+        if val is None or isinstance(val, Platform):
+            return val
+        try:
+            return Platform(val)
+        except ValueError:
+            return Platform[val]
+
+    FIELD_RESOLVERS: ClassVar[dict[str, Callable]] = {
+        "channel": _resolve_channel,
+        "subdir": _resolve_subdir,
+        "fn": _resolve_fn,
+        "timestamp": _resolve_timestamp,
+        "indexed_timestamp": _resolve_timestamp,
+        "track_features": _resolve_features,
+        "features": _resolve_features,
+        "depends": partial(_resolve_as_tuple, field_name="depends"),
+        "constrains": partial(_resolve_as_tuple, field_name="constrains"),
+        "flags": partial(_resolve_as_tuple, field_name="flags"),
+        "extra_depends": _resolve_extra_depends,
+        "files": partial(_resolve_as_tuple, field_name="files"),
+        "noarch": _resolve_noarch,
+        "package_type": _resolve_package_type,
+        "platform": _resolve_platform,
+    }
+
     def __init__(self, **kwargs: Any) -> None:
         setattr_ = object.__setattr__
 
@@ -792,11 +760,11 @@ class PackageRecord(DictSafeMixin):
                 val = getattr(type(self), name, SENTINEL)
                 if val is SENTINEL:
                     continue
-                resolved = resolve(val, self)
+                resolved = resolve(self, val)
                 if resolved is val:  # Channel.__eq__ coerces, so compare identity
                     continue
             else:
-                resolved = resolve(val, self)
+                resolved = resolve(self, val)
             setattr_(self, name, coerce_and_validate(name, resolved))
 
         for fname in INTERN_FIELDS:
@@ -810,7 +778,7 @@ class PackageRecord(DictSafeMixin):
         ):
             raise ValidationError(name)
         if resolve := self.FIELD_RESOLVERS.get(name):
-            value = resolve(value, self)
+            value = resolve(self, value)
         value = coerce_and_validate(name, value)
         object.__setattr__(self, name, value)
 
@@ -1324,11 +1292,6 @@ class SolvedRecord(PackageRecord):
         "requested_specs": "_requested_specs",
     }
 
-    FIELD_RESOLVERS: ClassVar[dict[str, Callable]] = {
-        **PackageRecord.FIELD_RESOLVERS,
-        "_requested_specs": resolve_optional_tuple,
-    }
-
     requested_spec: str | None
     """
     The :class:`MatchSpec` that the user requested or ``None``
@@ -1341,6 +1304,16 @@ class SolvedRecord(PackageRecord):
     if the package was installed as a dependency.
     See also `.requested_specs` property.
     """
+
+    def _resolve_requested_specs(self, val: Any) -> tuple | None:
+        if val is None:
+            return None
+        return self._resolve_as_tuple(val, "_requested_specs")
+
+    FIELD_RESOLVERS: ClassVar[dict[str, Callable]] = {
+        **PackageRecord.FIELD_RESOLVERS,
+        "_requested_specs": _resolve_requested_specs,
+    }
 
     @property
     def requested_specs(self) -> tuple[str, ...]:
@@ -1385,12 +1358,6 @@ class PrefixRecord(SolvedRecord):
     Objects of this class are generally constructed from metadata in json files inside `$prefix/conda-meta`.
     """
 
-    FIELD_RESOLVERS: ClassVar[dict[str, Callable]] = {
-        **SolvedRecord.FIELD_RESOLVERS,
-        "paths_data": resolve_paths_data,
-        "link": resolve_link,
-    }
-
     package_tarball_full_path: str
     """The path to the originating package file, usually in the local cache."""
 
@@ -1412,6 +1379,22 @@ class PrefixRecord(SolvedRecord):
     # information with the package.  Open to rethinking that though.
     auth: str | None
     """Authentication information."""
+
+    def _resolve_paths_data(self, val: Any) -> Any:
+        if isinstance(val, dict):
+            return PathsData(**val)
+        return val
+
+    def _resolve_link(self, val: Any) -> Any:
+        if isinstance(val, dict):
+            return Link(**val)
+        return val
+
+    FIELD_RESOLVERS: ClassVar[dict[str, Callable]] = {
+        **SolvedRecord.FIELD_RESOLVERS,
+        "paths_data": _resolve_paths_data,
+        "link": _resolve_link,
+    }
 
     def _get_json_fn(self) -> str:
         return f"{self.name}-{self.version}-{self.build}.json"
