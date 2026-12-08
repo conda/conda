@@ -156,6 +156,8 @@ def test_handle_fetch_events_match_legacy_progress_bar(mocker):
 
 
 def test_handle_fetch_task_end_failure_does_not_finish_bar(mocker):
+    mocker.patch("conda.plugins.reporter_backends.json.is_tty", return_value=True)
+    mocker.patch("conda.plugins.reporter_backends.json.term_dumb", return_value=False)
     mock_stdout = mocker.patch("conda.plugins.reporter_backends.json.sys.stdout")
     renderer = JSONReporterRenderer()
     renderer.handle(FetchTaskStartEvent(task_id=1, name="n", version="1"))
@@ -176,6 +178,8 @@ def test_handle_fetch_events_for_unknown_task_are_ignored(mocker):
 
 
 def test_handle_fetch_task_start_without_name_has_empty_description(mocker):
+    mocker.patch("conda.plugins.reporter_backends.json.is_tty", return_value=True)
+    mocker.patch("conda.plugins.reporter_backends.json.term_dumb", return_value=False)
     mock_stdout = mocker.patch("conda.plugins.reporter_backends.json.sys.stdout")
     renderer = JSONReporterRenderer()
 
