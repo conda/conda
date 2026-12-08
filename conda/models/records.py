@@ -766,16 +766,12 @@ class PackageRecord(DictSafeMixin):
             if val is SENTINEL:
                 if default_factory is not None:
                     val = default_factory()
-                elif (
-                    default is None
-                    and name not in self.FIELD_RESOLVERS
-                    and getattr(type(self), name, SENTINEL) is None
-                ):
+                elif name != "timestamp":
+                    # Unset fields read the class default, as with auxlib.Entity.
+                    # An omitted timestamp is stored so it does not fall back to date.
                     continue
                 else:
                     val = default
-            if val is SENTINEL:
-                continue
             if name not in self.FIELD_RESOLVERS:
                 val = coerce_and_validate(name, val)
             setattr_(self, name, val)
@@ -790,14 +786,18 @@ class PackageRecord(DictSafeMixin):
                 setattr_(self, name, default)
 
         for name, resolve in self.FIELD_RESOLVERS.items():
-            val = (
-                self.__dict__.get(name, SENTINEL)
-                if name == "package_type"
-                else getattr(self, name, SENTINEL)
-            )
-            if val is not SENTINEL:
+            val = self.__dict__.get(name, SENTINEL)
+            if val is SENTINEL:
+                # Store an unset field only when it is derived from other fields.
+                val = getattr(type(self), name, SENTINEL)
+                if val is SENTINEL:
+                    continue
                 resolved = resolve(val, self)
-                setattr_(self, name, coerce_and_validate(name, resolved))
+                if resolved is val:  # Channel.__eq__ coerces, so compare identity
+                    continue
+            else:
+                resolved = resolve(val, self)
+            setattr_(self, name, coerce_and_validate(name, resolved))
 
         for fname in INTERN_FIELDS:
             val = getattr(self, fname, None)
@@ -817,8 +817,8 @@ class PackageRecord(DictSafeMixin):
     def __delattr__(self, name: str) -> None:
         if name in self._required_fields:
             raise AttributeError(f"The {name} field is required and cannot be deleted.")
-        if name == "timestamp" and name not in self.__dict__:
-            return
+        if name not in self.__dict__ and name in get_known_fields(type(self)):
+            return  # an unset field already reads its default
         object.__delattr__(self, name)
 
     def __contains__(self, item: str) -> bool:

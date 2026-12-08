@@ -1414,6 +1414,26 @@ def test_omitted_optional_fields(record_class, names):
         assert record.get(name, "missing") == "missing"
 
 
+def test_unset_fields_read_class_defaults():
+    record = PackageRecord(**COMMON_KWARGS)
+    defaults = {
+        "depends": (),
+        "constrains": (),
+        "extra_depends": {},
+        "features": (),
+        "flags": (),
+        "indexed_timestamp": 0,
+        "noarch": None,
+        "package_type": None,
+        "track_features": (),
+    }
+    # Unset fields are not stored per record, as with auxlib.Entity.
+    assert vars(record).keys() == {*COMMON_KWARGS, "metadata", "timestamp"}
+    assert {name: getattr(record, name) for name in defaults} == defaults
+    del record.constrains
+    assert record.constrains == ()
+
+
 def test_record_subclass_package_type_default():
     @dataclass(init=False, eq=False, repr=False)
     class VirtualRecord(PackageRecord):
