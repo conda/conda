@@ -40,7 +40,7 @@ jobs:
             days-before-issue-stale: 90
             days-before-issue-close: 21
     steps:
-      - uses: conda/actions/read-file@8153f7f73472ac36d654d5111be19abaecc48cc6 # v26.10.0
+      - uses: conda/actions/read-file@b7c0b60bd19b5f2b45d1c451cab97d3489f717eb # v26.12.1
         id: read_messages
         with:
           path: https://raw.githubusercontent.com/conda/infra/main/.github/messages.yml

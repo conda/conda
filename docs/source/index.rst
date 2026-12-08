@@ -50,13 +50,13 @@ We recommend the following conda distributions to install conda:
 
             :fab:`linux` Linux :bdg-light-line:`aarch64 (arm64)` :octicon:`download`
 
-        ++++
+        .. card-footer::
 
-        Or with :fa:`beer-mug-empty` `Homebrew <https://brew.sh/>`__:
+            Or with :fa:`beer-mug-empty` `Homebrew <https://brew.sh/>`__:
 
-        .. code-block:: bash
+            .. code-block:: bash
 
-            brew install miniconda
+                brew install miniconda
 
     .. grid-item-card:: Miniforge
 
@@ -94,13 +94,13 @@ We recommend the following conda distributions to install conda:
 
             :fab:`linux` Linux :bdg-light-line:`aarch64 (arm64)` :octicon:`download`
 
-        +++
+        .. card-footer::
 
-        Or with :fa:`beer-mug-empty` `Homebrew <https://brew.sh/>`__:
+            Or with :fa:`beer-mug-empty` `Homebrew <https://brew.sh/>`__:
 
-        .. code-block:: bash
+            .. code-block:: bash
 
-            brew install miniforge
+                brew install miniforge
 
 
 .. raw:: html

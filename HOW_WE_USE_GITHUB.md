@@ -7,7 +7,6 @@
 [project-refinement]: https://github.com/orgs/conda/projects/22/views/14
 [project-backlog]: https://github.com/orgs/conda/projects/22/views/2
 [project-current-sprint]: https://github.com/orgs/conda/projects/22/views/10
-[project-review]: https://github.com/orgs/conda/projects/16
 
 [docs-toc]: https://github.blog/changelog/2021-04-13-table-of-contents-support-in-markdown-files/
 [docs-saved-reply]: https://docs.github.com/en/get-started/writing-on-github/working-with-saved-replies/creating-a-saved-reply
@@ -21,7 +20,6 @@
 [workflow-issues]: https://github.com/conda/conda/blob/main/.github/workflows/issues.yml
 [workflow-labels]: https://github.com/conda/conda/blob/main/.github/workflows/labels.yml
 [workflow-lock]: https://github.com/conda/conda/blob/main/.github/workflows/lock.yml
-[workflow-project]: https://github.com/conda/conda/blob/main/.github/workflows/project.yml
 [workflow-stale]: https://github.com/conda/conda/blob/main/.github/workflows/stale.yml
 [labels-local]: https://github.com/conda/conda/blob/main/.github/labels.yml
 [labels-page]: https://github.com/conda/conda/labels
@@ -108,7 +106,7 @@ The core maintainers are not seeking to _resolve_ issues that arise. Instead, th
 
 Issues can remain in this investigatory phase (_e.g._, querying the user for more details, asking the user to attempt other workarounds, other debugging efforts, etc.) and are likely to remain in this state the longest, but should still be progressing over the course of 1-2 weeks.
 
-Items are added to the [Refinement tab of the Roadmap Board][project-refinement] once sorting has concluded and the core maintainer has enough information to make a decision about the appropriate resolution schedule for the issue. Newly opened pull requests are automatically added to the [Review board][project-review] by [`.github/workflows/project.yml`][workflow-project].
+Items are added to the [Refinement tab of the Roadmap Board][project-refinement] once sorting has concluded and the core maintainer has enough information to make a decision about the appropriate resolution schedule for the issue.
 
 Issues that are not accepted for planned work are closed instead (_e.g._ duplicates, redirects, user errors, resolved support questions, etc.).
 
@@ -129,7 +127,6 @@ Global automation procedures synced out from the [`conda/infrastructure`][infras
   - non https://github.com/conda/conda/labels/type%3A%3Asupport issues are labeled as stale after 365 days of inactivity and are closed after 30 more days of inactivity (that is, closed after an approximate total of 1 year and 1 month of inactivity)
   - all pull requests are labeled as stale after 365 days of inactivity and are closed after 30 more days of inactivity (that is, closed after an approximate total of 1 year and 1 month of inactivity)
 - [Locking of closed issues and pull requests with no further activity][workflow-lock] after 365 days
-- [Adding new pull requests to the Review board][workflow-project]
 - [Indicating an issue is ready for a maintainer's attention][workflow-issues] by toggling https://github.com/conda/conda/labels/pending%3A%3Afeedback with https://github.com/conda/conda/labels/pending%3A%3Asupport after a contributor leaves a comment
 - [Verifying that contributors have signed the CLA][workflow-cla] before allowing pull requests to be merged; if the contributor hasn't signed the CLA previously, merging is blocked until a manual review can be done
 - [Syncing out templates, labels, workflows, and documentation][workflow-sync] from [`conda/infrastructure`][infrastructure] to the other repositories

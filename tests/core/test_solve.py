@@ -134,8 +134,20 @@ def test_solve_1(tmpdir):
 
 @pytest.mark.benchmark
 @pytest.mark.parametrize("operation", ("create", "update"))
-def test_solve_benchmark(benchmark: BenchmarkFixture, tmpdir, operation: str):
-    """Measure solving with a fresh solver and untimed repodata setup."""
+def test_solve_json_benchmark(
+    benchmark: BenchmarkFixture,
+    tmpdir,
+    operation: str,
+    monkeypatch: MonkeyPatch,
+    mocker: MockerFixture,
+):
+    """Measure solving local JSON repodata without remote shard discovery."""
+    monkeypatch.setenv("CONDA_REPODATA_USE_SHARDS", "false")
+    reset_context()
+    http_send = mocker.patch(
+        "requests.adapters.HTTPAdapter.send",
+        side_effect=AssertionError("Solver benchmark must not make HTTP requests"),
+    )
     specs = (MatchSpec("numpy"),)
     specs_to_add = specs
     prefix_records = ()
@@ -164,9 +176,10 @@ def test_solve_benchmark(benchmark: BenchmarkFixture, tmpdir, operation: str):
             return (solver,), {}
 
         final_state = benchmark.pedantic(
-            solve, setup=setup, rounds=5, iterations=1, warmup_rounds=1
+            solve, setup=setup, rounds=25, iterations=1, warmup_rounds=1
         )
 
+    http_send.assert_not_called()
     for spec in (*specs, *specs_to_add):
         assert any(spec.match(record) for record in final_state)
 
