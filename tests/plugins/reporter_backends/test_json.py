@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: BSD-3-Clause
 import pytest
 
+from conda.base.context import context
 from conda.common.serialize import json
 from conda.plugins.reporter_backends.events import (
     DetailViewEvent,
@@ -192,3 +193,26 @@ def test_handle_unknown_event_is_ignored(capsys):
     JSONReporterRenderer().handle(Event())
 
     assert capsys.readouterr().out == ""
+
+
+@pytest.mark.parametrize(
+    "tty,quiet",
+    [(False, False), (True, True), (False, True)],
+)
+def test_handle_fetch_events_silent_when_quiet_or_not_tty(
+    mocker, monkeypatch, tty, quiet
+):
+    mocker.patch("conda.plugins.reporter_backends.json.is_tty", return_value=tty)
+    mocker.patch("conda.plugins.reporter_backends.json.term_dumb", return_value=False)
+    monkeypatch.setattr(context, "_quiet", quiet, raising=False)
+    mocker.patch.object(type(context), "quiet", quiet)
+    mock_stdout = mocker.patch("conda.plugins.reporter_backends.json.sys.stdout")
+    renderer = JSONReporterRenderer()
+
+    renderer.handle(FetchSectionStartEvent())
+    renderer.handle(FetchTaskStartEvent(task_id=1, name="numpy", version="1.0"))
+    renderer.handle(FetchTaskProgressEvent(task_id=1, fraction=0.3))
+    renderer.handle(FetchTaskEndEvent(task_id=1, success=True))
+    renderer.handle(FetchSectionEndEvent(success=True))
+
+    mock_stdout.write.assert_not_called()
