@@ -773,7 +773,7 @@ def test_legacy_field_descriptors_are_deprecated(name: str) -> None:
     with pytest.warns(PendingDeprecationWarning, match=name):
         cls = getattr(records, name)
     assert isinstance(cls, type)
-    assert cls.__module__ == "conda.models._legacy_record_fields"
+    assert cls.__module__ == "conda.models.records"
 
 
 @pytest.fixture

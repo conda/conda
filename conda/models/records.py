@@ -24,20 +24,26 @@ from functools import cache, partial
 from pathlib import Path
 from typing import TYPE_CHECKING, ClassVar, Protocol, runtime_checkable
 
+from boltons.timeutils import dt_to_timestamp, isoparse
 from frozendict import deepfreeze, frozendict
 
 from ..auxlib.entity import (
     BooleanField,
+    ComposableField,
     DictSafeMixin,
     Entity,
     EnumField,
     IntegerField,
     ListField,
+    NumberField,
     StringField,
 )
 from ..auxlib.exceptions import ValidationError
+from ..base.context import context
+from ..common.compat import isiterable
 from ..common.serialize import json as conda_json
 from ..deprecations import deprecated
+from ..exceptions import PathNotFoundError
 from .build_string import BuildString
 from .channel import Channel
 from .enums import FileMode, LinkType, NoarchType, PackageType, PathEnum, Platform
@@ -61,12 +67,175 @@ class LinkTypeField(EnumField):
         return super().box(instance, instance_type, val)
 
 
+class NoarchField(EnumField):
+    def box(self, instance, instance_type, val):
+        return super().box(instance, instance_type, NoarchType.coerce(val))
+
+
+class TimestampField(NumberField):
+    def __init__(self):
+        super().__init__(default=0, required=False, default_in_dump=False)
+
+    @staticmethod
+    def _make_seconds(val):
+        if val:
+            val = val
+            if val > 253402300799:  # 9999-12-31
+                val /= (
+                    1000  # convert milliseconds to seconds; see conda/conda-build#1988
+                )
+        return val
+
+    @staticmethod
+    def _make_milliseconds(val):
+        if val:
+            if val < 253402300799:  # 9999-12-31
+                val *= 1000  # convert seconds to milliseconds
+            val = val
+        return val
+
+    def box(self, instance, instance_type, val):
+        return self._make_seconds(super().box(instance, instance_type, val))
+
+    def dump(self, instance, instance_type, val):
+        return int(
+            self._make_milliseconds(super().dump(instance, instance_type, val))
+        )  # whether in seconds or milliseconds, type must be int (not float) for backward compat
+
+    def __get__(self, instance, instance_type):
+        try:
+            return super().__get__(instance, instance_type)
+        except AttributeError:
+            try:
+                return int(dt_to_timestamp(isoparse(instance.date)))
+            except (AttributeError, ValueError):
+                return 0
+
+
+class IndexedTimestampField(TimestampField):
+    def __get__(self, instance, instance_type):
+        try:
+            return NumberField.__get__(self, instance, instance_type)
+        except AttributeError:
+            return 0
+
+
 class Link(DictSafeMixin, Entity):
     source = StringField()
     type = LinkTypeField(LinkType, required=False)
 
 
 EMPTY_LINK = Link(source="")
+
+
+class _FeaturesField(ListField):
+    def __init__(self, **kwargs):
+        super().__init__(str, **kwargs)
+
+    def box(self, instance, instance_type, val):
+        if isinstance(val, str):
+            val = val.replace(" ", ",").split(",")
+        val = tuple(f for f in (ff.strip() for ff in val) if f)
+        return super().box(instance, instance_type, val)
+
+    def dump(self, instance, instance_type, val):
+        if isiterable(val):
+            return " ".join(val)
+        else:
+            return val or ()  # default value is (), and default_in_dump=False
+
+
+class ChannelField(ComposableField):
+    def __init__(self, aliases=()):
+        super().__init__(Channel, required=False, aliases=aliases)
+
+    def dump(self, instance, instance_type, val):
+        if val:
+            return str(val)
+        else:
+            val = instance.channel  # call __get__
+            return str(val)
+
+    def __get__(self, instance, instance_type):
+        try:
+            return super().__get__(instance, instance_type)
+        except AttributeError:
+            url = instance.url
+            return self.unbox(instance, instance_type, Channel(url))
+
+
+class SubdirField(StringField):
+    def __init__(self):
+        super().__init__(required=False)
+
+    def __get__(self, instance, instance_type):
+        try:
+            return super().__get__(instance, instance_type)
+        except AttributeError:
+            try:
+                url = instance.url
+            except AttributeError:
+                url = None
+            if url:
+                return self.unbox(instance, instance_type, Channel(url).subdir)
+
+            try:
+                platform, arch = instance.platform.name, instance.arch
+            except AttributeError:
+                platform, arch = None, None
+            if platform and not arch:
+                return self.unbox(instance, instance_type, "noarch")
+            elif platform:
+                if "x86" in arch:
+                    arch = "64" if "64" in arch else "32"
+                return self.unbox(instance, instance_type, f"{platform}-{arch}")
+            else:
+                return self.unbox(instance, instance_type, context.subdir)
+
+
+class FilenameField(StringField):
+    def __init__(self, aliases=()):
+        super().__init__(required=False, aliases=aliases)
+
+    def __get__(self, instance, instance_type):
+        try:
+            return super().__get__(instance, instance_type)
+        except AttributeError:
+            try:
+                url = instance.url
+                fn = Channel(url).package_filename
+                if not fn:
+                    raise AttributeError()
+            except AttributeError:
+                fn = f"{instance.name}-{instance.version}-{instance.build}"
+            if not fn:
+                raise ValueError("Filename cannot be empty.")
+            return self.unbox(instance, instance_type, fn)
+
+
+class PackageTypeField(EnumField):
+    def __init__(self):
+        super().__init__(
+            PackageType,
+            required=False,
+            nullable=True,
+            default=None,
+            default_in_dump=False,
+        )
+
+    def __get__(self, instance, instance_type):
+        val = super().__get__(instance, instance_type)
+        if val is None:
+            # look in noarch field
+            noarch_val = instance.noarch
+            if noarch_val:
+                type_map = {
+                    NoarchType.generic: PackageType.NOARCH_GENERIC,
+                    NoarchType.python: PackageType.NOARCH_PYTHON,
+                }
+                val = type_map[NoarchType.coerce(noarch_val)]
+                val = self.unbox(instance, instance_type, val)
+        return val
 
 
 class PathData(Entity):
@@ -249,8 +418,6 @@ def resolve_subdir(val: Any, record: PackageRecord) -> str | None:
         if "x86" in arch:
             arch = "64" if "64" in arch else "32"
         return f"{plat_name}-{arch}"
-    from ..base.context import context
-
     return context.subdir
 
 
@@ -406,8 +573,6 @@ class _DeletedTimestamp:
     def __get__(self, record, owner):
         if record is None:
             return 0  # dataclass constructor default
-        from boltons.timeutils import dt_to_timestamp, isoparse
-
         if date := getattr(record, "date", None):
             try:
                 return int(dt_to_timestamp(isoparse(date)))
@@ -691,8 +856,6 @@ class PackageRecord(DictSafeMixin):
             self.build_number,
             self.build,
         ]
-        from ..base.context import context
-
         if context.separate_format_cache:
             pk.append(self.fn)
         result = tuple(pk)
@@ -717,8 +880,6 @@ class PackageRecord(DictSafeMixin):
         cached = self._sort_key_cache
         if cached is not None:
             return cached
-        from ..base.context import context
-
         key = [
             self.name,
             VersionOrder(self.version),
@@ -937,8 +1098,6 @@ class PackageRecord(DictSafeMixin):
 
     @classmethod
     def feature(cls, feature_name: str) -> PackageRecord:
-        from ..base.context import context
-
         pkg_name = f"{feature_name}@"
         return cls(
             name=pkg_name,
@@ -970,8 +1129,6 @@ class PackageRecord(DictSafeMixin):
         Returns:
             A PackageRecord representing the virtual package.
         """
-        from ..base.context import context
-
         return cls(
             package_type=PackageType.VIRTUAL_SYSTEM,
             name=name,
@@ -983,6 +1140,20 @@ class PackageRecord(DictSafeMixin):
             build_number=0,
             fn=name,
         )
+
+
+class Md5Field(StringField):
+    def __init__(self):
+        super().__init__(required=False, nullable=True)
+
+    def __get__(self, instance, instance_type):
+        try:
+            return super().__get__(instance, instance_type)
+        except AttributeError as e:
+            try:
+                return instance._calculate_md5sum()
+            except PathNotFoundError:
+                raise e
 
 
 @dataclass(init=False, eq=False, repr=False)
@@ -1196,19 +1367,6 @@ class PrefixRecord(SolvedRecord):
         return total_size
 
 
-def _legacy_field(name: str) -> type:
-    """Lazy-import a deprecated ``auxlib.Entity`` field descriptor by name.
-
-    Used as the ``factory=`` callable in the module-level
-    :func:`deprecated.constant` registrations below so that importing
-    :mod:`conda.models.records` does not drag ``boltons.timeutils`` et al.
-    onto the cold-start path for callers of the new dataclass records.
-    """
-    from . import _legacy_record_fields
-
-    return getattr(_legacy_record_fields, name)
-
-
 for _name in (
     "NoarchField",
     "TimestampField",
@@ -1224,7 +1382,7 @@ for _name in (
         "27.3",
         "27.9",
         _name,
-        factory=partial(_legacy_field, _name),
+        globals().pop(_name),
         addendum=(
             "auxlib.Entity-based record field descriptors are no longer used "
             "by conda's record classes; record classes have moved to "

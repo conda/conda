@@ -6,8 +6,8 @@
   (#15867 via #15916)
 ### Deprecations
 
-* Mark the record-specific `auxlib.Entity` field descriptors re-exported
-  from `conda.models.records`: `SubdirField`, `ChannelField`, `FilenameField`,
+* Mark the record-specific `auxlib.Entity` field descriptors in
+  `conda.models.records`: `SubdirField`, `ChannelField`, `FilenameField`,
   `NoarchField`, `TimestampField`, `IndexedTimestampField`, `PackageTypeField`,
   `_FeaturesField`, and `Md5Field` as pending deprecation, to be removed in
   27.9. Vendor the descriptors in downstream `Entity` subclasses if they are
