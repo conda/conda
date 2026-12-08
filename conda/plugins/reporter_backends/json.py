@@ -15,8 +15,10 @@ from threading import RLock
 from typing import TYPE_CHECKING
 
 from ...base.constants import DEFAULT_JSON_REPORTER_BACKEND
+from ...base.context import context
 from ...common.io import swallow_broken_pipe
 from ...common.serialize import json
+from ...common.terminal import is_tty, term_dumb
 from ...deprecations import deprecated
 from .. import hookimpl
 from ..types import (
@@ -137,7 +139,12 @@ class JSONReporterRenderer(ReporterRendererBase):
         description = (
             f"{event.name}-{event.version}" if event.version else event.name
         )
-        self._fetch_bars[event.task_id] = JSONProgressBar(description)
+        # Match the legacy gating: fetch progress must never pollute stdout when
+        # output is quiet or not attached to a terminal (e.g. CI, piped output).
+        enabled = (
+            not context.verbose and not context.quiet and is_tty() and not term_dumb()
+        )
+        self._fetch_bars[event.task_id] = JSONProgressBar(description, enabled=enabled)
 
     def _fetch_task_progress(self, event: FetchTaskProgressEvent) -> None:
         if (bar := self._fetch_bars.get(event.task_id)) is not None:
