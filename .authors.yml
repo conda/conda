@@ -1528,6 +1528,8 @@
   num_commits: 276
   first_commit: 2021-06-07 16:46:45
   github: jezdez
+  alternate_emails:
+  - 1610+jezdez@users.noreply.github.com
 - name: Saranya Mahalingam
   email: smahalingam@anaconda.com
   num_commits: 2
