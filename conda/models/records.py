@@ -251,10 +251,12 @@ class PathData(Entity):
 
     @property
     def path(self):
+        # because I don't have aliases as an option for entity fields yet
         return self._path
 
 
 class PathDataV1(PathData):
+    # TODO: sha256 and size_in_bytes should be required for all PathEnum.hardlink, but not for softlink and directory
     sha256 = StringField(required=False, nullable=True)
     size_in_bytes = IntegerField(required=False, nullable=True)
     inode_paths = ListField(str, required=False, nullable=True)
@@ -263,6 +265,7 @@ class PathDataV1(PathData):
 
 
 class PathsData(Entity):
+    # from info/paths.json
     paths_version = IntegerField()
     paths = ListField(PathDataV1)
 
@@ -440,14 +443,6 @@ def resolve_timestamp(val: Any, record: PackageRecord) -> int | float:
     return val
 
 
-def resolve_indexed_timestamp(val: Any, record: PackageRecord) -> int | float:
-    if val is None:
-        return 0
-    if val and val > TS_BOUNDARY:
-        return val / 1000
-    return val
-
-
 def resolve_features(val: Any, record: PackageRecord) -> tuple[str, ...]:
     if isinstance(val, tuple):
         return val
@@ -603,9 +598,19 @@ class _NoarchPackageType:
 class PackageRecord(DictSafeMixin):
     """Representation of a concrete package archive (tarball or .conda file).
 
-    The subclasses add information for solved, cached, and installed packages,
-    but do not add fields to :attr:`_pkey`. Records with the same identity
-    fields therefore compare equal and produce the same hash across subclasses.
+    It captures all the relevant information about a given package archive, including its source,
+    in the following attributes.
+
+    Note that there are three subclasses, :class:`SolvedRecord`, :class:`PrefixRecord` and
+    :class:`PackageCacheRecord`. These capture the same information, but are augmented with
+    additional information relevant for these sources of packages.
+
+    Further note that :class:`PackageRecord` makes use of its :attr:`_pkey`
+    for comparison and hash generation.
+    This means that for common operations, like comparisons between :class:`PackageRecord` s
+    and reference of :class:`PackageRecord` s in mappings, _different_ objects appear identical.
+    The fields taken into account are marked in the following list of attributes.
+    The subclasses do not add further attributes to the :attr:`_pkey`.
     """
 
     _required_fields: ClassVar[tuple[str, ...]] = REQUIRED_FIELDS
@@ -621,7 +626,7 @@ class PackageRecord(DictSafeMixin):
         "subdir": resolve_subdir,
         "fn": resolve_fn,
         "timestamp": resolve_timestamp,
-        "indexed_timestamp": resolve_indexed_timestamp,
+        "indexed_timestamp": resolve_timestamp,
         "track_features": resolve_features,
         "features": resolve_features,
         "depends": partial(resolve_as_tuple, field_name="depends"),
@@ -647,22 +652,65 @@ class PackageRecord(DictSafeMixin):
         "paths_data": dump_nested,
     }
 
+    # the canonical code abbreviation for PackageRef is `pref`
+    # fields required to uniquely identifying a package
     name: str = ""
+    """The name of the package.
+
+    Part of the :attr:`_pkey`.
+    """
+
     version: str = ""
+    """The version of the package.
+
+    Part of the :attr:`_pkey`.
+    """
+
     build: str = ""
+    """The build string of the package.
+
+    Part of the :attr:`_pkey`.
+    """
+
     build_number: int = 0
+    """The build number of the package.
+
+    Part of the :attr:`_pkey`.
+    """
+
     channel: Channel | None = None
+    """The channel where the package can be found."""
+
     subdir: str | None = None
+    """The subdir, i.e. ``noarch`` or a platform (``linux-64`` or similar).
+
+    Part of the :attr:`_pkey`.
+    """
+
     fn: str | None = None
+    """The filename of the package.
+
+    Only part of the :attr:`_pkey` if :ref:`separate_format_cache <auto-config-reference>`
+    is ``true`` (default: ``false``).
+    """
 
     md5: str | None = None
-    legacy_bz2_md5: str | None = None
-    legacy_bz2_size: int | None
-    url: str | None = None
-    sha256: str | None = None
+    """The md5 checksum of the package."""
 
-    arch: str | None
-    platform: Platform | None
+    legacy_bz2_md5: str | None = None
+    """If this is a ``.conda`` package and a corresponding ``.tar.bz2`` package exists, this may contain the md5 checksum of that package."""
+
+    legacy_bz2_size: int | None
+    """If this is a ``.conda`` package and a corresponding ``.tar.bz2`` package exists, this may contain the size of that package."""
+
+    url: str | None = None
+    """The download url of the package."""
+
+    sha256: str | None = None
+    """The sha256 checksum of the package."""
+
+    arch: str | None  # so legacy
+    platform: Platform | None  # so legacy
 
     depends: tuple[str, ...] = ()
     constrains: tuple[str, ...] = ()
@@ -671,7 +719,7 @@ class PackageRecord(DictSafeMixin):
     track_features: tuple[str, ...] = ()
     features: tuple[str, ...] = ()
 
-    noarch: NoarchType | None = None
+    noarch: NoarchType | None = None  # TODO: rename to package_type
     preferred_env: str | None = None
     python_site_packages_path: str | None = None
     license: str | None = None
@@ -680,6 +728,16 @@ class PackageRecord(DictSafeMixin):
 
     timestamp: int | float = _DeletedTimestamp()
     indexed_timestamp: int | float = 0
+
+    # the canonical code abbreviation for PackageRecord is `prec`, not to be confused with
+    # PackageCacheRecord (`pcrec`) or PrefixRecord (`prefix_rec`)
+    #
+    # important for "choosing" a package (i.e. the solver), listing packages
+    # (like search), and for verifying downloads
+    #
+    # this is the highest level of the record inheritance model that MatchSpec is designed to
+    # work with
+
     date: str | None
     size: int | None
 
@@ -815,7 +873,10 @@ class PackageRecord(DictSafeMixin):
 
     @property
     def channel_name(self) -> str | None:
-        """The canonical name of the channel of this package."""
+        """str: The canonical name of the channel of this package.
+
+        Part of the :attr:`_pkey`.
+        """
         ch = self.channel
         if ch is None:
             return None
@@ -837,11 +898,21 @@ class PackageRecord(DictSafeMixin):
 
     @property
     def _pkey(self) -> tuple:
-        """Components used for record comparison and hashing.
+        """tuple: The components of the PackageRecord that are used for comparison and hashing.
 
-        The key contains the channel name, subdir, name, version, build number,
-        and build string. It also contains the filename when
-        :ref:`separate_format_cache <auto-config-reference>` is enabled.
+        The :attr:`_pkey` is a tuple made up of the following fields of the :class:`PackageRecord`.
+        Two :class:`PackageRecord` s test equal if their respective :attr:`_pkey` s are equal.
+        The hash of the :class:`PackageRecord` (important for dictionary access) is the hash of the :attr:`_pkey`.
+
+        The included fields are:
+
+        * :attr:`channel_name`
+        * :attr:`subdir`
+        * :attr:`name`
+        * :attr:`version`
+        * :attr:`build_number`
+        * :attr:`build`
+        * :attr:`fn` only if :ref:`separate_format_cache <auto-config-reference>` is set to true (default: false)
         """
         cached = self._pkey_cache
         if cached is not None:
@@ -856,6 +927,7 @@ class PackageRecord(DictSafeMixin):
             self.build_number,
             self.build,
         ]
+        # NOTE: fn is included to distinguish between .conda and .tar.bz2 packages
         if context.separate_format_cache:
             pk.append(self.fn)
         result = tuple(pk)
@@ -877,6 +949,18 @@ class PackageRecord(DictSafeMixin):
 
     @property
     def _sort_key(self) -> tuple:
+        """tuple: The components used for sorting PackageRecord instances.
+
+        Includes (in precedence order):
+        - package name
+        - VersionOrder(version)
+        - build_number (authoritative integer)
+        - BuildString(build) (variant suffix and numeric tokens)
+        - raw version string (deterministic tie-breaker for equivalent VersionOrder)
+        - channel canonical_name (preserving None vs empty string distinction)
+        - subdir (preserving None vs empty string distinction)
+        - fn (if separate_format_cache is enabled)
+        """
         cached = self._sort_key_cache
         if cached is not None:
             return cached
@@ -1081,23 +1165,26 @@ class PackageRecord(DictSafeMixin):
 
     @property
     def spec(self) -> str:
-        """Return package spec as ``name=version=build``."""
+        """Return package spec: name=version=build"""
         return f"{self.name}={self.version}={self.build}"
 
     @property
     def spec_no_build(self) -> str:
-        """Return package spec as ``name=version``."""
+        """Return package spec without build: name=version"""
         return f"{self.name}={self.version}"
 
     def record_id(self) -> str:
-        # Used only by link.py's change report. This is not an official record
-        # identifier until it gains a namespace and a stable format.
+        # WARNING: This is right now only used in link.py _change_report_str(). It is not
+        #          the official record_id / uid until it gets namespace.  Even then, we might
+        #          make the format different.  Probably something like
+        #              channel_name/subdir:namespace:name-version-build_number-build_string
         ch = self.channel
         ch_name = getattr(ch, "name", "") if ch else ""
         return f"{ch_name}/{self.subdir}::{self.name}-{self.version}-{self.build}"
 
     @classmethod
     def feature(cls, feature_name: str) -> PackageRecord:
+        # necessary for the SAT solver to do the right thing with features
         pkg_name = f"{feature_name}@"
         return cls(
             name=pkg_name,
@@ -1158,11 +1245,16 @@ class Md5Field(StringField):
 
 @dataclass(init=False, eq=False, repr=False)
 class PackageCacheRecord(PackageRecord):
-    """Representation of a package in the local package cache.
+    """Representation of a package that has been downloaded or unpacked in the local package cache.
 
-    This specialization adds the local archive and extracted-directory paths.
-    It does not add fields to :attr:`PackageRecord._pkey`, so equal package and
-    prefix records continue to compare equal and produce the same hash.
+    Specialization of :class:`PackageRecord` that adds information for packages that exist in the
+    local package cache, either as the downloaded package file, or unpacked in its own package dir,
+    or both.
+
+    Note that this class does not add new fields to the :attr:`PackageRecord._pkey` so that a pure
+    :class:`PackageRecord` object that has the same ``_pkey`` fields as a different
+    :class:`PackageCacheRecord` object (or, indeed, a :class:`PrefixRecord` object) will be considered
+    equal and will produce the same hash.
     """
 
     _required_fields: ClassVar[tuple[str, ...]] = (
@@ -1171,24 +1263,26 @@ class PackageCacheRecord(PackageRecord):
         "extracted_package_dir",
     )
 
-    # Full path to the local package archive.
     package_tarball_full_path: str
-    # Full path to the local extracted package directory.
+    """Full path to the local package file."""
+
     extracted_package_dir: str
+    """Full path to the local extracted package."""
+
     _memoized_md5: str | None = field(
         default=None, repr=False, compare=False, init=False
     )
 
     @property
     def is_fetched(self) -> bool:
-        """Whether the package archive exists locally."""
+        """bool: Whether the package file exists locally."""
         from ..gateways.disk.read import isfile
 
         return isfile(self.package_tarball_full_path)
 
     @property
     def is_extracted(self) -> bool:
-        """Whether the package has been extracted locally."""
+        """bool: Whether the package has been extracted locally."""
         from ..gateways.disk.read import isdir, isfile
 
         epd = self.extracted_package_dir
@@ -1196,7 +1290,7 @@ class PackageCacheRecord(PackageRecord):
 
     @property
     def tarball_basename(self) -> str:
-        """The basename of the local package archive."""
+        """str: The basename of the local package file."""
         return Path(self.package_tarball_full_path).name
 
     def matches_metadata(self, package_ref: PackageRecord | MatchSpec) -> bool:
@@ -1221,6 +1315,10 @@ class PackageCacheRecord(PackageRecord):
 
     @property
     def md5(self) -> str | None:
+        """The md5 checksum of the package.
+
+        If the package file exists locally, this class can calculate a missing checksum on-the-fly.
+        """
         auto = self.__dict__.get("md5") is None
         value = self._md5()
         if auto and value is not None:
@@ -1266,10 +1364,11 @@ class PackageCacheRecord(PackageRecord):
 
 @dataclass(init=False, eq=False, repr=False)
 class SolvedRecord(PackageRecord):
-    """Representation of a package returned as part of a solver solution.
+    """Representation of a package that has been returned as part of a solver solution.
 
-    This sits between :class:`PackageRecord` and :class:`PrefixRecord`, adding
-    the requested specs used by lockfiles without requiring an artifact on disk.
+    This sits between :class:`PackageRecord` and :class:`PrefixRecord`, simply adding
+    ``requested_spec`` (and ``requested_specs``) so they can be used in lockfiles without
+    requiring the artifact on disk.
     """
 
     ALIASES: ClassVar[dict[str, str]] = {
@@ -1282,14 +1381,26 @@ class SolvedRecord(PackageRecord):
         "_requested_specs": resolve_optional_tuple,
     }
 
-    # The MatchSpec explicitly requested by the user, if any.
     requested_spec: str | None
-    # All MatchSpecs explicitly requested by the user, if available.
+    """
+    The :class:`MatchSpec` that the user requested or ``None``
+    if the package it was installed as a dependency.
+    """
+
     _requested_specs: tuple[str, ...] | None
+    """
+    The :class:`MatchSpec` objects that the user requested or ``()``
+    if the package was installed as a dependency.
+    See also `.requested_specs` property.
+    """
 
     @property
     def requested_specs(self) -> tuple[str, ...]:
-        """Return plural requested specs, falling back to ``requested_spec``."""
+        """
+        This property will use 'requested_spec' as the source for
+        'requested_specs' for old `conda-meta/*.json` files that
+        did not define the plural version.
+        """
         val = self.get("_requested_specs")
         if val:
             return tuple(val)
@@ -1299,7 +1410,10 @@ class SolvedRecord(PackageRecord):
         return ()
 
     def dump(self) -> dict[str, Any]:
-        """Expose requested specs under their public plural field name."""
+        """
+        We need to expose _requested_specs as its public counterpart,
+        and also expose single specs as a plural list for backwards compatibility.
+        """
         dumped = PackageRecord.dump(self)
         if dumped.get("_requested_specs"):
             dumped["requested_specs"] = list(dumped.pop("_requested_specs"))
@@ -1310,11 +1424,17 @@ class SolvedRecord(PackageRecord):
 
 @dataclass(init=False, eq=False, repr=False)
 class PrefixRecord(SolvedRecord):
-    """Representation of a package installed in a local conda environment.
+    """Representation of a package that is installed in a local conda environmnet.
 
-    This specialization adds paths, link information, and local cache paths.
-    It does not add fields to :attr:`PackageRecord._pkey`. Instances are
-    generally loaded from JSON files in ``$prefix/conda-meta``.
+    Specialization of :class:`PackageRecord` that adds information for packages that are installed
+    in a local conda environment or prefix.
+
+    Note that this class does not add new fields to the :attr:`PackageRecord._pkey` so that a pure
+    :class:`PackageRecord` object that has the same ``_pkey`` fields as a different
+    :class:`PrefixRecord` object (or, indeed, a :class:`PackageCacheRecord` object) will be considered
+    equal and will produce the same hash.
+
+    Objects of this class are generally constructed from metadata in json files inside `$prefix/conda-meta`.
     """
 
     FIELD_RESOLVERS: ClassVar[dict[str, Callable]] = {
@@ -1323,14 +1443,27 @@ class PrefixRecord(SolvedRecord):
         "link": resolve_link,
     }
 
-    # Local cache paths, if known.
     package_tarball_full_path: str
+    """The path to the originating package file, usually in the local cache."""
+
     extracted_package_dir: str
-    # Files and detailed path/link metadata recorded for the installation.
+    """The path to the extracted package directory, usually in the local cache."""
+
     files: tuple[str, ...] = ()
+    """The list of all files comprising the package as relative paths from the prefix root."""
+
     paths_data: Any
+    """List with additional information about the files, e.g. checksums and link type."""
+
     link: Any
+    """Information about how the package was linked into the prefix."""
+
+    # app = ComposableField(App, required=False)
+
+    # There have been requests in the past to save remote server auth
+    # information with the package.  Open to rethinking that though.
     auth: str | None
+    """Authentication information."""
 
     def _get_json_fn(self) -> str:
         return f"{self.name}-{self.version}-{self.build}.json"
@@ -1365,6 +1498,10 @@ class PrefixRecord(SolvedRecord):
                 except OSError:
                     pass
         return total_size
+
+    # @classmethod
+    # def load(cls, conda_meta_json_path):
+    #     return cls()
 
 
 for _name in (

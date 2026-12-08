@@ -86,7 +86,8 @@ def test_prefix_record_no_channel() -> None:
 
 
 @pytest.mark.parametrize("field_name", ("timestamp", "indexed_timestamp"))
-def test_timestamp_seconds(field_name: str) -> None:
+def test_package_record_timestamp(field_name):
+    # regression test for #6096
     ts_secs = 1507565728
     ts_millis = ts_secs * 1000
     rec = PackageRecord(
@@ -99,9 +100,6 @@ def test_timestamp_seconds(field_name: str) -> None:
     assert getattr(rec, field_name) == ts_secs
     assert rec.dump()[field_name] == ts_millis
 
-
-@pytest.mark.parametrize("field_name", ("timestamp", "indexed_timestamp"))
-def test_timestamp_milliseconds(field_name: str) -> None:
     ts_millis = 1507565728999
     ts_secs = ts_millis / 1000
     rec = PackageRecord(
@@ -115,23 +113,24 @@ def test_timestamp_milliseconds(field_name: str) -> None:
     assert rec.dump()[field_name] == ts_millis
 
 
-def test_feature_factory() -> None:
+def test_package_record_feature():
     feature_name = "test_feature_name"
     package_name = f"{feature_name}@"
     feature_record = PackageRecord.feature(feature_name)
     md5 = "12345678901234567890123456789012"
-    reference = PackageRecord(
+    track_features = (feature_name,)
+    reference_package = PackageRecord(
         name=package_name,
         version="0",
         build="0",
         channel="@",
         subdir=context.subdir,
         md5=md5,
-        track_features=(feature_name,),
+        track_features=track_features,
         build_number=0,
         fn=package_name,
     )
-    assert feature_record == reference
+    assert feature_record == reference_package
     assert feature_record.md5 == md5
     assert feature_record.track_features == (feature_name,)
 
@@ -144,13 +143,13 @@ def test_feature_factory() -> None:
         ("123", "testbuild"),
     ],
 )
-def test_virtual_package(version: str | None, build_string: str | None) -> None:
+def test_package_virtual_package(version, build_string):
     name = "test_vpkg_name"
     effective_version = version or "0"
     effective_build_string = build_string or "0"
-    vpkg = PackageRecord.virtual_package(name, version, build_string)
+    vpkg_record = PackageRecord.virtual_package(name, version, build_string)
     md5 = "12345678901234567890123456789012"
-    reference = PackageRecord(
+    reference_package = PackageRecord(
         package_type=PackageType.VIRTUAL_SYSTEM,
         name=name,
         version=effective_version,
@@ -161,15 +160,17 @@ def test_virtual_package(version: str | None, build_string: str | None) -> None:
         build_number=0,
         fn=name,
     )
-    assert vpkg == reference
-    assert vpkg.effective_package_type() == PackageType.VIRTUAL_SYSTEM
-    assert vpkg.md5 == md5
+    assert vpkg_record == reference_package
+    assert vpkg_record.package_type == PackageType.VIRTUAL_SYSTEM
+    assert vpkg_record.md5 == md5
 
 
 @pytest.mark.parametrize(
-    "name,version,build,expected_spec,expected_no_build",
+    "name,version,build,expected_exact,expected_version",
     [
+        # Basic case
         ("numpy", "1.21.0", "py39h_0", "numpy=1.21.0=py39h_0", "numpy=1.21.0"),
+        # Special characters in name, version, and build
         (
             "my-package",
             "2.1.0-alpha",
@@ -177,6 +178,7 @@ def test_virtual_package(version: str | None, build_string: str | None) -> None:
             "my-package=2.1.0-alpha=py38_custom.build",
             "my-package=2.1.0-alpha",
         ),
+        # Underscores and numbers
         (
             "scipy_special",
             "1.7.0",
@@ -184,6 +186,7 @@ def test_virtual_package(version: str | None, build_string: str | None) -> None:
             "scipy_special=1.7.0=py39_1",
             "scipy_special=1.7.0",
         ),
+        # Complex build strings
         (
             "tensorflow",
             "2.8.0",
@@ -193,13 +196,10 @@ def test_virtual_package(version: str | None, build_string: str | None) -> None:
         ),
     ],
 )
-def test_spec_strings(
-    name: str,
-    version: str,
-    build: str,
-    expected_spec: str,
-    expected_no_build: str,
-) -> None:
+def test_package_record_spec_strings(
+    name, version, build, expected_exact, expected_version
+):
+    """Test the spec and spec_no_build properties of PackageRecord."""
     rec = PackageRecord(
         name=name,
         version=version,
@@ -209,11 +209,16 @@ def test_spec_strings(
         subdir="linux-64",
         fn=f"{name}-{version}-{build}.conda",
     )
-    assert rec.spec == expected_spec
-    assert rec.spec_no_build == expected_no_build
+
+    # Test spec property (includes build string)
+    assert rec.spec == expected_exact
+
+    # Test spec_no_build property (excludes build string)
+    assert rec.spec_no_build == expected_version
 
 
-def test_spec_strings_vs_str() -> None:
+def test_package_record_spec_strings_vs_str():
+    """Test the spec and spec_no_build properties of PackageRecord."""
     rec = PackageRecord(
         name="scipy",
         version="1.7.0",
@@ -223,10 +228,17 @@ def test_spec_strings_vs_str() -> None:
         subdir="osx-64",
         fn="scipy-1.7.0-py39_1.conda",
     )
-    assert rec.spec == "scipy=1.7.0=py39_1"
-    assert rec.spec_no_build == "scipy=1.7.0"
+
+    # The properties should not include channel/subdir information
+    assert rec.spec == "scipy=1.7.0=py39_1"  # Full spec (single equals)
+    assert rec.spec_no_build == "scipy=1.7.0"  # No build spec (single equals)
+
+    # The __str__ method includes channel/subdir information
     assert str(rec) == "conda-forge/osx-64::scipy==1.7.0=py39_1"
+
+    # Verify they are different
     assert rec.spec != str(rec)
+    assert rec.spec_no_build != str(rec)
 
 
 @pytest.mark.parametrize(
@@ -243,10 +255,8 @@ def test_spec_strings_vs_str() -> None:
         ),
     ],
 )
-def test_spec_strings_inheritance(
-    record_class: type[PackageRecord],
-    extra_kwargs: dict[str, Any],
-) -> None:
+def test_record_spec_strings_inheritance(record_class, extra_kwargs):
+    """Test that both PackageRecord and PrefixRecord have spec string properties."""
     rec = record_class(
         name="requests",
         version="2.25.1",
@@ -257,8 +267,14 @@ def test_spec_strings_inheritance(
         fn="requests-2.25.1-pyhd3eb1b0_0.conda",
         **extra_kwargs,
     )
+
+    # Both record types should have the spec string properties
     assert rec.spec == "requests=2.25.1=pyhd3eb1b0_0"
     assert rec.spec_no_build == "requests=2.25.1"
+
+    # Verify that the properties exist (important for environment export)
+    assert hasattr(rec, "spec")
+    assert hasattr(rec, "spec_no_build")
 
 
 def test_cross_subclass_equality() -> None:
