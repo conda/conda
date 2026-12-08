@@ -2,7 +2,7 @@
 Load, copy, and clean installed package records
 
 ### Why
-Package records now use slotted dataclasses. Loading installed metadata and
+Package records now use dataclasses. Loading installed metadata and
 combining channel metadata with cached records must preserve package identity,
 link information, and empty field values.
 

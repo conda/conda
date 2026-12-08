@@ -279,7 +279,7 @@ def test_cross_subclass_equality() -> None:
     assert pfx in {pr, sr}
 
 
-def test_mutating_identity_field_invalidates_pkey() -> None:
+def test_mutating_identity_field_preserves_pkey() -> None:
     rec = PackageRecord(
         name="a",
         version="1",
@@ -288,9 +288,13 @@ def test_mutating_identity_field_invalidates_pkey() -> None:
         channel="@",
         subdir="linux-64",
     )
+    records = {rec}
+    mapping = {rec: "found"}
     h1 = hash(rec)
     rec.channel = Channel("conda-forge")
-    assert hash(rec) != h1
+    assert hash(rec) == h1
+    assert rec in records
+    assert mapping[rec] == "found"
 
 
 @pytest.mark.parametrize("missing", ("name", "version", "build", "build_number"))
@@ -327,7 +331,7 @@ def test_sequence_assignment_coercion(dc_record: PackageRecord) -> None:
         dc_record.depends = "python"
 
 
-def test_timestamp_falls_back_to_date() -> None:
+def test_omitted_timestamp_does_not_fall_back_to_date() -> None:
     rec = PackageRecord(
         name="test-package",
         version="1.2.3",
@@ -336,7 +340,7 @@ def test_timestamp_falls_back_to_date() -> None:
         date="1970-01-02T00:00:00",
     )
 
-    assert rec.timestamp == 86400
+    assert rec.timestamp == 0
 
 
 def test_explicit_timestamp_does_not_fall_back_to_date() -> None:
@@ -394,7 +398,12 @@ def test_from_objects_preserves_record_defaults(
     field_name: str, default: Any, cached_value: Any
 ) -> None:
     channel_record = PackageRecord(**COMMON_KWARGS, **{field_name: default})
-    cache_record = PackageCacheRecord(**COMMON_KWARGS, **{field_name: cached_value})
+    cache_record = PackageCacheRecord(
+        **COMMON_KWARGS,
+        package_tarball_full_path="",
+        extracted_package_dir="",
+        **{field_name: cached_value},
+    )
 
     merged = PackageCacheRecord.from_objects(channel_record, cache_record)
 
@@ -752,6 +761,7 @@ def cache_record_factory(pkg_tarball):
             channel="@",
             subdir="noarch",
             package_tarball_full_path=str(pkg_tarball),
+            extracted_package_dir=str(pkg_tarball.with_suffix("")),
         )
         fields.update(overrides)
         return PackageCacheRecord(**fields)
@@ -759,16 +769,22 @@ def cache_record_factory(pkg_tarball):
     return _make
 
 
-def test_package_cache_record_md5_auto_compute_is_deprecated(
-    cache_record_factory,
-) -> None:
-    """Unset ``md5`` still returns the tarball hash but emits a deprecation."""
+def test_package_cache_record_md5_auto_compute(cache_record_factory, recwarn, mocker):
+    from conda.gateways.disk import read
+
+    compute_sum = mocker.spy(read, "compute_sum")
     record = cache_record_factory()
-
-    with pytest.warns(PendingDeprecationWarning, match="calculate_md5sum"):
-        value = record.md5
-
-    assert value == "5eb63bbbe01eeed093cb22bb8f5acdc3"
+    checksum = "5eb63bbbe01eeed093cb22bb8f5acdc3"
+    assert record.md5 == checksum
+    assert record.dump()["md5"] == checksum
+    assert PackageRecord.from_objects(record).md5 == checksum
+    assert MatchSpec(md5=checksum).match(record)
+    assert record.calculate_md5sum() == record._calculate_md5sum() == checksum
+    record["md5"] = "override"
+    del record["md5"]
+    assert record.md5 == checksum
+    compute_sum.assert_called_once()
+    assert not recwarn.list
 
 
 @pytest.mark.parametrize(
@@ -804,6 +820,12 @@ def test_package_record_extra_depends():
     record = PackageRecord(name="pkg", version="1", build="0", build_number=0)
     assert not record.extra_depends
     assert "extra_depends" not in record.dump()
+
+    record.extra_depends = {}
+    with pytest.raises(TypeError):
+        record.extra_depends["cli"] = ("dep>=1",)
+    with pytest.raises(ValidationError):
+        record.extra_depends = []
 
     record = PackageRecord(
         name="pkg",
@@ -1175,3 +1197,135 @@ def test_package_record_subclass_custom_pkey():
     assert c2 <= c1
     assert c1 >= c2
     assert c2 >= c1
+
+
+@pytest.mark.parametrize(
+    "record_class", [PackageRecord, PackageCacheRecord, SolvedRecord, PrefixRecord]
+)
+def test_record_mapping_and_dictionary(record_class, cache_record_factory):
+    record = (
+        cache_record_factory()
+        if record_class is PackageCacheRecord
+        else record_class(**COMMON_KWARGS)
+    )
+    record["license"] = "BSD"
+    record.update({"license_family": "BSD"})
+    record.setdefault("license", "MIT")
+    assert dict(record.items())["license"] == "BSD"
+    assert "license" in record
+    assert "license" in tuple(record)
+    assert "metadata" not in record
+    assert "missing" not in record
+
+    vars(record)["license"] = "MIT"
+    assert record.license == record.dump()["license"] == "MIT"
+    assert record.copy().dump() == record.dump()
+    record.plugin_value = 1
+    assert record.plugin_value == 1
+
+
+@pytest.mark.parametrize(
+    "record_class", [PackageRecord, PackageCacheRecord, SolvedRecord, PrefixRecord]
+)
+def test_noarch_package_type_stays_dynamic(record_class, cache_record_factory):
+    record = (
+        cache_record_factory(noarch="python")
+        if record_class is PackageCacheRecord
+        else record_class(**COMMON_KWARGS, noarch="python")
+    )
+    assert record.package_type is PackageType.NOARCH_PYTHON
+    record.noarch = "generic"
+    assert record.package_type is PackageType.NOARCH_GENERIC
+    assert record.dump()["package_type"] == "noarch_generic"
+    record.package_type = PackageType.VIRTUAL_SYSTEM
+    assert record.package_type is PackageType.VIRTUAL_SYSTEM
+    record.package_type = None
+    assert record.package_type is PackageType.NOARCH_GENERIC
+    del record.package_type
+    assert record.package_type is PackageType.NOARCH_GENERIC
+    record.noarch = None
+    assert record.package_type is None
+    assert "package_type" not in record.dump()
+    vars(record)["noarch"] = "python"
+    assert record.package_type is PackageType.NOARCH_PYTHON
+
+
+@pytest.mark.parametrize("name", ["package_tarball_full_path", "extracted_package_dir"])
+def test_cache_paths_required(name, cache_record_factory):
+    record = cache_record_factory()
+    kwargs = record.dump()
+    kwargs.pop(name)
+    with pytest.raises(ValidationError, match=name):
+        PackageCacheRecord(**kwargs)
+    with pytest.raises(ValidationError, match=name):
+        PackageCacheRecord(**kwargs, **{name: None})
+    with pytest.raises(ValidationError, match=name):
+        setattr(record, name, None)
+    with pytest.raises(AttributeError, match=name):
+        delattr(record, name)
+
+
+def test_slotted_dataclass_preserves_computed_fields(cache_record_factory):
+    @dataclass(slots=True, init=False, eq=False, repr=False)
+    class CachedRecord(PackageCacheRecord):
+        pass
+
+    kwargs = cache_record_factory(noarch="python").dump()
+    kwargs.pop("md5")
+    kwargs.pop("package_type")
+    record = CachedRecord(**kwargs)
+
+    assert record.md5 == "5eb63bbbe01eeed093cb22bb8f5acdc3"
+    assert record.package_type is PackageType.NOARCH_PYTHON
+    record.noarch = "generic"
+    assert record.dump()["package_type"] == "noarch_generic"
+
+
+def test_constructor_field_metadata_is_cached(mocker):
+    from dataclasses import field
+
+    import conda.models.records as records
+
+    @dataclass(init=False, eq=False, repr=False)
+    class ExtendedRecord(PackageRecord):
+        extra: list = field(init=False, default_factory=list)
+
+    first = ExtendedRecord(**COMMON_KWARGS)
+    fields = mocker.spy(records, "fields")
+    second = ExtendedRecord(**COMMON_KWARGS)
+    first.extra.append("value")
+    assert second.extra == []
+    fields.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    "record_class,names",
+    [
+        (PackageRecord, ("legacy_bz2_size", "arch", "platform", "date", "size")),
+        (SolvedRecord, ("requested_spec", "_requested_specs")),
+        (
+            PrefixRecord,
+            (
+                "package_tarball_full_path",
+                "extracted_package_dir",
+                "paths_data",
+                "link",
+                "auth",
+            ),
+        ),
+    ],
+)
+def test_omitted_optional_fields(record_class, names):
+    record = record_class(**COMMON_KWARGS)
+    for name in names:
+        assert not hasattr(record, name)
+        assert name not in record.dump()
+        assert record.get(name, "missing") == "missing"
+
+
+def test_record_subclass_package_type_default():
+    @dataclass(init=False, eq=False, repr=False)
+    class VirtualRecord(PackageRecord):
+        package_type: PackageType = PackageType.VIRTUAL_SYSTEM
+
+    assert VirtualRecord(**COMMON_KWARGS).package_type is PackageType.VIRTUAL_SYSTEM
