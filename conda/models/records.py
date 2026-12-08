@@ -20,7 +20,7 @@ import json  # noqa: TID251
 import sys
 from collections.abc import Mapping
 from dataclasses import MISSING, dataclass, field, fields
-from functools import cache, partial
+from functools import cache
 from pathlib import Path
 from typing import TYPE_CHECKING, ClassVar
 
@@ -390,6 +390,16 @@ def get_known_fields(cls: type) -> frozenset[str]:
     return frozenset(f.name for f in fields(cls) if f.init)
 
 
+@cache
+def get_resolvers(cls: type) -> dict[str, Callable]:
+    """Map field names to the ``_resolve_<field>`` methods of *cls*."""
+    return {
+        name.removeprefix("_resolve_"): getattr(cls, name)
+        for name in dir(cls)
+        if name.startswith("_resolve_")
+    }
+
+
 def dump_channel(val: Any) -> str:
     return str(val) if val else ""
 
@@ -651,6 +661,8 @@ class PackageRecord(DictSafeMixin):
             return val / 1000
         return val
 
+    _resolve_indexed_timestamp = _resolve_timestamp
+
     def _resolve_features(self, val: Any) -> tuple[str, ...]:
         if isinstance(val, tuple):
             return val
@@ -660,14 +672,17 @@ class PackageRecord(DictSafeMixin):
             val = val.replace(" ", ",").split(",")
         return tuple(f for f in (ff.strip() for ff in val) if f)
 
-    def _resolve_as_tuple(self, val: Any, field_name: str = "sequence") -> tuple:
+    _resolve_track_features = _resolve_features
+
+    def _as_tuple(self, val: Any) -> Any:
         if isinstance(val, tuple):
             return val
         if not val:
             return ()
-        if isinstance(val, str):
-            raise ValidationError(field_name, val)
-        return tuple(val)
+        # coerce_and_validate() rejects strings with the field name.
+        return val if isinstance(val, str) else tuple(val)
+
+    _resolve_depends = _resolve_constrains = _resolve_flags = _resolve_files = _as_tuple
 
     def _resolve_extra_depends(self, val: Any) -> Mapping:
         if val is None:
@@ -694,26 +709,9 @@ class PackageRecord(DictSafeMixin):
         except ValueError:
             return Platform[val]
 
-    FIELD_RESOLVERS: ClassVar[dict[str, Callable]] = {
-        "channel": _resolve_channel,
-        "subdir": _resolve_subdir,
-        "fn": _resolve_fn,
-        "timestamp": _resolve_timestamp,
-        "indexed_timestamp": _resolve_timestamp,
-        "track_features": _resolve_features,
-        "features": _resolve_features,
-        "depends": partial(_resolve_as_tuple, field_name="depends"),
-        "constrains": partial(_resolve_as_tuple, field_name="constrains"),
-        "flags": partial(_resolve_as_tuple, field_name="flags"),
-        "extra_depends": _resolve_extra_depends,
-        "files": partial(_resolve_as_tuple, field_name="files"),
-        "noarch": _resolve_noarch,
-        "package_type": _resolve_package_type,
-        "platform": _resolve_platform,
-    }
-
     def __init__(self, **kwargs: Any) -> None:
         setattr_ = object.__setattr__
+        resolvers = get_resolvers(type(self))
 
         for alias, canonical in self.ALIASES.items():
             if alias in kwargs and canonical not in kwargs:
@@ -740,7 +738,7 @@ class PackageRecord(DictSafeMixin):
                     continue
                 else:
                     val = default
-            if name not in self.FIELD_RESOLVERS:
+            if name not in resolvers:
                 val = coerce_and_validate(name, val)
             setattr_(self, name, val)
 
@@ -753,7 +751,7 @@ class PackageRecord(DictSafeMixin):
             ):
                 setattr_(self, name, default)
 
-        for name, resolve in self.FIELD_RESOLVERS.items():
+        for name, resolve in resolvers.items():
             val = self.__dict__.get(name, SENTINEL)
             if val is SENTINEL:
                 # Store an unset field only when it is derived from other fields.
@@ -777,7 +775,7 @@ class PackageRecord(DictSafeMixin):
             name in self._required_fields or name in ("timestamp", "date")
         ):
             raise ValidationError(name)
-        if resolve := self.FIELD_RESOLVERS.get(name):
+        if resolve := get_resolvers(type(self)).get(name):
             value = resolve(self, value)
         value = coerce_and_validate(name, value)
         object.__setattr__(self, name, value)
@@ -1305,15 +1303,8 @@ class SolvedRecord(PackageRecord):
     See also `.requested_specs` property.
     """
 
-    def _resolve_requested_specs(self, val: Any) -> tuple | None:
-        if val is None:
-            return None
-        return self._resolve_as_tuple(val, "_requested_specs")
-
-    FIELD_RESOLVERS: ClassVar[dict[str, Callable]] = {
-        **PackageRecord.FIELD_RESOLVERS,
-        "_requested_specs": _resolve_requested_specs,
-    }
+    def _resolve__requested_specs(self, val: Any) -> tuple | None:
+        return None if val is None else self._as_tuple(val)
 
     @property
     def requested_specs(self) -> tuple[str, ...]:
@@ -1389,12 +1380,6 @@ class PrefixRecord(SolvedRecord):
         if isinstance(val, dict):
             return Link(**val)
         return val
-
-    FIELD_RESOLVERS: ClassVar[dict[str, Callable]] = {
-        **SolvedRecord.FIELD_RESOLVERS,
-        "paths_data": _resolve_paths_data,
-        "link": _resolve_link,
-    }
 
     def _get_json_fn(self) -> str:
         return f"{self.name}-{self.version}-{self.build}.json"
