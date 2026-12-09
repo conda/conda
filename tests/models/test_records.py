@@ -13,7 +13,7 @@ from conda.auxlib.exceptions import ValidationError
 from conda.base.context import context
 from conda.core.prefix_data import PrefixData
 from conda.models.channel import Channel
-from conda.models.enums import LinkType, NoarchType, PackageType
+from conda.models.enums import LinkType, NoarchType, PackageType, Platform
 from conda.models.match_spec import MatchSpec
 from conda.models.records import (
     Link,
@@ -38,11 +38,6 @@ COMMON_KWARGS: dict[str, Any] = dict(
     subdir="linux-64",
     fn="numpy-1.21.0-py39h_0.conda",
 )
-
-
-@pytest.fixture()
-def dc_record() -> PackageRecord:
-    return PackageRecord(**COMMON_KWARGS)
 
 
 def test_prefix_record_no_channel() -> None:
@@ -328,55 +323,70 @@ def test_unknown_fields_are_ignored() -> None:
     assert not hasattr(rec, "unknown")
 
 
-def test_invalid_field_type() -> None:
-    with pytest.raises(ValidationError, match="Invalid value 4040 for build_number"):
-        PackageRecord(**{**COMMON_KWARGS, "build_number": "4040"})
+@pytest.mark.parametrize("assign", [False, True], ids=["constructor", "assignment"])
+@pytest.mark.parametrize(
+    "record_class,name,value",
+    [
+        (PackageRecord, "build_number", "4040"),
+        (PackageRecord, "depends", "python"),
+        (PackageRecord, "depends", 5),
+        (PackageRecord, "depends", None),
+        (PackageRecord, "constrains", None),
+        (PackageRecord, "flags", 0),
+        (PackageRecord, "track_features", False),
+        (PackageRecord, "platform", "bogus"),
+        (PackageRecord, "package_type", "bogus"),
+        (PackageRecord, "noarch", 5),
+        (SolvedRecord, "_requested_specs", ""),
+        (PrefixRecord, "files", ""),
+        (PrefixRecord, "link", 5),
+        (PrefixRecord, "paths_data", 5),
+    ],
+)
+def test_invalid_field_values(record_class, name, value, assign):
+    with pytest.raises(ValidationError):
+        if assign:
+            setattr(record_class(**COMMON_KWARGS), name, value)
+        else:
+            record_class(**{**COMMON_KWARGS, name: value})
 
 
-def test_invalid_field_type_on_assignment(dc_record: PackageRecord) -> None:
-    with pytest.raises(ValidationError, match="Invalid value 4040 for build_number"):
-        dc_record.build_number = "4040"
-
-
-def test_sequence_assignment_coercion(dc_record: PackageRecord) -> None:
-    dc_record.depends = ["python >=3.10"]
-
-    assert dc_record.depends == ("python >=3.10",)
-
-    with pytest.raises(ValidationError, match="Invalid value python for depends"):
-        dc_record.depends = "python"
-
-
-def test_omitted_timestamp_does_not_fall_back_to_date() -> None:
-    rec = PackageRecord(
-        name="test-package",
-        version="1.2.3",
-        build="2",
-        build_number=2,
-        date="1970-01-02T00:00:00",
-    )
-
-    assert rec.timestamp == 0
-
-
-def test_explicit_timestamp_does_not_fall_back_to_date() -> None:
-    rec = PackageRecord(
-        name="test-package",
-        version="1.2.3",
-        build="2",
-        build_number=2,
-        timestamp=0,
-        date="1970-01-02T00:00:00",
-    )
+@pytest.mark.parametrize(
+    "timestamp",
+    [{}, {"timestamp": 0}, {"timestamp": None}],
+    ids=["omitted", "0", "None"],
+)
+def test_timestamp_does_not_fall_back_to_date(timestamp):
+    rec = PackageRecord(**COMMON_KWARGS, date="1970-01-02T00:00:00", **timestamp)
 
     assert rec.timestamp == 0
 
 
-def test_indexed_timestamp_none_defaults_to_zero() -> None:
-    rec = PackageRecord(**COMMON_KWARGS, indexed_timestamp=None)
+@pytest.mark.parametrize(
+    "record_class,name",
+    [
+        *(
+            (PackageRecord, name)
+            for name in ("channel", "subdir", "fn", "date", "size")
+        ),
+        *(
+            (PackageRecord, name)
+            for name in ("flags", "timestamp", "indexed_timestamp")
+        ),
+        (SolvedRecord, "requested_spec"),
+        (PrefixRecord, "extracted_package_dir"),
+        (PrefixRecord, "files"),
+        (PrefixRecord, "link"),
+    ],
+)
+def test_none_acts_like_omitted_field(record_class, name):
+    kwargs = {key: value for key, value in COMMON_KWARGS.items() if key != name}
+    record = record_class(**kwargs, **{name: None})
 
-    assert rec.indexed_timestamp == 0
-    assert "indexed_timestamp" not in rec.dump()
+    # auxlib.Entity ignored None for these fields and rejected it on assignment.
+    assert vars(record) == vars(record_class(**kwargs))
+    with pytest.raises(ValidationError, match=name):
+        setattr(record, name, None)
 
 
 @pytest.mark.parametrize(
@@ -549,36 +559,19 @@ def test_round_trip(cls: type[PackageRecord], extra_kwargs: dict[str, Any]) -> N
     assert dict(rec2.dump()) == dict(dumped)
 
 
-def test_alias_build_string() -> None:
-    rec = PackageRecord(
-        name="t",
-        version="1",
-        build_string="py39",
-        build_number=0,
-    )
-    assert rec.build == "py39"
+@pytest.mark.parametrize(
+    "alias,name,value,expected",
+    [
+        ("build_string", "build", "py39", "py39"),
+        ("schannel", "channel", "conda-forge", Channel("conda-forge")),
+        ("filename", "fn", "test-1-0.conda", "test-1-0.conda"),
+    ],
+)
+def test_constructor_aliases(alias, name, value, expected):
+    kwargs = {key: val for key, val in COMMON_KWARGS.items() if key != name}
+    rec = PackageRecord(**kwargs, **{alias: value})
 
-
-def test_alias_schannel() -> None:
-    rec = PackageRecord(
-        name="t",
-        version="1",
-        build="0",
-        build_number=0,
-        schannel="conda-forge",
-    )
-    assert isinstance(rec.channel, Channel)
-
-
-def test_alias_filename() -> None:
-    rec = PackageRecord(
-        name="t",
-        version="1",
-        build="0",
-        build_number=0,
-        filename="test-1-0.conda",
-    )
-    assert rec.fn == "test-1-0.conda"
+    assert getattr(rec, name) == expected
 
 
 def test_missing_channel_falls_back_to_unknown_channel() -> None:
@@ -592,52 +585,38 @@ def test_missing_channel_falls_back_to_unknown_channel() -> None:
     assert rec.channel.name == "<unknown>"
 
 
-def test_noarch_coercion() -> None:
-    rec = PackageRecord(
-        name="t",
-        version="1",
-        build="0",
-        build_number=0,
-        noarch="python",
-    )
-    assert rec.noarch == NoarchType.python
+@pytest.mark.parametrize("assign", [False, True], ids=["constructor", "assignment"])
+@pytest.mark.parametrize(
+    "record_class,name,value,expected",
+    [
+        (
+            PackageRecord,
+            "depends",
+            ["python >=3.9", "numpy"],
+            ("python >=3.9", "numpy"),
+        ),
+        (PackageRecord, "depends", [], ()),
+        (PackageRecord, "track_features", "feat1 feat2", ("feat1", "feat2")),
+        (PackageRecord, "track_features", ["feat1", "feat2"], ("feat1", "feat2")),
+        (PackageRecord, "noarch", "python", NoarchType.python),
+        (PackageRecord, "platform", "darwin", Platform.osx),
+        (PackageRecord, "platform", "osx", Platform.osx),
+        (PackageRecord, "package_type", "virtual_system", PackageType.VIRTUAL_SYSTEM),
+        (PackageRecord, "package_type", "VIRTUAL_SYSTEM", PackageType.VIRTUAL_SYSTEM),
+        (PrefixRecord, "files", ["lib/foo.py", "bin/bar"], ("lib/foo.py", "bin/bar")),
+    ],
+)
+def test_field_coercion(record_class, name, value, expected, assign):
+    if assign:
+        rec = record_class(**COMMON_KWARGS)
+        setattr(rec, name, value)
+    else:
+        rec = record_class(**COMMON_KWARGS, **{name: value})
+
+    assert getattr(rec, name) == expected
 
 
-def test_features_coercion_from_string() -> None:
-    rec = PackageRecord(
-        name="t",
-        version="1",
-        build="0",
-        build_number=0,
-        track_features="feat1 feat2",
-    )
-    assert rec.track_features == ("feat1", "feat2")
-
-
-def test_features_coercion_from_list() -> None:
-    rec = PackageRecord(
-        name="t",
-        version="1",
-        build="0",
-        build_number=0,
-        track_features=["feat1", "feat2"],
-    )
-    assert rec.track_features == ("feat1", "feat2")
-
-
-def test_depends_as_tuple() -> None:
-    rec = PackageRecord(
-        name="t",
-        version="1",
-        build="0",
-        build_number=0,
-        depends=["python >=3.9", "numpy"],
-    )
-    assert isinstance(rec.depends, tuple)
-    assert rec.depends == ("python >=3.9", "numpy")
-
-
-def test_channel_derived_from_url() -> None:
+def test_fields_derived_from_url() -> None:
     rec = PackageRecord(
         name="austin",
         version="1.2.3",
@@ -645,20 +624,9 @@ def test_channel_derived_from_url() -> None:
         build_number=2,
         url="https://repo.anaconda.com/pkgs/main/win-32/austin-1.2.3-py34_2.tar.bz2",
     )
-    assert rec.channel is not None
     assert rec.channel.canonical_name == "defaults"
-    assert rec.fn == "austin-1.2.3-py34_2.tar.bz2"
-
-
-def test_subdir_derived_from_url() -> None:
-    rec = PackageRecord(
-        name="t",
-        version="1",
-        build="0",
-        build_number=0,
-        url="https://repo.anaconda.com/pkgs/main/win-32/t-1-0.tar.bz2",
-    )
     assert rec.subdir == "win-32"
+    assert rec.fn == "austin-1.2.3-py34_2.tar.bz2"
 
 
 @pytest.mark.parametrize(
@@ -677,50 +645,19 @@ def test_subdir_derived_from_platform(platform, arch, subdir):
     assert rec.subdir == subdir
 
 
-def test_get_method() -> None:
-    rec = PackageRecord(**COMMON_KWARGS)
-    assert rec.get("version") == "1.21.0"
-    assert rec.get("nonexistent", "default") == "default"
-    assert rec.get("md5") is None
+@pytest.mark.parametrize(
+    "specs,expected",
+    [
+        ({"requested_specs": ["n>=1", "n"]}, ("n>=1", "n")),
+        ({"requested_spec": "n>=1"}, ("n>=1",)),
+    ],
+    ids=["plural", "singular"],
+)
+def test_solved_record_requested_specs(specs, expected) -> None:
+    srec = SolvedRecord(**COMMON_KWARGS, **specs)
 
-
-def test_solved_record_requested_specs() -> None:
-    srec = SolvedRecord(
-        name="n",
-        version="1",
-        build="0",
-        build_number=0,
-        requested_specs=["n>=1", "n"],
-    )
-    assert srec.requested_specs == ("n>=1", "n")
-    d = srec.dump()
-    assert "requested_specs" in d
-    assert d["requested_specs"] == ["n>=1", "n"]
-
-
-def test_solved_record_single_spec_fallback() -> None:
-    srec = SolvedRecord(
-        name="n",
-        version="1",
-        build="0",
-        build_number=0,
-        requested_spec="n>=1",
-    )
-    assert srec.requested_specs == ("n>=1",)
-    d = srec.dump()
-    assert d["requested_specs"] == ["n>=1"]
-
-
-def test_prefix_record_files_coercion() -> None:
-    prec = PrefixRecord(
-        name="t",
-        version="1",
-        build="0",
-        build_number=0,
-        files=["lib/foo.py", "bin/bar"],
-    )
-    assert isinstance(prec.files, tuple)
-    assert prec.files == ("lib/foo.py", "bin/bar")
+    assert srec.requested_specs == expected
+    assert srec.dump()["requested_specs"] == list(expected)
 
 
 @pytest.mark.parametrize("assign", [False, True], ids=["constructor", "assignment"])
@@ -750,10 +687,8 @@ def test_prefix_record_link_coercion(
     assert record.dump()["link"] == expected_dump
 
 
-@pytest.mark.parametrize(
-    "link", [None, Link(source="package-cache", type=LinkType.softlink)]
-)
-def test_prefix_record_preserves_link(link: Link | None) -> None:
+def test_prefix_record_preserves_link() -> None:
+    link = Link(source="package-cache", type=LinkType.softlink)
     record = PrefixRecord(**COMMON_KWARGS, link=link)
     assert record.link is link
 

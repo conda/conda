@@ -276,6 +276,30 @@ TS_BOUNDARY = 253402300799  # 9999-12-31 in epoch seconds
 
 REQUIRED_FIELDS = ("name", "version", "build", "build_number")
 
+# Fields that auxlib.Entity declared without nullable=True.
+NON_NULLABLE_FIELDS = frozenset(
+    {
+        *REQUIRED_FIELDS,
+        "channel",
+        "subdir",
+        "fn",
+        "depends",
+        "constrains",
+        "flags",
+        "track_features",
+        "features",
+        "timestamp",
+        "indexed_timestamp",
+        "date",
+        "size",
+        "requested_spec",
+        "package_tarball_full_path",
+        "extracted_package_dir",
+        "files",
+        "link",
+    }
+)
+
 STRING_FIELDS = frozenset(
     {
         "name",
@@ -347,6 +371,12 @@ FIELDS_WITHOUT_DEFAULT_IN_DUMP = frozenset(
 NOARCH_TO_PACKAGE_TYPE: dict[NoarchType, PackageType] = {
     NoarchType.generic: PackageType.NOARCH_GENERIC,
     NoarchType.python: PackageType.NOARCH_PYTHON,
+}
+
+ENUM_FIELDS: dict[str, type[enum.Enum]] = {
+    "noarch": NoarchType,
+    "package_type": PackageType,
+    "platform": Platform,
 }
 
 INTERN_FIELDS = frozenset({"name", "version", "build", "subdir"})
@@ -429,8 +459,6 @@ def dump_nested(val: Any) -> Any:
 def coerce_and_validate(name: str, val: Any) -> Any:
     """Preserve the scalar validation performed by the old Entity fields."""
     if val is None:
-        if name in REQUIRED_FIELDS:
-            raise ValidationError(name)
         return val
     if name in STRING_FIELDS:
         if isinstance(val, (int, float, complex)):
@@ -445,6 +473,15 @@ def coerce_and_validate(name: str, val: Any) -> Any:
         raise ValidationError(name, val)
     elif name in SEQUENCE_FIELDS and not isinstance(val, tuple):
         raise ValidationError(name, val)
+    elif (enum_type := ENUM_FIELDS.get(name)) and not isinstance(val, enum_type):
+        # Accept enum values or names, as auxlib.EnumField did.
+        try:
+            return enum_type(val)
+        except ValueError:
+            try:
+                return enum_type[val]
+            except KeyError:
+                raise ValidationError(name, val) from None
     return val
 
 
@@ -633,8 +670,7 @@ class PackageRecord(DictSafeMixin):
             subdir = Channel(url).subdir
             if subdir:
                 return subdir
-        # platform may not be converted yet, so convert it here, as main's SubdirField did.
-        plat = self._resolve_platform(getattr(self, "platform", None))
+        plat = getattr(self, "platform", None)  # converted before resolvers run
         arch = getattr(self, "arch", None)
         if plat is not None:
             if not arch:
@@ -666,21 +702,22 @@ class PackageRecord(DictSafeMixin):
     def _resolve_features(self, val: Any) -> tuple[str, ...]:
         if isinstance(val, tuple):
             return val
-        if not val:
-            return ()
         if isinstance(val, str):
             val = val.replace(" ", ",").split(",")
-        return tuple(f for f in (ff.strip() for ff in val) if f)
+        try:
+            return tuple(f for f in (ff.strip() for ff in val) if f)
+        except TypeError:
+            return val  # not iterable: coerce_and_validate() rejects it with the field name
 
     _resolve_track_features = _resolve_features
 
     def _as_tuple(self, val: Any) -> Any:
-        if isinstance(val, tuple):
-            return val
-        if not val:
-            return ()
-        # coerce_and_validate() rejects strings with the field name.
-        return val if isinstance(val, str) else tuple(val)
+        if isinstance(val, (tuple, str)):
+            return val  # coerce_and_validate() rejects strings with the field name
+        try:
+            return tuple(val)
+        except TypeError:
+            return val  # not iterable: rejected the same way
 
     _resolve_depends = _resolve_constrains = _resolve_flags = _resolve_files = _as_tuple
 
@@ -695,19 +732,6 @@ class PackageRecord(DictSafeMixin):
         if val is None or isinstance(val, NoarchType):
             return val
         return NoarchType.coerce(val)
-
-    def _resolve_package_type(self, val: Any) -> PackageType | None:
-        if val is None or isinstance(val, PackageType):
-            return val
-        return PackageType(val)
-
-    def _resolve_platform(self, val: Any) -> Platform | None:
-        if val is None or isinstance(val, Platform):
-            return val
-        try:
-            return Platform(val)
-        except ValueError:
-            return Platform[val]
 
     def __init__(self, **kwargs: Any) -> None:
         setattr_ = object.__setattr__
@@ -729,6 +753,10 @@ class PackageRecord(DictSafeMixin):
 
         for name, default, default_factory in get_field_info(self.__class__):
             val = kwargs.get(name, SENTINEL)
+            if val is None and name in NON_NULLABLE_FIELDS:
+                if name in ("depends", "constrains"):  # required with a default
+                    raise ValidationError(name)
+                val = SENTINEL  # auxlib.Entity ignored None for optional fields
             if val is SENTINEL:
                 if default_factory is not None:
                     val = default_factory()
@@ -771,9 +799,7 @@ class PackageRecord(DictSafeMixin):
                 setattr_(self, fname, sys.intern(val))
 
     def __setattr__(self, name: str, value: Any) -> None:
-        if value is None and (
-            name in self._required_fields or name in ("timestamp", "date")
-        ):
+        if value is None and name in NON_NULLABLE_FIELDS:
             raise ValidationError(name)
         if resolve := get_resolvers(type(self)).get(name):
             value = resolve(self, value)
@@ -1371,15 +1397,19 @@ class PrefixRecord(SolvedRecord):
     auth: str | None
     """Authentication information."""
 
-    def _resolve_paths_data(self, val: Any) -> Any:
+    def _resolve_paths_data(self, val: Any) -> PathsData | None:
         if isinstance(val, dict):
             return PathsData(**val)
-        return val
+        if val is None or isinstance(val, PathsData):
+            return val
+        raise ValidationError("paths_data", val)
 
-    def _resolve_link(self, val: Any) -> Any:
+    def _resolve_link(self, val: Any) -> Link:
         if isinstance(val, dict):
             return Link(**val)
-        return val
+        if isinstance(val, Link):
+            return val
+        raise ValidationError("link", val)
 
     def _get_json_fn(self) -> str:
         return f"{self.name}-{self.version}-{self.build}.json"
