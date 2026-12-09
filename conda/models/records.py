@@ -421,39 +421,13 @@ def get_known_fields(cls: type) -> frozenset[str]:
 
 
 @cache
-def get_resolvers(cls: type) -> dict[str, Callable]:
-    """Map field names to the ``_resolve_<field>`` methods of *cls*."""
+def get_field_methods(cls: type, prefix: str) -> dict[str, Callable]:
+    """Map field names to the ``<prefix><field>`` methods of *cls*."""
     return {
-        name.removeprefix("_resolve_"): getattr(cls, name)
+        name.removeprefix(prefix): getattr(cls, name)
         for name in dir(cls)
-        if name.startswith("_resolve_")
+        if name.startswith(prefix)
     }
-
-
-def dump_channel(val: Any) -> str:
-    return str(val) if val else ""
-
-
-def dump_timestamp(val: Any) -> int:
-    if not val:
-        return 0
-    if val < TS_BOUNDARY:
-        val *= 1000
-    return int(val)
-
-
-def dump_features(val: Any) -> str | tuple:
-    if isinstance(val, (tuple, list)):
-        return " ".join(val) if val else ()
-    return val or ()
-
-
-def dump_enum(val: Any) -> Any:
-    return val.value if isinstance(val, enum.Enum) else val
-
-
-def dump_nested(val: Any) -> Any:
-    return val.dump() if hasattr(val, "dump") else val
 
 
 def coerce_and_validate(name: str, val: Any) -> Any:
@@ -542,19 +516,6 @@ class PackageRecord(DictSafeMixin):
         "build_string": "build",
         "schannel": "channel",
         "filename": "fn",
-    }
-
-    DUMP_TRANSFORMS: ClassVar[dict[str, Callable]] = {
-        "channel": dump_channel,
-        "timestamp": dump_timestamp,
-        "indexed_timestamp": dump_timestamp,
-        "track_features": dump_features,
-        "features": dump_features,
-        "platform": dump_enum,
-        "noarch": dump_enum,
-        "package_type": dump_enum,
-        "link": dump_nested,
-        "paths_data": dump_nested,
     }
 
     # the canonical code abbreviation for PackageRef is `pref`
@@ -735,7 +696,7 @@ class PackageRecord(DictSafeMixin):
 
     def __init__(self, **kwargs: Any) -> None:
         setattr_ = object.__setattr__
-        resolvers = get_resolvers(type(self))
+        resolvers = get_field_methods(type(self), "_resolve_")
 
         for alias, canonical in self.ALIASES.items():
             if alias in kwargs and canonical not in kwargs:
@@ -801,7 +762,7 @@ class PackageRecord(DictSafeMixin):
     def __setattr__(self, name: str, value: Any) -> None:
         if value is None and name in NON_NULLABLE_FIELDS:
             raise ValidationError(name)
-        if resolve := get_resolvers(type(self)).get(name):
+        if resolve := get_field_methods(type(self), "_resolve_").get(name):
             value = resolve(self, value)
         value = coerce_and_validate(name, value)
         object.__setattr__(self, name, value)
@@ -945,9 +906,33 @@ class PackageRecord(DictSafeMixin):
             return NotImplemented
         return self._sort_key >= other._sort_key
 
+    def _dump_channel(self, val: Any) -> str:
+        return str(val) if val else ""
+
+    def _dump_timestamp(self, val: Any) -> int:
+        if not val:
+            return 0
+        if val < TS_BOUNDARY:
+            val *= 1000
+        return int(val)
+
+    _dump_indexed_timestamp = _dump_timestamp
+
+    def _dump_features(self, val: Any) -> str | tuple:
+        if isinstance(val, (tuple, list)):
+            return " ".join(val) if val else ()
+        return val or ()
+
+    _dump_track_features = _dump_features
+
+    def _dump_noarch(self, val: Any) -> Any:
+        return val.value if isinstance(val, enum.Enum) else val
+
+    _dump_package_type = _dump_platform = _dump_noarch
+
     def dump(self) -> dict[str, Any]:
         result: dict[str, Any] = {}
-        transforms = self.DUMP_TRANSFORMS
+        transforms = get_field_methods(type(self), "_dump_")
         # Cache records serialize a calculated checksum without the deprecation warning.
         get = (
             PackageCacheRecord._read_field
@@ -974,7 +959,7 @@ class PackageRecord(DictSafeMixin):
 
             transform = transforms.get(name)
             if transform is not None:
-                val = transform(val)
+                val = transform(self, val)
 
             result[name] = val
         return result
@@ -1410,6 +1395,11 @@ class PrefixRecord(SolvedRecord):
         if isinstance(val, Link):
             return val
         raise ValidationError("link", val)
+
+    def _dump_link(self, val: Any) -> Any:
+        return val.dump() if hasattr(val, "dump") else val
+
+    _dump_paths_data = _dump_link
 
     def _get_json_fn(self) -> str:
         return f"{self.name}-{self.version}-{self.build}.json"
