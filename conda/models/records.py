@@ -379,6 +379,9 @@ ENUM_FIELDS: dict[str, type[enum.Enum]] = {
     "platform": Platform,
 }
 
+# Values dump() returns without conversion.
+PLAIN_TYPES = frozenset({str, int, float, bool, tuple, frozendict, type(None)})
+
 INTERN_FIELDS = frozenset({"name", "version", "build", "subdir"})
 
 
@@ -446,7 +449,12 @@ def coerce_and_validate(name: str, val: Any) -> Any:
     ):
         raise ValidationError(name, val)
     elif name in SEQUENCE_FIELDS and not isinstance(val, tuple):
-        raise ValidationError(name, val)
+        if isinstance(val, str):
+            raise ValidationError(name, val)
+        try:
+            return tuple(val)
+        except TypeError:
+            raise ValidationError(name, val) from None
     elif (enum_type := ENUM_FIELDS.get(name)) and not isinstance(val, enum_type):
         # Accept enum values or names, as auxlib.EnumField did.
         try:
@@ -672,16 +680,6 @@ class PackageRecord(DictSafeMixin):
 
     _resolve_track_features = _resolve_features
 
-    def _as_tuple(self, val: Any) -> Any:
-        if isinstance(val, (tuple, str)):
-            return val  # coerce_and_validate() rejects strings with the field name
-        try:
-            return tuple(val)
-        except TypeError:
-            return val  # not iterable: rejected the same way
-
-    _resolve_depends = _resolve_constrains = _resolve_flags = _resolve_files = _as_tuple
-
     def _resolve_extra_depends(self, val: Any) -> Mapping:
         if val is None:
             return frozendict()
@@ -906,9 +904,6 @@ class PackageRecord(DictSafeMixin):
             return NotImplemented
         return self._sort_key >= other._sort_key
 
-    def _dump_channel(self, val: Any) -> str:
-        return str(val) if val else ""
-
     def _dump_timestamp(self, val: Any) -> int:
         if not val:
             return 0
@@ -924,11 +919,6 @@ class PackageRecord(DictSafeMixin):
         return val or ()
 
     _dump_track_features = _dump_features
-
-    def _dump_noarch(self, val: Any) -> Any:
-        return val.value if isinstance(val, enum.Enum) else val
-
-    _dump_package_type = _dump_platform = _dump_noarch
 
     def dump(self) -> dict[str, Any]:
         result: dict[str, Any] = {}
@@ -957,9 +947,16 @@ class PackageRecord(DictSafeMixin):
                 ):
                     continue
 
-            transform = transforms.get(name)
-            if transform is not None:
+            if (transform := transforms.get(name)) is not None:
                 val = transform(self, val)
+            elif val.__class__ not in PLAIN_TYPES:
+                # Convert by type, like CondaJSONEncoder.default.
+                if isinstance(val, Channel):
+                    val = str(val) if val else ""
+                elif isinstance(val, enum.Enum):
+                    val = val.value
+                elif hasattr(val, "dump"):
+                    val = val.dump()
 
             result[name] = val
         return result
@@ -1314,9 +1311,6 @@ class SolvedRecord(PackageRecord):
     See also `.requested_specs` property.
     """
 
-    def _resolve__requested_specs(self, val: Any) -> tuple | None:
-        return None if val is None else self._as_tuple(val)
-
     @property
     def requested_specs(self) -> tuple[str, ...]:
         """
@@ -1395,11 +1389,6 @@ class PrefixRecord(SolvedRecord):
         if isinstance(val, Link):
             return val
         raise ValidationError("link", val)
-
-    def _dump_link(self, val: Any) -> Any:
-        return val.dump() if hasattr(val, "dump") else val
-
-    _dump_paths_data = _dump_link
 
     def _get_json_fn(self) -> str:
         return f"{self.name}-{self.version}-{self.build}.json"
