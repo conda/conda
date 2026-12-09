@@ -42,6 +42,38 @@ log = getLogger(__name__)
 EXTERNAL_PACKAGES_PYPI_KEY: Final = "pip"
 
 
+_DEFAULT_FOREIGN_VIRTUAL_PACKAGES: dict[str, dict[str, str]] = {
+    "linux": {"linux": "5.10", "glibc": "2.28"},
+    "osx": {"osx": "11.0"},
+    "win": {"win": "10.0"},
+}
+
+
+def _target_virtual_package_overrides(platform: str) -> dict[str, str | None]:
+    """Return virtual package overrides for cross-platform extrapolation.
+
+    Preserves any overrides already configured via ``context.override_virtual_packages``.
+    For foreign target subdirs, supplies default OS/libc versions so versioned
+    virtual dependencies (such as ``__glibc >=2.17`` or ``__osx >=11.0``) can
+    be satisfied, and suppresses host-only ``__cuda`` detection unless
+    explicitly configured.
+    """
+    overrides: dict[str, str | None] = dict(context.override_virtual_packages)
+    if platform != context._native_subdir():
+        if platform.startswith("linux-"):
+            for name, version in _DEFAULT_FOREIGN_VIRTUAL_PACKAGES["linux"].items():
+                overrides.setdefault(name, version)
+        elif platform.startswith("osx-"):
+            for name, version in _DEFAULT_FOREIGN_VIRTUAL_PACKAGES["osx"].items():
+                overrides.setdefault(name, version)
+        elif platform.startswith("win-"):
+            for name, version in _DEFAULT_FOREIGN_VIRTUAL_PACKAGES["win"].items():
+                overrides.setdefault(name, version)
+        overrides.setdefault("cuda", "")
+
+    return overrides
+
+
 @dataclass
 class EnvironmentConfig:
     """
@@ -688,7 +720,11 @@ class Environment:
         solver_backend = context.plugin_manager.get_cached_solver_backend()
         requested_packages = self.from_history(self.prefix)
 
-        with context._override("_subdir", platform):
+        overrides = _target_virtual_package_overrides(platform)
+        with (
+            context._override("_subdir", platform),
+            context._override("_override_virtual_packages", overrides),
+        ):
             for repodata_manager in Repodatas(self.config.repodata_fns, {}):
                 with repodata_manager as repodata_fn:
                     solver = solver_backend(

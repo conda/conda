@@ -3,7 +3,7 @@
 
 from __future__ import annotations
 
-from dataclasses import fields
+from dataclasses import fields, replace
 from types import SimpleNamespace
 from typing import TYPE_CHECKING
 
@@ -27,11 +27,16 @@ from .. import PYTHON_SPEC
 
 if TYPE_CHECKING:
     from pathlib import Path
+    from typing import Literal
 
     from pytest import MonkeyPatch
     from pytest_mock import MockerFixture
 
-    from conda.testing.fixtures import PipCLIFixture, TmpEnvFixture
+    from conda.testing.fixtures import (
+        PipCLIFixture,
+        TmpEnvFixture,
+        TmpRepodataChannelFixture,
+    )
 
 
 class FixedEnvSpec(EnvironmentSpecBase):
@@ -1125,6 +1130,7 @@ def test_extrapolate_restores_subdir_on_solver_error(
     exception-safety of the temporary subdir override.
     """
     original_subdir = context.subdir
+    original_overrides = dict(context.override_virtual_packages)
     if target == original_subdir:
         pytest.skip("target equals host; extrapolate short-circuits")
 
@@ -1154,16 +1160,283 @@ def test_extrapolate_restores_subdir_on_solver_error(
         env.extrapolate(target)
 
     assert context.subdir == original_subdir
+    assert dict(context.override_virtual_packages) == original_overrides
 
 
-# Overrides used by the version-pinned case of
-# ``test_extrapolate_virtualdep_package``. Both are set unconditionally
-# so the test behaves deterministically regardless of the CI runner's
-# actual glibc / macOS version: the target override is required by the
-# extrapolate step, and the host override is required by the initial
-# ``tmp_env`` install when the host runs on an older kernel / OS than
-# the constraint. Windows has no versioned virtual package, so it
-# doesn't participate in the ``version="2.0"`` cases below.
+@pytest.mark.parametrize(
+    "host_subdir,host_flags,target,expected_pkgs,forbidden_pkgs",
+    [
+        pytest.param(
+            "osx-arm64",
+            {"on_linux": False, "on_mac": True, "on_win": False},
+            "linux-aarch64",
+            {
+                "__unix": ("0", "0"),
+                "__linux": ("5.10", "0"),
+                "__glibc": ("2.28", "0"),
+                "__archspec": ("1", "aarch64"),
+            },
+            {"__osx", "__win", "__cuda"},
+            id="macos-host-to-linux-aarch64",
+        ),
+        pytest.param(
+            "osx-arm64",
+            {"on_linux": False, "on_mac": True, "on_win": False},
+            "linux-64",
+            {
+                "__unix": ("0", "0"),
+                "__linux": ("5.10", "0"),
+                "__glibc": ("2.28", "0"),
+                "__archspec": ("1", "x86_64"),
+            },
+            {"__osx", "__win", "__cuda"},
+            id="macos-host-to-linux-64",
+        ),
+        pytest.param(
+            "linux-64",
+            {"on_linux": True, "on_mac": False, "on_win": False},
+            "osx-arm64",
+            {
+                "__unix": ("0", "0"),
+                "__osx": ("11.0", "0"),
+                "__archspec": ("1", "arm64"),
+            },
+            {"__linux", "__glibc", "__win", "__cuda"},
+            id="linux-host-to-osx-arm64",
+        ),
+        pytest.param(
+            "linux-64",
+            {"on_linux": True, "on_mac": False, "on_win": False},
+            "linux-aarch64",
+            {
+                "__unix": ("0", "0"),
+                "__linux": ("5.10", "0"),
+                "__glibc": ("2.28", "0"),
+                "__archspec": ("1", "aarch64"),
+            },
+            {"__osx", "__win", "__cuda"},
+            id="linux-host-to-linux-aarch64",
+        ),
+        pytest.param(
+            "linux-64",
+            {"on_linux": True, "on_mac": False, "on_win": False},
+            "win-64",
+            {
+                "__win": ("10.0", "0"),
+                "__archspec": ("1", "x86_64"),
+            },
+            {"__unix", "__linux", "__glibc", "__osx", "__cuda"},
+            id="linux-host-to-win-64",
+        ),
+    ],
+)
+def test_extrapolate_foreign_virtual_packages(
+    mocker: MockerFixture,
+    monkeypatch: pytest.MonkeyPatch,
+    host_subdir: str,
+    host_flags: dict[str, bool],
+    target: str,
+    expected_pkgs: dict[str, tuple[str, str]],
+    forbidden_pkgs: set[str],
+):
+    """Cross-platform extrapolation must supply target-appropriate virtual packages.
+
+    When extrapolating to a foreign OS, the host cannot introspect the target
+    kernel/libc/OS versions (and must not leak host-only virtual packages like
+    ``__osx`` or ``__cuda``).
+    """
+    for var in (
+        "CONDA_OVERRIDE_GLIBC",
+        "CONDA_OVERRIDE_LINUX",
+        "CONDA_OVERRIDE_OSX",
+        "CONDA_OVERRIDE_WIN",
+        "CONDA_OVERRIDE_CUDA",
+        "CONDA_OVERRIDE_ARCHSPEC",
+    ):
+        monkeypatch.delenv(var, raising=False)
+    reset_context()
+
+    for flag, value in host_flags.items():
+        mocker.patch(f"conda.common._os.linux.{flag}", value, create=True)
+    mocker.patch("conda.base.context.Context._native_subdir", return_value=host_subdir)
+    mocker.patch(
+        "conda.base.context.Context.platform_system_release",
+        new_callable=mocker.PropertyMock,
+        return_value=("Darwin" if host_flags["on_mac"] else "Linux", "0"),
+    )
+    mocker.patch(
+        "conda.base.context.Context.os_distribution_name_version",
+        new_callable=mocker.PropertyMock,
+        return_value=(
+            "OSX"
+            if host_flags["on_mac"]
+            else ("Windows" if host_flags["on_win"] else "Ubuntu"),
+            "0",
+        ),
+    )
+    # Simulate a host with CUDA installed; foreign target solves must not inherit it.
+    mocker.patch(
+        "conda.plugins.virtual_packages.cuda.cached_cuda_version",
+        return_value="12.4",
+    )
+
+    captured_virtual_pkgs: dict[str, tuple[str, str]] = {}
+
+    class RecordingSolver:
+        def __init__(self, **kwargs):
+            pass
+
+        def solve_final_state(self):
+            for rec in context.plugin_manager.get_virtual_package_records():
+                captured_virtual_pkgs[rec.name] = (rec.version, rec.build)
+            return []
+
+    mocker.patch(
+        "conda.models.environment.Environment.from_history",
+        return_value=[MatchSpec("ruff>=0.7.1")],
+    )
+    mocker.patch(
+        "conda.base.context.context.plugin_manager.get_cached_solver_backend",
+        return_value=RecordingSolver,
+    )
+
+    original_overrides = dict(context.override_virtual_packages)
+    env = Environment(
+        prefix="/fake/prefix",
+        platform=host_subdir,
+        config=EnvironmentConfig.from_context(),
+    )
+
+    result = env.extrapolate(target)
+    assert result.platform == target
+    assert dict(context.override_virtual_packages) == original_overrides
+
+    for name, (version, build) in expected_pkgs.items():
+        assert captured_virtual_pkgs.get(name) == (version, build), (
+            f"Expected {name}=={version}={build} for {target}, got {captured_virtual_pkgs}"
+        )
+    for name in forbidden_pkgs:
+        assert name not in captured_virtual_pkgs, (
+            f"Did not expect {name} for {target}, got {captured_virtual_pkgs}"
+        )
+
+
+def test_extrapolate_preserves_explicit_virtual_package_overrides(
+    mocker: MockerFixture,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """User-configured virtual package overrides (env vars and condarc) take precedence."""
+    monkeypatch.setenv("CONDA_OVERRIDE_GLIBC", "2.35")
+    reset_context()
+
+    mocker.patch("conda.base.context.Context._native_subdir", return_value="osx-arm64")
+    mocker.patch(
+        "conda.plugins.virtual_packages.cuda.cached_cuda_version",
+        return_value="12.4",
+    )
+
+    captured: dict[str, str] = {}
+
+    class RecordingSolver:
+        def __init__(self, **kwargs):
+            pass
+
+        def solve_final_state(self):
+            for rec in context.plugin_manager.get_virtual_package_records():
+                captured[rec.name] = rec.version
+            return []
+
+    mocker.patch(
+        "conda.models.environment.Environment.from_history",
+        return_value=[MatchSpec("ruff>=0.7.1")],
+    )
+    mocker.patch(
+        "conda.base.context.context.plugin_manager.get_cached_solver_backend",
+        return_value=RecordingSolver,
+    )
+
+    env = Environment(
+        prefix="/fake/prefix",
+        platform="osx-arm64",
+        config=EnvironmentConfig.from_context(),
+    )
+    env.extrapolate("linux-aarch64")
+
+    assert captured["__glibc"] == "2.35"
+    assert captured["__linux"] == "5.10"
+
+    # Also verify condarc / context.override_virtual_packages precedence for glibc and cuda.
+    monkeypatch.delenv("CONDA_OVERRIDE_GLIBC", raising=False)
+    reset_context()
+    captured.clear()
+    with context._override(
+        "_override_virtual_packages", {"glibc": "2.31", "cuda": "12.0"}
+    ):
+        env.extrapolate("linux-aarch64")
+
+    assert captured["__glibc"] == "2.31"
+    assert captured["__cuda"] == "12.0"
+
+
+def test_extrapolate_rattler_cross_platform_virtual_packages(
+    tmp_repodata_channel: TmpRepodataChannelFixture,
+    solver_rattler: Literal["rattler"],
+    mocker: MockerFixture,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """Verify RattlerSolver resolves foreign targets with versioned virtual deps."""
+    pytest.importorskip("conda_rattler_solver")
+
+    for var in (
+        "CONDA_OVERRIDE_GLIBC",
+        "CONDA_OVERRIDE_LINUX",
+        "CONDA_OVERRIDE_OSX",
+        "CONDA_OVERRIDE_WIN",
+        "CONDA_OVERRIDE_CUDA",
+    ):
+        monkeypatch.delenv(var, raising=False)
+    reset_context()
+
+    _, channel_url = tmp_repodata_channel(
+        [
+            {
+                "name": "pkg-a",
+                "version": "1.0.0",
+                "subdir": "linux-aarch64",
+                "depends": ["__glibc >=2.17"],
+            },
+            {
+                "name": "pkg-a",
+                "version": "1.0.0",
+                "subdir": "osx-arm64",
+                "depends": ["__osx >=11.0"],
+            },
+        ],
+        subdirs=("linux-aarch64", "osx-arm64", "noarch"),
+    )
+
+    mocker.patch(
+        "conda.models.environment.Environment.from_history",
+        return_value=[MatchSpec("pkg-a")],
+    )
+
+    config = replace(EnvironmentConfig.from_context(), channels=(channel_url,))
+    env = Environment(prefix="/fake/prefix", platform="win-64", config=config)
+
+    linux_env = env.extrapolate("linux-aarch64")
+    assert [
+        (pkg.name, pkg.version, pkg.subdir) for pkg in linux_env.explicit_packages
+    ] == [("pkg-a", "1.0.0", "linux-aarch64")]
+
+    osx_env = env.extrapolate("osx-arm64")
+    assert [
+        (pkg.name, pkg.version, pkg.subdir) for pkg in osx_env.explicit_packages
+    ] == [("pkg-a", "1.0.0", "osx-arm64")]
+
+
+# Host-only overrides used by the initial ``tmp_env`` install in
+# ``test_extrapolate_virtualdep_package`` when the runner OS does not match the
+# fake subdir's OS. Target overrides are cleared before ``env.extrapolate``.
 _VERSIONED_OVERRIDES = {
     "CONDA_OVERRIDE_GLIBC": "2.28",
     "CONDA_OVERRIDE_OSX": "11.0",
@@ -1174,23 +1447,9 @@ _VERSIONED_OVERRIDES = {
 @pytest.mark.parametrize(
     "target,version,envvars",
     [
-        # Failure mode 1: target-platform virtual package not emitted
-        # at all during extrapolation. Fixed by this PR via the
-        # ``context._override("_subdir", target)`` wrapper around the
-        # solve. No version constraint on the virtual dep, so the
-        # ``==0=0`` fallback emitted by the target's virtual_packages
-        # plugin is sufficient to satisfy it. No overrides needed.
         pytest.param("linux-fake", "1.0", {}, id="linux-fake-unversioned"),
         pytest.param("osx-fake", "1.0", {}, id="osx-fake-unversioned"),
         pytest.param("win-fake", "1.0", {}, id="win-fake-unversioned"),
-        # Failure mode 2 (documented known follow-up): the target's
-        # virtual package plugin falls back to emitting ``==0=0`` when
-        # it can't introspect a foreign target. A versioned dep like
-        # ``__glibc >=2.28`` doesn't satisfy that, so ``CONDA_OVERRIDE_*``
-        # is still required. These cases verify that the override path
-        # works once this PR's subdir-override lands; they do NOT assert
-        # the second-order fix (introspecting the target) which is
-        # tracked separately.
         pytest.param(
             "linux-fake", "2.0", _VERSIONED_OVERRIDES, id="linux-fake-versioned"
         ),
@@ -1208,37 +1467,17 @@ def test_extrapolate_virtualdep_package(
 ):
     """End-to-end regression test for conda/conda#15919.
 
-    Uses a mock package (``virtualdep-package``) in the local
-    ``test-recipes`` channel that declares a target-specific virtual
-    dependency per fake subdir. Two variants exist:
+    Uses ``virtualdep-package`` in the local ``test-recipes`` channel:
 
-    * ``v1.0`` declares an unversioned virtual dep (``__glibc``,
-      ``__osx``, ``__win``). Exercises the fix in this PR: without
-      ``context._subdir`` being overridden for the extrapolate solve,
-      the target's virtual_packages plugin never runs and the solver
-      fails with ``nothing provides __glibc`` / ``__osx`` / ``__win``.
-    * ``v2.0`` declares a versioned virtual dep (``__glibc >=2.28``,
-      ``__osx >=11.0``). Still hits the same root failure mode without
-      the fix, but the ``==0=0`` fallback doesn't satisfy the version
-      constraint either, so ``CONDA_OVERRIDE_*`` is required. Those
-      cases confirm the override path keeps working and document what
-      users on versioned pins (e.g. ``python=3.13`` requiring
-      ``__glibc>=2.17``) need to do until the target-introspection
-      follow-up lands.
+    * ``v1.0`` declares an unversioned virtual dep (``__glibc``, ``__osx``, ``__win``).
+    * ``v2.0`` declares a versioned virtual dep (``__glibc >=2.28``, ``__osx >=11.0``).
+      After the initial ``tmp_env`` install, ``CONDA_OVERRIDE_*`` variables are
+      cleared so ``extrapolate`` relies on its built-in target defaults.
     """
     host_fake = f"{context.subdir.split('-')[0]}-fake"
     if target == host_fake:
         pytest.skip("target equals host's fake subdir; extrapolate short-circuits")
 
-    # Pretend we're running on the host's fake subdir so the initial
-    # env solves against the local channel instead of the real host
-    # subdir (which has no repodata entry in test-recipes). Patch both
-    # ``conda.base.context.KNOWN_SUBDIRS`` (read by the ``known_subdirs``
-    # property; ``from .constants import KNOWN_SUBDIRS`` creates a local
-    # binding that ignores constants-level patches) and
-    # ``conda.models.environment.PLATFORMS`` so both the solver's
-    # unknown-subdir check and ``Environment``'s platform validation
-    # accept the fake subdirs.
     mocker.patch("conda.base.context.KNOWN_SUBDIRS", (host_fake, target))
     mocker.patch("conda.base.constants.KNOWN_SUBDIRS", (host_fake, target))
     mocker.patch("conda.models.environment.PLATFORMS", (host_fake, target))
@@ -1248,6 +1487,10 @@ def test_extrapolate_virtualdep_package(
     reset_context()
 
     with tmp_env(f"virtualdep-package={version}") as prefix:
+        for var in envvars:
+            monkeypatch.delenv(var, raising=False)
+        reset_context()
+
         env = Environment.from_prefix(prefix, None, context.subdir)
         extrapolated = env.extrapolate(target)
         assert extrapolated.platform == target
