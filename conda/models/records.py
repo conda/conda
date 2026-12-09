@@ -50,7 +50,6 @@ from .enums import FileMode, LinkType, NoarchType, PackageType, PathEnum, Platfo
 from .version import VersionOrder
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
     from typing import Any
 
     from .match_spec import MatchSpec
@@ -373,6 +372,12 @@ NOARCH_TO_PACKAGE_TYPE: dict[NoarchType, PackageType] = {
     NoarchType.python: PackageType.NOARCH_PYTHON,
 }
 
+TIMESTAMP_FIELDS = frozenset({"timestamp", "indexed_timestamp"})
+
+FEATURE_FIELDS = frozenset({"track_features", "features"})
+
+NESTED_FIELDS: dict[str, type[Entity]] = {"link": Link, "paths_data": PathsData}
+
 ENUM_FIELDS: dict[str, type[enum.Enum]] = {
     "noarch": NoarchType,
     "package_type": PackageType,
@@ -423,20 +428,10 @@ def get_known_fields(cls: type) -> frozenset[str]:
     return frozenset(f.name for f in fields(cls) if f.init)
 
 
-@cache
-def get_field_methods(cls: type, prefix: str) -> dict[str, Callable]:
-    """Map field names to the ``<prefix><field>`` methods of *cls*."""
-    return {
-        name.removeprefix(prefix): getattr(cls, name)
-        for name in dir(cls)
-        if name.startswith(prefix)
-    }
-
-
 def coerce_and_validate(name: str, val: Any) -> Any:
-    """Preserve the scalar validation performed by the old Entity fields."""
+    """Convert and validate a field value like the old Entity fields."""
     if val is None:
-        return val
+        return frozendict() if name == "extra_depends" else val
     if name in STRING_FIELDS:
         if isinstance(val, (int, float, complex)):
             return str(val)
@@ -444,10 +439,17 @@ def coerce_and_validate(name: str, val: Any) -> Any:
             raise ValidationError(name, val)
     elif name in INTEGER_FIELDS and not isinstance(val, int):
         raise ValidationError(name, val)
-    elif name in ("timestamp", "indexed_timestamp") and not isinstance(
-        val, (int, float)
-    ):
-        raise ValidationError(name, val)
+    elif name in TIMESTAMP_FIELDS:
+        if not isinstance(val, (int, float)):
+            raise ValidationError(name, val)
+        return val / 1000 if val > TS_BOUNDARY else val  # milliseconds to seconds
+    elif name in FEATURE_FIELDS and not isinstance(val, tuple):
+        if isinstance(val, str):
+            val = val.replace(" ", ",").split(",")
+        try:
+            return tuple(f for f in (ff.strip() for ff in val) if f)
+        except TypeError:
+            raise ValidationError(name, val) from None
     elif name in SEQUENCE_FIELDS and not isinstance(val, tuple):
         if isinstance(val, str):
             raise ValidationError(name, val)
@@ -455,7 +457,22 @@ def coerce_and_validate(name: str, val: Any) -> Any:
             return tuple(val)
         except TypeError:
             raise ValidationError(name, val) from None
+    elif name == "channel":
+        return val if isinstance(val, Channel) else Channel(val)
+    elif name == "extra_depends":
+        if not isinstance(val, Mapping):
+            raise ValidationError(name, val)
+        return deepfreeze(val) if val else frozendict()
+    elif nested := NESTED_FIELDS.get(name):
+        if isinstance(val, dict):
+            return nested(**val)
+        if not isinstance(val, nested):
+            raise ValidationError(name, val)
     elif (enum_type := ENUM_FIELDS.get(name)) and not isinstance(val, enum_type):
+        if enum_type is NoarchType:
+            val = NoarchType.coerce(val)  # also accepts booleans and "true"/"false"
+            if val is None or isinstance(val, NoarchType):
+                return val
         # Accept enum values or names, as auxlib.EnumField did.
         try:
             return enum_type(val)
@@ -624,77 +641,8 @@ class PackageRecord(DictSafeMixin):
         default=None, repr=False, compare=False, init=False
     )
 
-    def _resolve_channel(self, val: Any) -> Channel | None:
-        if val is not None:
-            if isinstance(val, Channel):
-                return val
-            return Channel(val)
-        return Channel(self.url)
-
-    def _resolve_subdir(self, val: Any) -> str | None:
-        if val is not None:
-            return val
-        url = self.url
-        if url:
-            subdir = Channel(url).subdir
-            if subdir:
-                return subdir
-        plat = getattr(self, "platform", None)  # converted before resolvers run
-        arch = getattr(self, "arch", None)
-        if plat is not None:
-            if not arch:
-                return "noarch"
-            if "x86" in arch:
-                arch = "64" if "64" in arch else "32"
-            return f"{plat.name}-{arch}"
-        return context.subdir
-
-    def _resolve_fn(self, val: Any) -> str:
-        if val is not None:
-            return val
-        url = self.url
-        if url:
-            fn = Channel(url).package_filename
-            if fn:
-                return fn
-        return f"{self.name}-{self.version}-{self.build}"
-
-    def _resolve_timestamp(self, val: Any) -> int | float:
-        if val is None:
-            return 0
-        if val and val > TS_BOUNDARY:
-            return val / 1000
-        return val
-
-    _resolve_indexed_timestamp = _resolve_timestamp
-
-    def _resolve_features(self, val: Any) -> tuple[str, ...]:
-        if isinstance(val, tuple):
-            return val
-        if isinstance(val, str):
-            val = val.replace(" ", ",").split(",")
-        try:
-            return tuple(f for f in (ff.strip() for ff in val) if f)
-        except TypeError:
-            return val  # not iterable: coerce_and_validate() rejects it with the field name
-
-    _resolve_track_features = _resolve_features
-
-    def _resolve_extra_depends(self, val: Any) -> Mapping:
-        if val is None:
-            return frozendict()
-        if not isinstance(val, Mapping):
-            raise ValidationError("extra_depends", val)
-        return deepfreeze(val) if val else frozendict()
-
-    def _resolve_noarch(self, val: Any) -> NoarchType | None:
-        if val is None or isinstance(val, NoarchType):
-            return val
-        return NoarchType.coerce(val)
-
     def __init__(self, **kwargs: Any) -> None:
         setattr_ = object.__setattr__
-        resolvers = get_field_methods(type(self), "_resolve_")
 
         for alias, canonical in self.ALIASES.items():
             if alias in kwargs and canonical not in kwargs:
@@ -725,9 +673,7 @@ class PackageRecord(DictSafeMixin):
                     continue
                 else:
                     val = default
-            if name not in resolvers:
-                val = coerce_and_validate(name, val)
-            setattr_(self, name, val)
+            setattr_(self, name, coerce_and_validate(name, val))
 
         for name, default, default_factory in get_field_info(type(self), init=False):
             if default_factory is not None:
@@ -738,19 +684,27 @@ class PackageRecord(DictSafeMixin):
             ):
                 setattr_(self, name, default)
 
-        for name, resolve in resolvers.items():
-            val = self.__dict__.get(name, SENTINEL)
-            if val is SENTINEL:
-                # Store an unset field only when it is derived from other fields.
-                val = getattr(type(self), name, SENTINEL)
-                if val is SENTINEL:
-                    continue
-                resolved = resolve(self, val)
-                if resolved is val:  # Channel.__eq__ coerces, so compare identity
-                    continue
-            else:
-                resolved = resolve(self, val)
-            setattr_(self, name, coerce_and_validate(name, resolved))
+        # Derive channel, subdir, and fn when they were not given.
+        values = self.__dict__
+        url = values.get("url")
+        if "channel" not in values:
+            setattr_(self, "channel", Channel(url))
+        if "subdir" not in values:
+            subdir = url and Channel(url).subdir
+            if not subdir:
+                platform, arch = values.get("platform"), values.get("arch")
+                if platform is None:
+                    subdir = context.subdir
+                elif not arch:
+                    subdir = "noarch"
+                else:
+                    if "x86" in arch:
+                        arch = "64" if "64" in arch else "32"
+                    subdir = f"{platform.name}-{arch}"
+            setattr_(self, "subdir", subdir)
+        if "fn" not in values:
+            fn = url and Channel(url).package_filename
+            setattr_(self, "fn", fn or f"{self.name}-{self.version}-{self.build}")
 
         for fname in INTERN_FIELDS:
             val = getattr(self, fname, None)
@@ -760,10 +714,7 @@ class PackageRecord(DictSafeMixin):
     def __setattr__(self, name: str, value: Any) -> None:
         if value is None and name in NON_NULLABLE_FIELDS:
             raise ValidationError(name)
-        if resolve := get_field_methods(type(self), "_resolve_").get(name):
-            value = resolve(self, value)
-        value = coerce_and_validate(name, value)
-        object.__setattr__(self, name, value)
+        object.__setattr__(self, name, coerce_and_validate(name, value))
 
     def __delattr__(self, name: str) -> None:
         if name in self._required_fields:
@@ -904,25 +855,8 @@ class PackageRecord(DictSafeMixin):
             return NotImplemented
         return self._sort_key >= other._sort_key
 
-    def _dump_timestamp(self, val: Any) -> int:
-        if not val:
-            return 0
-        if val < TS_BOUNDARY:
-            val *= 1000
-        return int(val)
-
-    _dump_indexed_timestamp = _dump_timestamp
-
-    def _dump_features(self, val: Any) -> str | tuple:
-        if isinstance(val, (tuple, list)):
-            return " ".join(val) if val else ()
-        return val or ()
-
-    _dump_track_features = _dump_features
-
     def dump(self) -> dict[str, Any]:
         result: dict[str, Any] = {}
-        transforms = get_field_methods(type(self), "_dump_")
         # Cache records serialize a calculated checksum without the deprecation warning.
         get = (
             PackageCacheRecord._read_field
@@ -947,8 +881,15 @@ class PackageRecord(DictSafeMixin):
                 ):
                     continue
 
-            if (transform := transforms.get(name)) is not None:
-                val = transform(self, val)
+            if name in TIMESTAMP_FIELDS:
+                if val and val < TS_BOUNDARY:
+                    val *= 1000  # seconds to milliseconds
+                val = int(val) if val else 0
+            elif name in FEATURE_FIELDS:
+                if isinstance(val, (tuple, list)):
+                    val = " ".join(val) if val else ()
+                elif not val:
+                    val = ()
             elif val.__class__ not in PLAIN_TYPES:
                 # Convert by type, like CondaJSONEncoder.default.
                 if isinstance(val, Channel):
@@ -1375,20 +1316,6 @@ class PrefixRecord(SolvedRecord):
     # information with the package.  Open to rethinking that though.
     auth: str | None
     """Authentication information."""
-
-    def _resolve_paths_data(self, val: Any) -> PathsData | None:
-        if isinstance(val, dict):
-            return PathsData(**val)
-        if val is None or isinstance(val, PathsData):
-            return val
-        raise ValidationError("paths_data", val)
-
-    def _resolve_link(self, val: Any) -> Link:
-        if isinstance(val, dict):
-            return Link(**val)
-        if isinstance(val, Link):
-            return val
-        raise ValidationError("link", val)
 
     def _get_json_fn(self) -> str:
         return f"{self.name}-{self.version}-{self.build}.json"

@@ -328,6 +328,7 @@ def test_unknown_fields_are_ignored() -> None:
     "record_class,name,value",
     [
         (PackageRecord, "build_number", "4040"),
+        (PackageRecord, "timestamp", "x"),
         (PackageRecord, "depends", "python"),
         (PackageRecord, "depends", 5),
         (PackageRecord, "depends", None),
