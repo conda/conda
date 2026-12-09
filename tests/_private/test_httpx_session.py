@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: BSD-3-Clause
 from __future__ import annotations
 
+import asyncio
 from typing import TYPE_CHECKING
 
 import httpx2
@@ -14,7 +15,13 @@ from conda._private.httpx_session import (
     build_routes,
     find_route,
 )
-from conda.exceptions import OfflineError, PluginError
+from conda.exceptions import (
+    CondaHTTPError,
+    CondaSSLError,
+    OfflineError,
+    PluginError,
+    ProxyError,
+)
 
 if TYPE_CHECKING:
     from pytest import MonkeyPatch
@@ -336,3 +343,106 @@ def test_build_client_with_transport_applies_channel_auth(mocker: MockerFixture)
     status = 403
     with pytest.raises(Denied):
         client.get("https://repo.example.invalid/main/repodata.json")
+
+
+def test_async_client_applies_auth_headers_and_user_agent(mocker: MockerFixture):
+    ctx = mocker.patch.object(httpx_session, "context")
+    ctx.channel_settings = [{"channel": "https://repo.example.invalid/*", "auth": "x"}]
+    ctx.plugin_manager.get_auth_handler.return_value = DummyAuth
+    ctx.plugin_manager.get_cached_session_headers.return_value = {"X-Session": "s"}
+    ctx.plugin_manager.get_cached_request_headers.return_value = {}
+    ctx.add_anaconda_token = False
+    ctx.user_agent = "conda/test"
+    seen = []
+
+    async def respond(request):
+        seen.append(request)
+        return httpx2.Response(200)
+
+    async def main():
+        transport = httpx2.MockTransport(respond)
+        async with httpx_session.build_async_client(transport=transport) as client:
+            return await client.get("https://repo.example.invalid/main/x")
+
+    assert asyncio.run(main()).is_success
+    assert seen[0].headers["Authorization"] == "Bearer https://repo.example.invalid/*"
+    assert seen[0].headers["User-Agent"] == "conda/test"
+    assert seen[0].headers["X-Session"] == "s"
+
+
+def test_offline_async_client_raises(monkeypatch: MonkeyPatch):
+    monkeypatch.setenv("CONDA_OFFLINE", "true")
+    from conda.base.context import reset_context
+
+    reset_context()
+
+    async def main():
+        async with httpx_session.build_async_client() as client:
+            await client.get("https://repo.example.invalid/chan")
+
+    with pytest.raises(OfflineError):
+        asyncio.run(main())
+
+
+@pytest.mark.parametrize(
+    "url,expected",
+    [
+        (
+            "https://Repo.example.invalid:443/t/tk-1/main",
+            "https://repo.example.invalid",
+        ),
+        ("http://repo.example.invalid:8080/main", "http://repo.example.invalid:8080"),
+        ("https://[::1]:8443/main", "https://[::1]:8443"),
+    ],
+)
+def test_origin_of(url, expected):
+    assert httpx_session.origin_of(url) == expected
+
+
+def test_protocol_registry_cleared_with_client():
+    httpx_session.protocol_registry.record("https://a.invalid", "HTTP/2")
+    assert httpx_session.protocol_registry.get("https://a.invalid") == "HTTP/2"
+    httpx_session.clear_client()
+    assert httpx_session.protocol_registry.get("https://a.invalid") is None
+
+
+def raise_in_errors(url, exc, repodata_fn=None):
+    with httpx_session.httpx_http_errors(url, repodata_fn):
+        raise exc
+
+
+def status_error(url, status):
+    request = httpx2.Request("GET", url)
+    response = httpx2.Response(status, request=request)
+    return httpx2.HTTPStatusError("err", request=request, response=response)
+
+
+@pytest.mark.parametrize("status", [401, 403, 404, 500])
+def test_httpx_http_errors_status(status):
+    url = "https://repo.example.invalid/main/noarch/pkg.msgpack.zst"
+    with pytest.raises(CondaHTTPError) as info:
+        raise_in_errors(url, status_error(url, status))
+    assert info.value._kwargs["status_code"] == status
+    # fetch_shards_index inspects the cause's response status
+    assert info.value._caused_by.response.status_code == status
+
+
+def test_httpx_http_errors_repodata_404():
+    from conda.gateways.repodata import RepodataIsEmpty
+
+    url = "https://repo.example.invalid/main/linux-64/repodata_shards.msgpack.zst"
+    with pytest.raises(RepodataIsEmpty):
+        raise_in_errors(url, status_error(url, 404), "repodata_shards.msgpack.zst")
+
+
+@pytest.mark.parametrize(
+    "exc,expected",
+    [
+        (httpx2.ProxyError("nope"), ProxyError),
+        (httpx2.ConnectError("[SSL: CERTIFICATE_VERIFY_FAILED]"), CondaSSLError),
+        (httpx2.ReadTimeout("slow"), CondaHTTPError),
+    ],
+)
+def test_httpx_http_errors_transport(exc, expected):
+    with pytest.raises(expected):
+        raise_in_errors("https://repo.example.invalid/x", exc)

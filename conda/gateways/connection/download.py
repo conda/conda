@@ -335,92 +335,7 @@ def download_http_errors(url: str):
     except (ConnectionError, HTTPError, ReadTimeout, ChunkedEncodingError) as e:
         status_code = getattr(e.response, "status_code", None)
 
-        if status_code == 403:
-            channel = Channel(url)
-            if channel.token:
-                help_message = dals(
-                    f"""
-                    The token given for the URL has insufficient permissions to access this resource.
-
-                    You may not have the required permissions to access this channel or package.
-                    Consider requesting access from the channel owner.
-
-                    Use `conda config --show` to view your configuration's current state.
-                    Further configuration help can be found at <{join_url(CONDA_HOMEPAGE_URL, "docs/config.html")}>.
-                    """
-                )
-            elif context.channel_alias.location in url:
-                help_message = dals(
-                    f"""
-                    The remote server has indicated you do not have permission to access this resource.
-
-                    This may mean:
-                      (a) You are not authenticated. Check if authentication is required for this channel
-                          and verify your credentials are correctly configured.
-                      (b) You do not have access to this private channel or package. Contact the
-                          channel owner to request access.
-
-                    Further configuration help can be found at <{join_url(CONDA_HOMEPAGE_URL, "docs/config.html")}>.
-                    """
-                )
-            else:
-                help_message = dals(
-                    f"""
-                    You do not have permission to access this resource.
-
-                    This may indicate:
-                      - The channel requires authentication. Check your credentials.
-                      - You do not have access to this private channel or package.
-
-                    You will need to modify your conda configuration to proceed.
-                    Use `conda config --show` to view your configuration's current state.
-                    Further configuration help can be found at <{join_url(CONDA_HOMEPAGE_URL, "docs/config.html")}>.
-                    """
-                )
-
-        elif status_code == 401:
-            channel = Channel(url)
-            if channel.token:
-                help_message = dals(
-                    f"""
-                    The token given for the URL is invalid.
-
-                    You will need to adjust your conda configuration to proceed.
-
-                    Use `conda config --show` to view your configuration's current state.
-                    Further configuration help can be found at <{join_url(CONDA_HOMEPAGE_URL, "docs/config.html")}>.
-                    """
-                )
-            elif context.channel_alias.location in url:
-                help_message = dals(
-                    f"""
-                    The remote server has indicated you are using invalid credentials for this channel.
-
-                    You may need to:
-                      (a) Remove or update the invalid token from your configuration, or
-                      (b) Provide conda with a valid token directly.
-
-                    Further configuration help can be found at <{join_url(CONDA_HOMEPAGE_URL, "docs/config.html")}>.
-                    """
-                )
-            else:
-                help_message = dals(
-                    f"""
-                    The credentials you have provided for this URL are invalid.
-
-                    You will need to modify your conda configuration to proceed.
-                    Use `conda config --show` to view your configuration's current state.
-                    Further configuration help can be found at <{join_url(CONDA_HOMEPAGE_URL, "docs/config.html")}>.
-                    """
-                )
-
-        else:
-            help_message = dals(
-                """
-                An HTTP error occurred when trying to retrieve this URL.
-                HTTP errors are often intermittent, and a simple retry will get you on your way.
-                """
-            )
+        help_message = http_error_help_message(url, status_code)
 
         raise CondaHTTPError(
             help_message,
@@ -431,6 +346,97 @@ def download_http_errors(url: str):
             e.response,
             caused_by=e,
         )
+
+
+def http_error_help_message(url: str, status_code: int | None) -> str:
+    """Return conda's help text for an HTTP error status on ``url``."""
+    if status_code == 403:
+        channel = Channel(url)
+        if channel.token:
+            help_message = dals(
+                f"""
+                The token given for the URL has insufficient permissions to access this resource.
+
+                You may not have the required permissions to access this channel or package.
+                Consider requesting access from the channel owner.
+
+                Use `conda config --show` to view your configuration's current state.
+                Further configuration help can be found at <{join_url(CONDA_HOMEPAGE_URL, "docs/config.html")}>.
+                """
+            )
+        elif context.channel_alias.location in url:
+            help_message = dals(
+                f"""
+                The remote server has indicated you do not have permission to access this resource.
+
+                This may mean:
+                  (a) You are not authenticated. Check if authentication is required for this channel
+                      and verify your credentials are correctly configured.
+                  (b) You do not have access to this private channel or package. Contact the
+                      channel owner to request access.
+
+                Further configuration help can be found at <{join_url(CONDA_HOMEPAGE_URL, "docs/config.html")}>.
+                """
+            )
+        else:
+            help_message = dals(
+                f"""
+                You do not have permission to access this resource.
+
+                This may indicate:
+                  - The channel requires authentication. Check your credentials.
+                  - You do not have access to this private channel or package.
+
+                You will need to modify your conda configuration to proceed.
+                Use `conda config --show` to view your configuration's current state.
+                Further configuration help can be found at <{join_url(CONDA_HOMEPAGE_URL, "docs/config.html")}>.
+                """
+            )
+
+    elif status_code == 401:
+        channel = Channel(url)
+        if channel.token:
+            help_message = dals(
+                f"""
+                The token given for the URL is invalid.
+
+                You will need to adjust your conda configuration to proceed.
+
+                Use `conda config --show` to view your configuration's current state.
+                Further configuration help can be found at <{join_url(CONDA_HOMEPAGE_URL, "docs/config.html")}>.
+                """
+            )
+        elif context.channel_alias.location in url:
+            help_message = dals(
+                f"""
+                The remote server has indicated you are using invalid credentials for this channel.
+
+                You may need to:
+                  (a) Remove or update the invalid token from your configuration, or
+                  (b) Provide conda with a valid token directly.
+
+                Further configuration help can be found at <{join_url(CONDA_HOMEPAGE_URL, "docs/config.html")}>.
+                """
+            )
+        else:
+            help_message = dals(
+                f"""
+                The credentials you have provided for this URL are invalid.
+
+                You will need to modify your conda configuration to proceed.
+                Use `conda config --show` to view your configuration's current state.
+                Further configuration help can be found at <{join_url(CONDA_HOMEPAGE_URL, "docs/config.html")}>.
+                """
+            )
+
+    else:
+        help_message = dals(
+            """
+            An HTTP error occurred when trying to retrieve this URL.
+            HTTP errors are often intermittent, and a simple retry will get you on your way.
+            """
+        )
+    return help_message
 
 
 def download_text(url):

@@ -322,7 +322,7 @@ class RepodataSubset:
 
         Args:
             root_packages: installed and requested package names.
-            strategy: traversal algorithm, "bfs" or "pipelined".
+            strategy: traversal algorithm, "bfs", "pipelined" or "httpx2".
             root_extras: optional mapping of root package name to an iterable
                 of CEP 44 extras requested for it (e.g. `{"package": ["extras_group"]}`).
                 Extras explicitly set on dependency specs of fetched packages
@@ -393,8 +393,27 @@ class RepodataSubset:
                     ):  # pragma: no branch
                         node_queue.append(next_node)
 
-    def reachable_pipelined(
+    def reachable_httpx2(
         self, root_packages, root_extras: Mapping[str, Iterable[str]] | None = None
+    ):
+        """
+        Like `reachable_pipelined`, but fetch shards with the async httpx2
+        client, using HTTP/2 multiplexing when the server supports it.
+        Requires ``httpx2``; http(s) channels only.
+        """
+        from .subset_httpx2 import network_fetch_thread_httpx2
+
+        return self.reachable_pipelined(
+            root_packages,
+            root_extras=root_extras,
+            network_worker=network_fetch_thread_httpx2,
+        )
+
+    def reachable_pipelined(
+        self,
+        root_packages,
+        root_extras: Mapping[str, Iterable[str]] | None = None,
+        network_worker: Callable | None = None,
     ):
         """
         Fetch all packages reachable from `root_packages`' by following
@@ -409,7 +428,7 @@ class RepodataSubset:
         # empty shards.
         if context.offline:
             network_worker = offline_nofetch_thread
-        else:
+        elif network_worker is None:
             network_worker = network_fetch_thread
 
         # Ignore cache on shards object, use our own. Necessary if there are no
@@ -692,7 +711,7 @@ class RepodataSubset:
 def build_repodata_subset(
     root_packages: Iterable[str],
     channels: dict[str, Channel],
-    algorithm: Literal["bfs", "pipelined"] = RepodataSubset.DEFAULT_STRATEGY,
+    algorithm: Literal["bfs", "pipelined", "httpx2"] = RepodataSubset.DEFAULT_STRATEGY,
     spec_to_package_name_func: Callable[[str], str] = spec_to_package_name,
     repodata_version: int = 1,
     depth: int = sys.maxsize,
@@ -707,7 +726,8 @@ def build_repodata_subset(
     Params:
         root_packages: iterable of installed and requested package names
         channels: Channel objects; dict form preferred.
-        algorithm: desired traversal algorithm ("bfs" or "pipelined")
+        algorithm: desired traversal algorithm ("bfs", "pipelined" or "httpx2").
+            "httpx2" also fetches shard indexes with httpx2.
         spec_to_package_name_func: callable to convert package specs to names.
                                    Defaults to the standard spec_to_package_name.
         repodata_version: repodata format version (1 = classic, 3 = v3).
@@ -721,7 +741,7 @@ def build_repodata_subset(
         None if there are no shards available, or a mapping of channel URL's to
         ShardBase objects where build_repodata() returns the computed subset.
     """
-    channel_data = fetch_channels(channels)
+    channel_data = fetch_channels(channels, use_httpx2=algorithm == "httpx2")
     if channel_data is not None:
         subset = RepodataSubset(
             (*channel_data.values(),),

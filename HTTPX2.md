@@ -127,6 +127,110 @@ installed.
 - Its default User-Agent is `python-httpx2/<version>`. `build_client` replaces
   it with `context.user_agent`.
 
+## Async client and sharded repodata
+
+The `httpx2` shard traversal strategy fetches sharded repodata with httpx2.
+Use it with `build_repodata_subset(..., algorithm="httpx2")` or
+`RepodataSubset.reachable(..., strategy="httpx2")`. The default strategy
+(`pipelined`, using requests) is unchanged.
+
+Files:
+
+- `conda/_private/httpx_session.py`:
+  - `CondaAsyncHttpxClient` and `build_async_client()`;
+  - `origin_of()`;
+  - `ProtocolRegistry` / `protocol_registry`;
+  - `httpx_http_errors()`.
+- `conda/_private/shards/limits.py`: `OriginLimiter`.
+- `conda/_private/shards/subset_httpx2.py`: `network_fetch_thread_httpx2`.
+- `conda/_private/shards/shards.py`: `_repodata_shards(..., use_httpx2=True)`,
+  passed through `fetch_shards_index` and `fetch_channels(use_httpx2=...)`.
+- Tests:
+  - `tests/shards/test_limits.py`;
+  - `tests/shards/test_subset_httpx2.py`;
+  - new cases in `tests/_private/test_httpx_session.py`.
+
+How it works:
+
+- **Index fetch.** `repodata_shards.msgpack.zst` is fetched with the
+  process-wide sync client (`get_client()`). Cache, ETag and fallback handling
+  stay as they were. The response's `http_version` is recorded per origin in
+  `protocol_registry`. Indexes served from the disk cache make no request and
+  record nothing.
+- **Shard fetch.** One thread runs `asyncio.run()` with a
+  `build_async_client()`. Batches arrive from `in_queue` through a one-thread
+  executor. Each shard becomes a task, so new dependencies are requested while
+  others are still in flight. Decoded shards go to `shard_out_queue` and raw
+  shards to the cache, the same as `network_fetch_thread`. The first error
+  cancels the remaining tasks and is passed to the traversal.
+- **Clients.** `build_client()` and `build_async_client()` enable HTTP/2
+  (ALPN) when `h2` is installed. Pass `http2=False` to turn it off. An async
+  client belongs to its event loop, so it is created per worker run and not
+  cached.
+
+### Concurrency limits for HTTP/1.1 and HTTP/2
+
+httpcore2's pool only has global limits (`max_connections`). It has no limit
+per host and doesn't care about the protocol. `OriginLimiter` limits
+in-flight requests per origin (scheme, host, non-default port, without the
+token):
+
+| Origin protocol | In-flight limit |
+| --- | --- |
+| unknown | 1 (probe) |
+| HTTP/1.1 | `h1_limit` = `_shards_connections()` (default 10, or `repodata_threads`) |
+| HTTP/2 | `h2_limit` = `h1_limit * 10` (default 100) |
+
+- An unknown origin gets a single probe request. httpcore2 opens a new
+  connection for every request made while a handshake is still pending, so a
+  burst against an HTTP/2 server would open many connections that are then
+  thrown away.
+- When the probe responds, its `http_version` raises the origin's limit. A
+  failed probe changes nothing, and the next request probes again. The limit
+  only goes up.
+- Origins already in `protocol_registry`, usually from the index fetch, skip
+  the probe. Shards served from a different origin (`shards_base_url`) are
+  probed separately.
+- The pool is sized at `h1_limit * number of origins`, so the limiter decides
+  concurrency, not the pool. On HTTP/2, most of those requests share one
+  connection, up to the server's `SETTINGS_MAX_CONCURRENT_STREAMS`. httpcore2
+  queues streams beyond that.
+- Requests through an HTTP proxy usually come back as HTTP/1.1 and get the
+  HTTP/1.1 limit automatically.
+
+### Errors
+
+`httpx_http_errors(url, repodata_fn=None)` maps httpx2 exceptions to the conda
+exceptions the requests code raises:
+
+| httpx2 exception | conda exception |
+| --- | --- |
+| `HTTPStatusError` | `CondaHTTPError`, with help text from `download.http_error_help_message`, now shared with `download_http_errors` |
+| `HTTPStatusError` 404 with `repodata_fn` set | `RepodataIsEmpty` / `UnavailableInvalidChannel` |
+| `ProxyError` | `ProxyError` |
+| SSL failures | `CondaSSLError` |
+| other `TransportError` | `CondaHTTPError` |
+
+`err._caused_by.response.status_code` works the same as with requests, so
+`fetch_shards_index` still marks shards as unsupported on most 4xx responses.
+
+### Limitations
+
+- Sharded channels must be http(s); other schemes raise `ValueError`.
+  Non-sharded (`ShardLike`) channels are allowed alongside them. They are
+  served from memory and never reach the worker; a stray `NodeId` for one
+  raises `TypeError`.
+- Auth handler plugins are synchronous and run on the event loop thread, so a
+  slow token refresh stalls fetching.
+- The limiter keys on the request origin. After a redirect to a CDN, the
+  version recorded is the one from the final response.
+- Retries only cover connection failures (see below).
+
+Quick check against conda-forge (`python`, `numpy`; osx-arm64 + noarch; cold
+cache): conda.anaconda.org negotiates HTTP/2. `httpx2` took 1.1 s and
+`pipelined` 1.3 s, with identical subsets. That is one run each, not a
+benchmark.
+
 ## Before this can replace `CondaSession`
 
 1. **Dependency:** add `httpx2` to `pyproject.toml` and the recipe.
@@ -144,7 +248,8 @@ installed.
 6. **Plugin interface:** handlers get an adapter that imitates requests. An
    httpx2-native auth plugin interface should eventually replace it, with the
    adapter kept for older handlers.
-7. **Callers:** `download.py` and the repodata fetchers need to move to
-   `get_client()`.
+7. **Callers:** `download.py` and the monolithic repodata fetchers need to move
+   to `get_client()`. Sharded repodata can already use it through the
+   `httpx2` strategy.
 8. **Changelog:** add a `releases/news/` entry once the change is visible to
    users.

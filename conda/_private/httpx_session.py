@@ -19,8 +19,10 @@ automatically.
 from __future__ import annotations
 
 import os
+import posixpath
 import ssl
 import threading
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from fnmatch import fnmatch
 from logging import getLogger
@@ -32,7 +34,7 @@ import httpx2
 from .. import CondaError
 from ..base.context import context
 from ..common.url import split_anaconda_token
-from ..exceptions import OfflineError
+from ..exceptions import CondaHTTPError, CondaSSLError, OfflineError, ProxyError
 from ..gateways.connection import _basic_auth_str
 from ..gateways.connection.session import _validate_plugin_headers
 
@@ -280,30 +282,50 @@ class CondaRoutingAuth(httpx2.Auth):
             request.headers["Authorization"] = _basic_auth_str(*auth)
 
 
+def _plugin_headers(target: httpx2.URL, headers):
+    """Merge request-header plugin output beneath explicit per-call headers."""
+    if target.scheme not in ("http", "https"):
+        return headers
+    netloc = target.netloc.decode("ascii")
+    pm = context.plugin_manager
+    session_headers = pm.get_cached_session_headers(host=netloc)
+    request_headers = pm.get_cached_request_headers(host=netloc, path=target.path)
+    _validate_plugin_headers(session_headers)
+    _validate_plugin_headers(request_headers)
+    return {**session_headers, **request_headers, **dict(headers or {})}
+
+
 class CondaHttpxClient(httpx2.Client):
     """Adds plugin request headers beneath explicit per-call headers."""
 
     def build_request(self, method, url, *, headers=None, **kwargs) -> httpx2.Request:
-        target = self._merge_url(url)
-        if target.scheme in ("http", "https"):
-            netloc = target.netloc.decode("ascii")
-            pm = context.plugin_manager
-            session_headers = pm.get_cached_session_headers(host=netloc)
-            request_headers = pm.get_cached_request_headers(
-                host=netloc, path=target.path
-            )
-            _validate_plugin_headers(session_headers)
-            _validate_plugin_headers(request_headers)
-            headers = {**session_headers, **request_headers, **dict(headers or {})}
+        headers = _plugin_headers(self._merge_url(url), headers)
         return super().build_request(method, url, headers=headers, **kwargs)
+
+
+class CondaAsyncHttpxClient(httpx2.AsyncClient):
+    """Async counterpart of ``CondaHttpxClient``."""
+
+    def build_request(self, method, url, *, headers=None, **kwargs) -> httpx2.Request:
+        headers = _plugin_headers(self._merge_url(url), headers)
+        return super().build_request(method, url, headers=headers, **kwargs)
+
+
+def _offline_error(request: httpx2.Request) -> OfflineError:
+    return OfflineError(
+        f"Offline transport called with url {request.url}.\n"
+        "This command is using a remote connection in offline mode."
+    )
 
 
 class _OfflineTransport(httpx2.BaseTransport):
     def handle_request(self, request: httpx2.Request) -> httpx2.Response:
-        raise OfflineError(
-            f"Offline transport called with url {request.url}.\n"
-            "This command is using a remote connection in offline mode."
-        )
+        raise _offline_error(request)
+
+
+class _AsyncOfflineTransport(httpx2.AsyncBaseTransport):
+    async def handle_async_request(self, request: httpx2.Request) -> httpx2.Response:
+        raise _offline_error(request)
 
 
 def build_ssl_context() -> ssl.SSLContext:
@@ -348,38 +370,48 @@ def _build_auth() -> CondaRoutingAuth:
     return CondaRoutingAuth(routes, StaticCredentials.load())
 
 
-def build_client(
-    transport: httpx2.BaseTransport | None = None, **kwargs
-) -> CondaHttpxClient:
-    """Build a client from the current context.
+def _h2_available() -> bool:
+    try:
+        import h2  # noqa: F401
+    except ImportError:
+        return False
+    return True
 
-    Args:
-        transport: Replaces every network transport, including proxy mounts.
-            Used by tests and by callers that need their own transport; conda's
-            auth and plugin headers still apply.
-        **kwargs: Passed to ``httpx2.Client``.
-    """
+
+def _client_kwargs(
+    transport_cls: type,
+    offline_cls: type,
+    transport,
+    http2: bool | None,
+    limits: httpx2.Limits | None,
+) -> dict:
+    """Keyword arguments shared by the sync and async clients."""
+    kwargs: dict = {
+        "auth": _build_auth(),
+        "headers": {"User-Agent": context.user_agent},
+        "follow_redirects": True,
+    }
     if transport is not None:
-        return CondaHttpxClient(
-            auth=_build_auth(),
-            headers={"User-Agent": context.user_agent},
-            transport=transport,
-            follow_redirects=True,
-            **kwargs,
-        )
+        kwargs["transport"] = transport
+        return kwargs
 
+    if http2 is None:
+        http2 = _h2_available()
     ssl_context = build_ssl_context()
+    transport_kwargs = {"limits": limits} if limits is not None else {}
 
-    def make_transport(proxy: str | None = None) -> httpx2.BaseTransport:
+    def make_transport(proxy: str | None = None):
         if context.offline:
-            return _OfflineTransport()
-        return httpx2.HTTPTransport(
-            verify=ssl_context, proxy=proxy, retries=context.remote_max_retries
+            return offline_cls()
+        return transport_cls(
+            verify=ssl_context,
+            proxy=proxy,
+            http2=http2,
+            retries=context.remote_max_retries,
+            **transport_kwargs,
         )
 
-    return CondaHttpxClient(
-        auth=_build_auth(),
-        headers={"User-Agent": context.user_agent},
+    kwargs.update(
         timeout=httpx2.Timeout(
             context.remote_read_timeout_secs,
             connect=context.remote_connect_timeout_secs,
@@ -389,8 +421,143 @@ def build_client(
             proxy_mount_key(key): make_transport(proxy)
             for key, proxy in context.proxy_servers.items()
         },
-        follow_redirects=True,
+    )
+    return kwargs
+
+
+def build_client(
+    transport: httpx2.BaseTransport | None = None,
+    *,
+    http2: bool | None = None,
+    limits: httpx2.Limits | None = None,
+    **kwargs,
+) -> CondaHttpxClient:
+    """Build a client from the current context.
+
+    Args:
+        transport: Replaces every network transport, including proxy mounts.
+            Used by tests and by callers that need their own transport; conda's
+            auth and plugin headers still apply.
+        http2: Negotiate HTTP/2 via ALPN. Defaults to True when ``h2`` is installed.
+        limits: Connection pool limits for the network transports.
+        **kwargs: Passed to ``httpx2.Client``.
+    """
+    return CondaHttpxClient(
+        **_client_kwargs(
+            httpx2.HTTPTransport, _OfflineTransport, transport, http2, limits
+        ),
         **kwargs,
+    )
+
+
+def build_async_client(
+    transport: httpx2.AsyncBaseTransport | None = None,
+    *,
+    http2: bool | None = None,
+    limits: httpx2.Limits | None = None,
+    **kwargs,
+) -> CondaAsyncHttpxClient:
+    """Build an async client from the current context.
+
+    Not cached: an async client belongs to the event loop that uses it. Use it
+    as ``async with build_async_client() as client``. Arguments are the same as
+    ``build_client``.
+    """
+    return CondaAsyncHttpxClient(
+        **_client_kwargs(
+            httpx2.AsyncHTTPTransport, _AsyncOfflineTransport, transport, http2, limits
+        ),
+        **kwargs,
+    )
+
+
+def origin_of(url: str | httpx2.URL) -> str:
+    """Return ``scheme://host[:port]`` for ``url``, without token or default port."""
+    parts = UrlParts.from_url(str(url))
+    host = f"[{parts.host}]" if ":" in parts.host else parts.host
+    port = f":{parts.port}" if parts.port else ""
+    return f"{parts.scheme}://{host}{port}"
+
+
+class ProtocolRegistry:
+    """Thread-safe record of the HTTP version each origin last answered with."""
+
+    def __init__(self):
+        self._versions: dict[str, str] = {}
+        self._lock = threading.Lock()
+
+    def record(self, origin: str, http_version: str) -> None:
+        with self._lock:
+            self._versions[origin] = http_version
+
+    def get(self, origin: str) -> str | None:
+        with self._lock:
+            return self._versions.get(origin)
+
+    def clear(self) -> None:
+        with self._lock:
+            self._versions.clear()
+
+
+protocol_registry = ProtocolRegistry()
+
+
+@contextmanager
+def httpx_http_errors(url: str, repodata_fn: str | None = None):
+    """Translate httpx2 exceptions into the conda exceptions requests code raises.
+
+    Args:
+        url: The URL being fetched, used in messages.
+        repodata_fn: When set, apply ``conda_http_errors`` semantics (404 means
+            ``RepodataIsEmpty`` / ``UnavailableInvalidChannel``) with ``url``
+            being the subdir URL.
+    """
+    try:
+        yield
+    except httpx2.ProxyError as e:
+        raise ProxyError() from e
+    except httpx2.HTTPStatusError as e:
+        status_code = e.response.status_code
+        if repodata_fn is not None and status_code == 404:
+            from ..gateways.repodata import RepodataIsEmpty, UnavailableInvalidChannel
+            from ..models.channel import Channel
+
+            error = (
+                UnavailableInvalidChannel
+                if url.endswith("/noarch") and not context.allow_non_channel_urls
+                else RepodataIsEmpty
+            )
+            raise error(
+                Channel(posixpath.dirname(url)), status_code, response=e.response
+            ) from e
+        raise _conda_http_error(url, e, e.response) from e
+    except httpx2.TransportError as e:
+        if isinstance(e.__cause__ or e.__context__, ssl.SSLError) or "SSL" in str(e):
+            raise CondaSSLError(
+                "Encountered an SSL error. Most likely a certificate verification "
+                f"issue.\n\nException: {e}"
+            ) from e
+        raise _conda_http_error(url, e, None) from e
+
+
+def _conda_http_error(
+    url: str, error: Exception, response: httpx2.Response | None
+) -> CondaHTTPError:
+    from ..gateways.connection.download import http_error_help_message
+
+    status_code = response.status_code if response is not None else None
+    try:
+        elapsed = response.elapsed if response is not None else None
+    except RuntimeError:  # response not read yet
+        elapsed = None
+    return CondaHTTPError(
+        http_error_help_message(url, status_code),
+        url,
+        status_code,
+        response.reason_phrase if response is not None else None,
+        elapsed,
+        response,
+        caused_by=error,
     )
 
 
@@ -408,9 +575,13 @@ def get_client() -> CondaHttpxClient:
 
 
 def clear_client() -> None:
-    """Close the cached client; the next ``get_client`` rebuilds from context."""
+    """Close the cached client and forget learned protocols.
+
+    The next ``get_client`` rebuilds from context.
+    """
     global _client
     with _client_lock:
         if _client is not None:
             _client.close()
         _client = None
+    protocol_registry.clear()
