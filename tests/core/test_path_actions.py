@@ -275,7 +275,6 @@ def test_CreatePythonEntryPointAction_noarch_python(prefix: Path):
     assert py_ep_axn.module == module == "some.module"
     assert py_ep_axn.func == func == "main"
 
-    mkdir_p(dirname(py_ep_axn.target_full_path))
     py_ep_axn.execute()
     assert isfile(py_ep_axn.target_full_path)
     assert py_ep_axn.prefix_path_data.size_in_bytes == getsize(
@@ -311,7 +310,6 @@ def test_CreatePythonEntryPointAction_noarch_python(prefix: Path):
         target_short_path = f"{BIN_DIRECTORY}\\{command}.exe"
         assert windows_exe_axn.target_full_path == join(prefix, target_short_path)
 
-        mkdir_p(dirname(windows_exe_axn.target_full_path))
         windows_exe_axn.verify()
         windows_exe_axn.execute()
         assert isfile(windows_exe_axn.target_full_path)
