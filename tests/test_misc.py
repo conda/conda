@@ -11,7 +11,6 @@ import pytest
 from conda import misc
 from conda.base.context import reset_context
 from conda.common.compat import on_mac, on_win
-from conda.common.serialize import json
 from conda.core.subdir_data import cache_fn_url
 from conda.exceptions import ParseError, SpecNotFoundInPackageCache
 from conda.misc import (
@@ -21,6 +20,7 @@ from conda.misc import (
     walk_prefix,
 )
 from conda.models.records import PackageRecord
+from conda.testing.fixtures import add_package_cache_record
 from conda.utils import Utf8NamedTemporaryFile
 
 if TYPE_CHECKING:
@@ -124,10 +124,7 @@ def test_explicit_missing_cache_entries(
         md5="022da45e9f752f468fe0b517ff2e0ef8",
         sha256="079e691db3d6cdfc13047c19b3b8bf2501d820e89820c47eb23eb7e5149d8fef",
     )
-    info = tmp_pkgs_dir / "small-executable-1.0-0" / "info"
-    info.mkdir(parents=True)
-    for filename in ("index.json", "repodata_record.json"):
-        (info / filename).write_text(json.dumps(record.dump()))
+    add_package_cache_record(tmp_pkgs_dir, record)
 
     # Patching ProgressiveFetchExtract prevents trying to download a package from the url.
     # Note that we cannot monkeypatch context.dry_run, because explicit() would exit early with that.
