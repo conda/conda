@@ -194,6 +194,9 @@ def create_python_entry_point(target_full_path, python_full_path, module, func):
     else:
         shebang = None
 
+    # the entry point directory (e.g. Scripts on Windows) may not exist yet
+    mkdir_p(dirname(target_full_path))
+
     with open(target_full_path, mode="w", encoding="utf-8") as fo:
         if shebang is not None:
             fo.write(shebang)
