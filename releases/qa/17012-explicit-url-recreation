@@ -41,7 +41,7 @@ so it never matched the extracted package's cache record (#17012).
    packages. Export an existing environment such as `base`, substituting its
    prefix path for `<base-prefix>`:
    ```console
-   conda export --prefix <base-prefix> --file <scratch>/conda-explicit.txt
+   conda export --prefix <base-prefix> --format explicit --file <scratch>/conda-explicit.txt
    conda create --prefix <scratch>/env-conda --file <scratch>/conda-explicit.txt --yes
    ```
 5. Remove the environments:

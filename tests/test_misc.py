@@ -14,14 +14,17 @@ import pytest
 from conda import misc
 from conda.base.context import reset_context
 from conda.common.compat import on_mac, on_win
+from conda.core.package_cache_data import PackageCacheData
 from conda.core.subdir_data import cache_fn_url
 from conda.exceptions import CondaExitZero, ParseError, SpecNotFoundInPackageCache
 from conda.misc import (
+    _get_package_record_from_specs,
     _get_url_pattern,
     _match_specs_from_explicit,
     explicit,
     walk_prefix,
 )
+from conda.models.match_spec import MatchSpec
 from conda.models.records import PackageRecord
 from conda.utils import Utf8NamedTemporaryFile
 
@@ -147,6 +150,37 @@ def test_explicit_missing_cache_entries(
             ],
             None,  # the assertion is raised before the prefix matters
         )
+
+
+def test_get_package_record_from_specs_partial_cache_miss_sanitizes_credentials(
+    mocker: MockerFixture,
+) -> None:
+    auth_url = "https://user:password@example.test/t/my-token/linux-64/demo-1.0-0.conda"
+    digest = "a" * 64
+    missing_spec = MatchSpec({"url": auth_url}, sha256=digest)
+    found_spec = MatchSpec("found-pkg=1.0.0")
+    found_rec = PackageRecord(
+        name="found-pkg", version="1.0.0", build="0", build_number=0
+    )
+
+    def mock_query_all(spec):
+        if spec == found_spec:
+            yield found_rec
+
+    mocker.patch.object(PackageCacheData, "query_all", side_effect=mock_query_all)
+
+    with pytest.raises(SpecNotFoundInPackageCache) as excinfo:
+        _get_package_record_from_specs([found_spec, missing_spec])
+
+    msg = str(excinfo.value)
+    assert "password" not in msg
+    assert "my-token" not in msg
+
+    assert "demo-1.0-0.conda" in msg
+    assert f"sha256={digest}" in msg
+
+    assert missing_spec.get("url") == auth_url
+    assert missing_spec.get("sha256") == digest
 
 
 def make_mock_directory(tmpdir, mock_directory):

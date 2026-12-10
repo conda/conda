@@ -2596,49 +2596,23 @@ def test_cep_shorthand_rejects_nested_lists_and_yaml_metadata(any_solver, key, v
 
 
 @pytest.mark.parametrize(
-    "spec_kwargs,expected_display,expected_original_url,expected_checksum",
+    "url,expected_url",
     [
         (
-            {
-                "url": "https://user:password@example.test/linux-64/demo-1.0-0.conda",
-                "sha256": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
-            },
-            "*[url=https://example.test/linux-64/demo-1.0-0.conda,sha256=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef]",
             "https://user:password@example.test/linux-64/demo-1.0-0.conda",
-            "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
-        ),
-        (
-            {
-                "url": "https://example.test/t/my-secret-token/linux-64/demo-1.0-0.conda",
-                "sha256": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
-            },
-            "*[url=https://example.test/linux-64/demo-1.0-0.conda,sha256=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef]",
-            "https://example.test/t/my-secret-token/linux-64/demo-1.0-0.conda",
-            "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
-        ),
-        (
-            {
-                "url": "https://user:password@example.test/t/my-secret-token/linux-64/demo-1.0-0.conda",
-                "sha256": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
-            },
-            "*[url=https://example.test/linux-64/demo-1.0-0.conda,sha256=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef]",
-            "https://user:password@example.test/t/my-secret-token/linux-64/demo-1.0-0.conda",
-            "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
-        ),
-        (
-            {
-                "url": "https://example.test/linux-64/demo-1.0-0.conda",
-                "sha256": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
-            },
-            "*[url=https://example.test/linux-64/demo-1.0-0.conda,sha256=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef]",
             "https://example.test/linux-64/demo-1.0-0.conda",
-            "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
         ),
         (
-            "python=3.10",
-            "python=3.10",
-            None,
-            None,
+            "https://example.test/t/my-secret-token/linux-64/demo-1.0-0.conda",
+            "https://example.test/t/<TOKEN>/linux-64/demo-1.0-0.conda",
+        ),
+        (
+            "https://user:password@example.test/t/my-secret-token/linux-64/demo-1.0-0.conda",
+            "https://example.test/t/<TOKEN>/linux-64/demo-1.0-0.conda",
+        ),
+        (
+            "https://example.test/linux-64/demo-1.0-0.conda",
+            "https://example.test/linux-64/demo-1.0-0.conda",
         ),
     ],
     ids=[
@@ -2646,24 +2620,15 @@ def test_cep_shorthand_rejects_nested_lists_and_yaml_metadata(any_solver, key, v
         "path-token",
         "userinfo-and-token",
         "clean-url",
-        "non-url-spec",
     ],
 )
-def test_match_spec_sanitized_str_matrix(
-    spec_kwargs,
-    expected_display,
-    expected_original_url,
-    expected_checksum,
-):
-    if isinstance(spec_kwargs, dict):
-        url = spec_kwargs["url"]
-        checksum = spec_kwargs.get("sha256")
-        spec = MatchSpec({"url": url}, sha256=checksum)
-    else:
-        spec = MatchSpec(spec_kwargs)
+def test_match_spec_sanitized_str_matrix(url, expected_url):
+    digest = "a" * 64
+    spec = MatchSpec({"url": url}, sha256=digest)
+    assert spec.sanitized_str() == f"*[url={expected_url},sha256={digest}]"
+    assert spec.get("url") == url
+    assert spec.get("sha256") == digest
 
-    display_str = spec.sanitized_str()
-    assert display_str == expected_display
 
-    assert spec.get("url") == expected_original_url
-    assert spec.get("sha256") == expected_checksum
+def test_match_spec_sanitized_str_non_url():
+    assert MatchSpec("python=3.10").sanitized_str() == "python=3.10"

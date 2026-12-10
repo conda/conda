@@ -28,7 +28,7 @@ from ..common.io import dashlist
 from ..common.iterators import groupby_to_dict as groupby
 from ..common.path import expand, strip_pkg_extension, url_to_path
 from ..common.serialize import yaml
-from ..common.url import is_url, path_to_url, remove_auth, split_anaconda_token, unquote
+from ..common.url import is_url, mask_anaconda_token, path_to_url, remove_auth, unquote
 from ..deprecations import deprecated
 from ..exceptions import InvalidMatchSpec, InvalidSpec
 from .channel import Channel
@@ -366,7 +366,7 @@ class MatchSpec(metaclass=MatchSpecType):
         """Return the spec with credentials and tokens removed from its URL."""
         url = self.get_raw_value("url")
         if url:
-            clean_url = remove_auth(split_anaconda_token(url)[0])
+            clean_url = remove_auth(mask_anaconda_token(url))
             return str(MatchSpec(self, url=clean_url))
         return str(self)
 
