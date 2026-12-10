@@ -28,7 +28,7 @@ so it never matched the extracted package's cache record (#17012).
 2. Write an explicit spec file for it, with the `@EXPLICIT` marker and the URL
    plus sha256:
    ```console
-   python -c "import hashlib,pathlib; p=pathlib.Path(r'<scratch>/channel/noarch/profiletools-0.2.0-py3-none-any.whl'); print('# This file may be used to create an environment using:'); print('@EXPLICIT'); print(p.resolve().as_uri() + '#sha256:' + hashlib.sha256(p.read_bytes()).hexdigest())" > <scratch>/wheel-noarch.txt
+   python -c "import hashlib,pathlib; p=pathlib.Path(r'<scratch>/channel/noarch/profiletools-0.2.0-py3-none-any.whl'); pathlib.Path(r'<scratch>/wheel-noarch.txt').write_text(f'# This file may be used to create an environment using:\n@EXPLICIT\n{p.resolve().as_uri()}#sha256:{hashlib.sha256(p.read_bytes()).hexdigest()}\n', encoding='utf-8')"
    ```
 3. Create an environment that already has Python, then install from the
    explicit file. conda-pypi needs a Python in the target prefix to place
@@ -38,9 +38,10 @@ so it never matched the extracted package's cache record (#17012).
    conda install --prefix <scratch>/env --file <scratch>/wheel-noarch.txt --yes
    ```
 4. Control: recreate an environment from an explicit file of ordinary conda
-   packages. Run the export in an existing environment such as `base`:
+   packages. Export an existing environment such as `base`, substituting its
+   prefix path for `<base-prefix>`:
    ```console
-   conda list --explicit > <scratch>/conda-explicit.txt
+   conda export --prefix <base-prefix> --file <scratch>/conda-explicit.txt
    conda create --prefix <scratch>/env-conda --file <scratch>/conda-explicit.txt --yes
    ```
 5. Remove the environments:
