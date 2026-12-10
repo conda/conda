@@ -20,6 +20,8 @@ from stat import S_IMODE
 from typing import TYPE_CHECKING
 from uuid import uuid4
 
+from ruamel.yaml.comments import CommentedSeq
+
 from ..common.compat import on_mac
 from ..common.configuration import DEFAULT_CONDARC_FILENAME
 from ..common.path import expand
@@ -634,28 +636,33 @@ class ConfigurationFile:
 
         path = _pkgs_dir_path(item) if key == "pkgs_dirs" else None
         matches = [
-            entry
-            for entry in arglist
+            index
+            for index, entry in enumerate(arglist)
             if entry == item or (path is not None and _pkgs_dir_path(entry) == path)
         ]
 
+        comment = None
         if matches:
             # Right now, all list keys should not contain duplicates
             location = "top" if prepend else "bottom"
             message_key = key + "." + subkey if subkey is not None else key
             message = f"Warning: '{item}' already in '{message_key}' list, moving to the {location}"
 
-            arglist = [entry for entry in arglist if entry not in matches]
-            if subkey is None:
-                self.content[key] = arglist
-            else:
-                self.content[key][subkey] = arglist
+            if isinstance(arglist, CommentedSeq):
+                comment = arglist.ca.items.get(matches[0], [None])[0]
+            if key == "pkgs_dirs" and isinstance(item, str):
+                item = arglist[matches[0]]
+            for index in reversed(matches):
+                del arglist[index]
 
             self.warning_handler(msg=message)
-            if key == "pkgs_dirs" and isinstance(item, str):
-                item = matches[0]
 
-        arglist.insert(0 if prepend else len(arglist), item)
+        index = 0 if prepend else len(arglist)
+        arglist.insert(index, item)
+        if comment is not None and not isinstance(item, Mapping):
+            # Move the entry's own comment, not the lines ruamel.yaml stores after it.
+            comment.value = comment.value.partition("\n")[0] + "\n"
+            arglist.ca.items[index] = [comment, None, None, None]
 
     def get_key(
         self,
@@ -783,8 +790,8 @@ class ConfigurationFile:
             items = base_config[parameter_name]
             path = _pkgs_dir_path(item) if parameter_name == "pkgs_dirs" else None
             matches = [
-                entry
-                for entry in items
+                index
+                for index, entry in enumerate(items)
                 if entry == item or (path is not None and _pkgs_dir_path(entry) == path)
             ]
 
@@ -792,9 +799,8 @@ class ConfigurationFile:
                 raise CondaKeyError(
                     parameter_name, f"value {item!r} not present in config"
                 )
-            base_config[parameter_name] = [
-                entry for entry in items if entry not in matches
-            ]
+            for index in reversed(matches):
+                del items[index]
         else:
             raise CondaKeyError(key, "invalid parameter")
 
