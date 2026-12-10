@@ -253,10 +253,10 @@ def execute(args: Namespace, parser: ArgumentParser) -> int:
 
         prefix_data = PrefixData(prefix)
         if unmatched_specs := [
-            str(spec) for spec in specs if not tuple(prefix_data.query(spec))
+            spec for spec in specs if not tuple(prefix_data.query(spec))
         ]:
             raise PackagesNotFoundInPrefixError(
-                tuple(sorted(unmatched_specs)), prefix=prefix
+                tuple(sorted(unmatched_specs, key=str)), prefix=prefix
             )
 
         solver_backend = context.plugin_manager.get_cached_solver_backend()
@@ -271,7 +271,7 @@ def execute(args: Namespace, parser: ArgumentParser) -> int:
             # If a backend raises the generic error, convert it to a more specific one
             packages = getattr(e, "packages", None)
             if not packages:
-                packages = tuple(sorted(str(s) for s in specs))
+                packages = tuple(sorted(specs, key=str))
 
             raise PackagesNotFoundInPrefixError(packages, prefix=prefix) from e
 

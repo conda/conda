@@ -7,6 +7,7 @@ from __future__ import annotations
 import os
 import sys
 from collections import defaultdict
+from dataclasses import replace
 from datetime import timedelta
 from logging import getLogger
 from os.path import join
@@ -809,6 +810,17 @@ class AuthenticationError(CondaError):
     pass
 
 
+def _package_spec_str(package: MatchSpec | PackageRecord | str) -> str:
+    if isinstance(package, str):
+        return package
+    if original := getattr(package, "original_spec_str", None):
+        return original
+    # PackageRecord has to_match_spec; MatchSpec without an original uses str().
+    if hasattr(package, "to_match_spec"):
+        return package.name
+    return str(package)
+
+
 class PackagesNotFoundError(CondaError):
     """Base error for missing packages.
 
@@ -837,21 +849,15 @@ class PackagesNotFoundError(CondaError):
                 Current channels:
                 %(channels_formatted)s
 
-                To search for alternate channels that may provide the conda package you're
-                looking for, navigate to
-
-                    https://anaconda.org
-
-                and use the search bar at the top of the page.
+                To search for alternate channels that may provide the conda package you're looking for, navigate to https://anaconda.org and use the search bar at the top of the page.
                 """
             )
             from .base.context import context
 
             if context.use_only_tar_bz2:
-                message += dals(
+                message += "\n" + dals(
                     """
-                    Note: 'use_only_tar_bz2' is enabled. This might be omitting some
-                    packages from the index. Set this option to 'false' and retry.
+                    Note: 'use_only_tar_bz2' is enabled. This might be omitting some packages from the index. Set this option to 'false' and retry.
                     """
                 )
             packages_formatted = dashlist(packages)
@@ -859,7 +865,7 @@ class PackagesNotFoundError(CondaError):
         else:
             message = dals(
                 """
-                The following packages are missing from the target environment:
+                The following packages were not found in the searched environments:
                 %(packages_formatted)s
                 """
             )
@@ -867,38 +873,54 @@ class PackagesNotFoundError(CondaError):
             channels_formatted = ""
 
         guidance = None
-        if channel_urls and len(self.packages) >= 5:
+        if channel_urls:
             guidance = {
-                "summary": (
-                    "Many packages are unavailable at once. The cause is often "
-                    "channel configuration, an incomplete package index, or a "
-                    "platform mismatch."
-                ),
                 "cause": (
-                    "All %(count)d requested packages were not found in the "
-                    "configured channels."
+                    "conda can only find packages that a configured channel "
+                    "provides for your platform."
+                ),
+                "hints": [
+                    {
+                        "text": "Double-check the spelling of the package name.",
+                        "hint_code": "check_package_name",
+                    },
+                ],
+            }
+            if len(self.packages) >= 5 and not any(
+                isinstance(package, str) and " -> " in package
+                for package in self.packages
+            ):
+                guidance["summary"] = (
+                    "Many packages are unavailable. Nothing was changed."
                 )
-                % {"count": len(self.packages)},
+            # The base error has no summary below 5, so the message lists the
+            # packages and channels. Subclasses can add a shorter summary.
+        else:
+            # No channels searched, no prefix known: generic guidance, and
+            # no summary so the message stays the headline.
+            guidance = {
+                "cause": (
+                    "This request did not search any channel, so it can only "
+                    "match packages that are already installed."
+                ),
                 "hints": [
                     {
                         "text": (
-                            "Verify the expected channels are listed:\n"
-                            "      conda config --show channels"
+                            "Inspect a specific environment:\n"
+                            "      conda list -p <prefix>"
                         ),
-                        "hint_code": "check_channel_config",
+                        "hint_code": "check_prefix_contents",
                     },
                     {
                         "text": (
-                            "Confirm the platform (subdir) matches your system:\n"
-                            "      conda info"
+                            "See which environments were searched:\n"
+                            "      conda info --envs"
                         ),
-                        "hint_code": "check_platform_subdir",
+                        "hint_code": "check_target_prefix",
                     },
                     {
-                        "text": (
-                            "Clear the index cache, then retry:\n      conda clean -i"
-                        ),
-                        "hint_code": "clear_index_cache",
+                        "text": "Double-check the spelling of the package name.",
+                        "hint_code": "check_package_name",
                     },
                 ],
             }
@@ -924,6 +946,28 @@ class PackagesNotFoundInChannelsError(PackagesNotFoundError):
         channel_urls: Iterable[str],
     ):
         super().__init__(packages, channel_urls=channel_urls)
+        # Resolver chains are not package specs, so keep the message as the
+        # headline instead of building a summary from them.
+        if (
+            self.guidance is not None
+            and self.channel_urls
+            and len(self.packages) < 5
+            and not any(
+                isinstance(package, str) and " -> " in package
+                for package in self.packages
+            )
+        ):
+            # The summary replaces the message in the terminal, so name what was
+            # searched for. At 5+ packages, keep the bulk summary.
+            names = ", ".join(_package_spec_str(package) for package in self.packages)
+            verb = "is" if len(self.packages) == 1 else "are"
+            self._guidance = replace(
+                self.guidance,
+                summary=(
+                    f"{names} {verb} not available from the configured channels. "
+                    "Nothing was changed."
+                ),
+            )
 
 
 class PackageNotInstalledError(PackagesNotFoundError):
@@ -937,8 +981,10 @@ class PackageNotInstalledError(PackagesNotFoundError):
         package_name: str | Iterable[MatchSpec | PackageRecord | str],
     ):
         from .common.io import dashlist
+        from .utils import quote_for_shell
 
         if isinstance(package_name, str):
+            names = (package_name,)
             message = dals(
                 """
                 Package is not installed in prefix.
@@ -948,6 +994,7 @@ class PackageNotInstalledError(PackagesNotFoundError):
             )
         else:
             package_name = tuple(package_name)
+            names = package_name
             message = dals(
                 """
                 The following packages are missing from the target environment:
@@ -955,6 +1002,23 @@ class PackageNotInstalledError(PackagesNotFoundError):
                 %(packages_formatted)s
                 """
             )
+
+        if len(names) == 1:
+            summary = (
+                f"{_package_spec_str(names[0])} isn't installed in {prefix}. "
+                "Nothing was changed."
+            )
+        elif len(names) < 5:
+            joined = ", ".join(_package_spec_str(name) for name in names)
+            summary = f"{joined} aren't installed in {prefix}. Nothing was changed."
+        else:
+            summary = (
+                f"Many packages aren't installed in {prefix}. Nothing was changed."
+            )
+        cause = (
+            "conda can only act on packages that are already installed "
+            "in the target environment."
+        )
 
         # We call CondaError directly here because PackagesNotFoundError decides
         # the behaviour based on channel_urls, but this is a case of the package(s)
@@ -967,6 +1031,30 @@ class PackageNotInstalledError(PackagesNotFoundError):
             packages_formatted=dashlist(package_name)
             if not isinstance(package_name, str)
             else "",
+            guidance={
+                "summary": summary,
+                "cause": cause,
+                "hints": [
+                    {
+                        "text": (
+                            "List the packages installed there:\n"
+                            f"      conda list -p {quote_for_shell(str(prefix))}"
+                        ),
+                        "hint_code": "check_prefix_contents",
+                    },
+                    {
+                        "text": (
+                            "Confirm this is the environment you meant to target:\n"
+                            "      conda info --envs"
+                        ),
+                        "hint_code": "check_target_prefix",
+                    },
+                    {
+                        "text": "Double-check the spelling of the package name.",
+                        "hint_code": "check_package_name",
+                    },
+                ],
+            },
         )
 
 
@@ -987,7 +1075,9 @@ class PackagesNotFoundInPrefixError(PackageNotInstalledError):
 
 class NoChannelsConfiguredError(CondaError):
     def __init__(self, packages: Iterable[str] = ()):
+        packages = tuple(packages)
         packages_str = ", ".join(packages) if packages else "the requested packages"
+        packages_command = " ".join(packages) if packages else "<package>"
 
         message = dals(
             """
@@ -998,7 +1088,7 @@ class NoChannelsConfiguredError(CondaError):
             To fix this issue, you may do one of the following:
 
               1. Add a channel for this command:
-                 conda install -c <your-channel> %(packages_str)s
+                 conda install -c <your-channel> %(packages_command)s
 
               2. Configure channels permanently:
                  conda config --append channels <your-channel>
@@ -1010,10 +1100,40 @@ class NoChannelsConfiguredError(CondaError):
             """
         )
 
+        if packages:
+            summary = (
+                f"conda needs at least one channel for {', '.join(packages)}, "
+                "and none are configured."
+            )
+        else:
+            summary = "conda needs at least one channel, and none are configured."
+
         super().__init__(
             message,
             packages=list(packages),
             packages_str=packages_str,
+            packages_command=packages_command,
+            guidance={
+                "summary": summary,
+                "cause": "A channel tells conda where to find package metadata.",
+                "hints": [
+                    {
+                        "text": (
+                            "Configure a channel for future commands:\n"
+                            "      conda config --append channels <channel>"
+                        ),
+                        "hint_code": "configure_channels_permanently",
+                    },
+                    {
+                        "text": (
+                            "Add a channel for this command:\n"
+                            "      conda install -c <channel> "
+                            f"{' '.join(packages) if packages else '<package>'}"
+                        ),
+                        "hint_code": "add_channel_for_command",
+                    },
+                ],
+            },
         )
 
 
