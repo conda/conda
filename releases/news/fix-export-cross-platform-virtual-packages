@@ -1,0 +1,3 @@
+### Bug fixes
+
+* Supply target-platform virtual package defaults (e.g. `__glibc`, `__linux`, `__osx`, `__win`) and suppress host-only `__cuda` detection during cross-platform `conda export` solves while preserving explicit user overrides.
