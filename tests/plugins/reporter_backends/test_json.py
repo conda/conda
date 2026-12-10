@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: BSD-3-Clause
 import pytest
 
+from conda.base.context import context, reset_context
 from conda.common.serialize import json
 from conda.plugins.reporter_backends.events import (
     DetailViewEvent,
@@ -33,12 +34,18 @@ def test_json_handler():
     test_str = "a string value"
     json_handler_object = JSONReporterRenderer()
 
-    assert json_handler_object.detail_view(test_data) == json.dumps(test_data)
-    assert json_handler_object.envs_list(test_envs) == json.dumps({"envs": test_envs})
-    assert json_handler_object.envs_list(test_envs_dict) == json.dumps(
-        {"envs": test_envs}
-    )
-    assert json_handler_object.render(test_str) == json.dumps(test_str)
+    with pytest.deprecated_call():
+        assert json_handler_object.detail_view(test_data) == json.dumps(test_data)
+    with pytest.deprecated_call():
+        assert json_handler_object.envs_list(test_envs) == json.dumps(
+            {"envs": test_envs}
+        )
+    with pytest.deprecated_call():
+        assert json_handler_object.envs_list(test_envs_dict) == json.dumps(
+            {"envs": test_envs}
+        )
+    with pytest.deprecated_call():
+        assert json_handler_object.render(test_str) == json.dumps(test_str)
 
 
 def test_json_progress_bar_enabled(mocker):
@@ -101,7 +108,8 @@ def test_handle_detail_view_matches_legacy(capsys):
 
     renderer.handle(DetailViewEvent(data=data))
 
-    assert capsys.readouterr().out == renderer.detail_view(data)
+    with pytest.deprecated_call():
+        assert capsys.readouterr().out == renderer.detail_view(data)
 
 
 def test_handle_envs_list_matches_legacy(capsys):
@@ -110,7 +118,8 @@ def test_handle_envs_list_matches_legacy(capsys):
 
     renderer.handle(EnvsListEvent(prefixes=prefixes))
 
-    assert capsys.readouterr().out == renderer.envs_list(list(prefixes))
+    with pytest.deprecated_call():
+        assert capsys.readouterr().out == renderer.envs_list(list(prefixes))
 
 
 def test_handle_spinner_events_are_silent(capsys):
@@ -122,7 +131,17 @@ def test_handle_spinner_events_are_silent(capsys):
     assert capsys.readouterr().out == ""
 
 
-def test_handle_fetch_events_match_legacy_progress_bar(mocker):
+def set_json_context(monkeypatch) -> None:
+    """Pin the context flags the JSON renderer reads, ignoring ambient state."""
+    monkeypatch.setenv("CONDA_QUIET", "false")
+    monkeypatch.setenv("CONDA_VERBOSITY", "0")
+    reset_context()
+
+
+def test_handle_fetch_events_match_legacy_progress_bar(mocker, monkeypatch):
+    set_json_context(monkeypatch)
+    mocker.patch("conda.plugins.reporter_backends.json.is_tty", return_value=True)
+    mocker.patch("conda.plugins.reporter_backends.json.term_dumb", return_value=False)
     mock_stdout = mocker.patch("conda.plugins.reporter_backends.json.sys.stdout")
     renderer = JSONReporterRenderer()
 
@@ -135,7 +154,8 @@ def test_handle_fetch_events_match_legacy_progress_bar(mocker):
     renderer.handle(FetchSectionEndEvent(success=True))
 
     legacy_stdout = mocker.patch("conda.plugins.reporter_backends.json.sys.stdout")
-    bar = JSONReporterRenderer().progress_bar("numpy-1.0")
+    with pytest.deprecated_call():
+        bar = JSONReporterRenderer().progress_bar("numpy-1.0")
     bar.update_to(0.3)
     bar.finish()
     bar.refresh()
@@ -146,6 +166,8 @@ def test_handle_fetch_events_match_legacy_progress_bar(mocker):
 
 
 def test_handle_fetch_task_end_failure_does_not_finish_bar(mocker):
+    mocker.patch("conda.plugins.reporter_backends.json.is_tty", return_value=True)
+    mocker.patch("conda.plugins.reporter_backends.json.term_dumb", return_value=False)
     mock_stdout = mocker.patch("conda.plugins.reporter_backends.json.sys.stdout")
     renderer = JSONReporterRenderer()
     renderer.handle(FetchTaskStartEvent(task_id=1, name="n", version="1"))
@@ -165,7 +187,12 @@ def test_handle_fetch_events_for_unknown_task_are_ignored(mocker):
     mock_stdout.write.assert_not_called()
 
 
-def test_handle_fetch_task_start_without_name_has_empty_description(mocker):
+def test_handle_fetch_task_start_without_name_has_empty_description(
+    mocker, monkeypatch
+):
+    set_json_context(monkeypatch)
+    mocker.patch("conda.plugins.reporter_backends.json.is_tty", return_value=True)
+    mocker.patch("conda.plugins.reporter_backends.json.term_dumb", return_value=False)
     mock_stdout = mocker.patch("conda.plugins.reporter_backends.json.sys.stdout")
     renderer = JSONReporterRenderer()
 
@@ -183,3 +210,26 @@ def test_handle_unknown_event_is_ignored(capsys):
     JSONReporterRenderer().handle(Event())
 
     assert capsys.readouterr().out == ""
+
+
+@pytest.mark.parametrize(
+    "tty,quiet",
+    [(False, False), (True, True), (False, True)],
+)
+def test_handle_fetch_events_silent_when_quiet_or_not_tty(
+    mocker, monkeypatch, tty, quiet
+):
+    mocker.patch("conda.plugins.reporter_backends.json.is_tty", return_value=tty)
+    mocker.patch("conda.plugins.reporter_backends.json.term_dumb", return_value=False)
+    monkeypatch.setattr(context, "_quiet", quiet, raising=False)
+    mocker.patch.object(type(context), "quiet", quiet)
+    mock_stdout = mocker.patch("conda.plugins.reporter_backends.json.sys.stdout")
+    renderer = JSONReporterRenderer()
+
+    renderer.handle(FetchSectionStartEvent())
+    renderer.handle(FetchTaskStartEvent(task_id=1, name="numpy", version="1.0"))
+    renderer.handle(FetchTaskProgressEvent(task_id=1, fraction=0.3))
+    renderer.handle(FetchTaskEndEvent(task_id=1, success=True))
+    renderer.handle(FetchSectionEndEvent(success=True))
+
+    mock_stdout.write.assert_not_called()
