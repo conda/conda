@@ -1950,7 +1950,9 @@ class Context(Configuration):
                 """
                 Compile Python bytecode files for noarch Python packages during installation.
                 Disable this when startup-time bytecode compilation is preferable to
-                install-time compilation.
+                install-time compilation. Python can only cache the bytecode later if the
+                user running it can write to the environment. Otherwise it recompiles on
+                every start.
                 """
             ),
             export_platforms=dals(

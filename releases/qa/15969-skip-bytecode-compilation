@@ -2,7 +2,7 @@
 Skip Python bytecode compilation during package installation
 
 ### Why
-Skipping compilation should leave an installed noarch Python package ready to import. Check that the CLI flag and configuration setting work during real transactions, and that the default still creates bytecode.
+Skipping compilation should leave an installed noarch Python package ready to import, and removing it should leave nothing behind. Pytest covers the CLI flag with a local test package. Check the flag and the environment setting against a real `conda-forge` package.
 
 ### Platforms
 - [ ] Windows
@@ -12,92 +12,63 @@ Skipping compilation should leave an installed noarch Python package ready to im
 ### Prerequisites
 - A conda build containing #16352 and network access to `conda-forge`.
 - Unset `CONDARC`, `CONDA_COMPILE_PYC`, `PYTHONDONTWRITEBYTECODE`, and `PYTHONPYCACHEPREFIX` for this shell.
-- Confirm that `conda config --show compile_pyc` reports `true` in that shell.
-- No existing environments named `qa-pyc-default`, `qa-pyc-create`, `qa-pyc-install`, `qa-pyc-update`, or `qa-pyc-config`.
+- Confirm that `conda config --show compile_pyc` reports `compile_pyc: True` in that shell.
+- No existing environment named `qa-pyc`.
 
 ### Steps
-1. Use this command whenever a step asks for a cache check. Replace `ENV` with the environment name. It checks Six's source and bytecode files without importing Six or loading site startup hooks.
+1. Use this command whenever a step asks for a cache check. It checks Six's source and bytecode files without importing Six or loading site startup hooks.
 
    ```console
-   conda run --name ENV python -I -S -c "import importlib.util, pathlib, sysconfig; source = pathlib.Path(sysconfig.get_path('purelib')) / 'six.py'; print(source.is_file(), pathlib.Path(importlib.util.cache_from_source(str(source))).is_file())"
+   conda run --name qa-pyc python -I -S -c "import importlib.util, pathlib, sysconfig; source = pathlib.Path(sysconfig.get_path('purelib')) / 'six.py'; print(source.is_file(), pathlib.Path(importlib.util.cache_from_source(str(source))).is_file())"
    ```
 
-   `True True` means both files exist. `True False` means the source exists without bytecode. Do not import Six before the requested cache checks.
+   `True True` means both files exist. `True False` means the source exists without bytecode. `False False` means neither exists. Do not import Six before the requested cache checks.
 
-2. Create an environment with compilation enabled by default.
+2. Create an environment with compilation disabled by the CLI flag.
 
    ```console
-   conda create --yes --name qa-pyc-default --no-default-packages --override-channels --channel conda-forge python=3.13 six=1.17.0
+   conda create --yes --name qa-pyc --no-default-packages --override-channels --channel conda-forge --no-compile-pyc python=3.13 six=1.17.0
    ```
 
-   Check `qa-pyc-default`. Expect `True True`.
+   Run the cache check. Expect `True False`.
 
-3. Disable compilation during environment creation.
+3. Import Six, then repeat the cache check.
 
    ```console
-   conda create --yes --name qa-pyc-create --no-default-packages --override-channels --channel conda-forge --no-compile-pyc python=3.13 six=1.17.0
+   conda run --name qa-pyc python -I -c "import six; print(six.__version__)"
    ```
 
-   Check `qa-pyc-create`. Expect `True False`. Import Six, then repeat the cache check.
+   Expect version `1.17.0`, a successful exit, and `True True`.
+
+4. Remove Six, then repeat the cache check.
 
    ```console
-   conda run --name qa-pyc-create python -I -c "import six; print(six.__version__)"
+   conda remove --yes --name qa-pyc six
    ```
 
-   Expect version `1.17.0`, a successful exit, and `True True` after the import.
+   Expect `False False`.
 
-4. Disable compilation when installing into an existing environment.
+5. Disable compilation through the environment's configuration, then install Six without the CLI flag.
 
    ```console
-   conda create --yes --name qa-pyc-install --no-default-packages --override-channels --channel conda-forge python=3.13
-   conda install --yes --name qa-pyc-install --override-channels --channel conda-forge --no-compile-pyc six=1.17.0
+   conda config --name qa-pyc --set compile_pyc false
+   conda config --name qa-pyc --show compile_pyc
+   conda install --yes --name qa-pyc --override-channels --channel conda-forge six=1.17.0
    ```
 
-   Check `qa-pyc-install`. Expect `True False`.
+   Confirm that the setting is `False`. Run the cache check and expect `True False`. This configuration change applies only to the disposable environment.
 
-5. Install an older version without bytecode, then update it with compilation disabled.
-
-   ```console
-   conda create --yes --name qa-pyc-update --no-default-packages --override-channels --channel conda-forge --no-compile-pyc python=3.13 six=1.16.0
-   conda list --name qa-pyc-update six
-   ```
-
-   Confirm version `1.16.0` and check `qa-pyc-update`. Expect `True False` before updating.
+6. Remove the test environment.
 
    ```console
-   conda update --yes --name qa-pyc-update --override-channels --channel conda-forge --no-compile-pyc six
-   conda list --name qa-pyc-update six
-   ```
-
-   Confirm that Six changed to a newer version. A no-op update does not complete this check. Check `qa-pyc-update` again and expect `True False`.
-
-6. Disable compilation through the target environment's configuration, without the CLI flag.
-
-   ```console
-   conda create --yes --name qa-pyc-config --no-default-packages --override-channels --channel conda-forge python=3.13
-   conda config --name qa-pyc-config --set compile_pyc false
-   conda config --name qa-pyc-config --show compile_pyc
-   conda install --yes --name qa-pyc-config --override-channels --channel conda-forge six=1.17.0
-   ```
-
-   Confirm that the setting is `false`. Check `qa-pyc-config` and expect `True False`. This configuration change applies only to the disposable environment.
-
-7. Remove the test environments.
-
-   ```console
-   conda env remove --yes --name qa-pyc-default
-   conda env remove --yes --name qa-pyc-create
-   conda env remove --yes --name qa-pyc-install
-   conda env remove --yes --name qa-pyc-update
-   conda env remove --yes --name qa-pyc-config
+   conda env remove --yes --name qa-pyc
    ```
 
 ### Pass criteria
-- Every transaction succeeds, and the update installs a newer version of Six.
-- The default installation creates Six's bytecode before its first import.
-- The CLI flag skips compilation during creation, installation, and update.
-- The environment configuration skips compilation without the CLI flag.
+- Every transaction succeeds.
+- The CLI flag and the environment configuration each skip compilation.
 - Importing Six after skipped compilation succeeds and creates its bytecode.
+- Removing Six also removes the bytecode that the import created.
 
 ### Out of scope / notes
-Inspect only Six's bytecode. Python and other packages may already contain `.pyc` files. This is a release smoke check of package transactions and the first import. Parser, configuration, action selection, and compiler worker-count checks remain in pytest. Installation speed is not a pass criterion.
+Inspect only Six's bytecode. Python and other packages may already contain `.pyc` files. Default compilation, the flag on `install` and `update`, and the parser, configuration, action selection, and compiler worker-count checks remain in pytest. Installation speed is not a pass criterion.
