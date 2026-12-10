@@ -507,14 +507,6 @@ class ConfigurationFile:
                 self._read_state = (path.absolute(), *state)
                 return
 
-            def source_changed() -> bool:
-                current_target, current_text, current_metadata = _read_file(path)
-                return state != (
-                    current_target,
-                    current_text,
-                    _file_version(current_metadata),
-                )
-
             parent_metadata = target.parent.stat()
             lock_path = target.with_name(f"{target.name}.lock")
             with _write_lock, ExitStack() as stack:
@@ -536,19 +528,26 @@ class ConfigurationFile:
                     stack.enter_context(lock(lock_file, required=True))
                     lock_metadata = os.fstat(lock_file.fileno())
 
-                def paths_changed() -> bool:
+                def changed() -> bool:
                     try:
-                        return not (
+                        if not (
                             os.path.samestat(parent_metadata, target.parent.stat())
                             and (
                                 lock_metadata is None
                                 or os.path.samestat(lock_metadata, lock_path.lstat())
                             )
-                        )
+                        ):
+                            return True
                     except FileNotFoundError:
                         return True
+                    current_target, current_text, current_metadata = _read_file(path)
+                    return state != (
+                        current_target,
+                        current_text,
+                        _file_version(current_metadata),
+                    )
 
-                if paths_changed() or source_changed():
+                if changed():
                     raise conflict("while waiting to write")
                 if metadata is not None:
                     write_fd = os.open(target, os.O_WRONLY)
@@ -575,7 +574,7 @@ class ConfigurationFile:
                     # A writable file can live in a directory that forbids replacement.
                     # Preserve that behavior, with best-effort recovery on write errors.
                     stream = locked_source
-                    if paths_changed() or source_changed():
+                    if changed():
                         raise conflict("while writing")
                     original = stream.read()
                     content = text.replace("\n", os.linesep).encode(
@@ -623,7 +622,7 @@ class ConfigurationFile:
                             ) != (metadata.st_uid, metadata.st_gid):
                                 os.chown(temporary, metadata.st_uid, metadata.st_gid)
                         copystat(target, temporary)
-                        if source_changed():
+                        if changed():
                             raise conflict("while writing")
                     stream.write(text)
                     stream.flush()
@@ -644,8 +643,7 @@ class ConfigurationFile:
                 staged_metadata = closed_metadata
                 with temporary.open() as staged:
                     if (
-                        paths_changed()
-                        or source_changed()
+                        changed()
                         or not os.path.samestat(staged_metadata, temporary.lstat())
                         or _file_version(os.fstat(staged.fileno()))
                         != _file_version(staged_metadata)
