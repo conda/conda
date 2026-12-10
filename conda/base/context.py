@@ -559,6 +559,7 @@ class Context(Configuration):
         aliases=("error_upload_url",),
     )
     force = ParameterLoader(PrimitiveParameter(False))
+    accessible_colors = ParameterLoader(PrimitiveParameter(False))
     json = ParameterLoader(PrimitiveParameter(False))
     _console = ParameterLoader(
         PrimitiveParameter(DEFAULT_CONSOLE_REPORTER_BACKEND, element_type=str),
@@ -1593,6 +1594,7 @@ class Context(Configuration):
             "env_prompt",
             "json",
             "console",
+            "accessible_colors",
             "notify_outdated_conda",
             "quiet",
             "report_errors",
@@ -2297,6 +2299,12 @@ class Context(Configuration):
                 f"""
                 Configure different backends to be used while rendering normal console output.
                 Defaults to "{DEFAULT_CONSOLE_REPORTER_BACKEND}".
+                """
+            ),
+            accessible_colors=dals(
+                """
+                Limit color output to the standard 4-bit (16-color) ANSI palette,
+                regardless of terminal capabilities. Defaults to False.
                 """
             ),
             override_virtual_packages=dals(

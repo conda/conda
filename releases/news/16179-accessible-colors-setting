@@ -1,0 +1,19 @@
+### Enhancements
+
+* Add the `accessible_colors` setting to limit terminal color output to the standard 4-bit (16-color) ANSI palette, independent of terminal capabilities and the console reporter backend. (#16179 via #17081)
+
+### Bug fixes
+
+* <news item>
+
+### Deprecations
+
+* <news item>
+
+### Docs
+
+* Document the `accessible_colors` setting in the user guide and the `accessible_colors` guidance for reporter backends in the developer guide. (#16179 via #17081)
+
+### Other
+
+* <news item>
