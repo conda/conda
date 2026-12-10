@@ -497,6 +497,14 @@ def record(
     )
 
 
+def add_package_cache_record(pkgs_dir: Path, record: PackageRecord) -> None:
+    """Write an extracted package with ``info/index.json`` into a package cache."""
+    info = pkgs_dir / f"{record.name}-{record.version}-{record.build}" / "info"
+    info.mkdir(parents=True)
+    for filename in ("index.json", "repodata_record.json"):
+        (info / filename).write_text(json.dumps(record.dump()))
+
+
 def _get_solver_base(
     channel_id,
     tmpdir,
