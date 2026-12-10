@@ -877,7 +877,12 @@ def test_config_file_context_manager_exception(tmp_path: Path) -> None:
     [
         ("remove", "beta", ("alpha  #!top", "gamma  #!bottom")),
         ("append", "alpha", ("beta  # middle", "gamma  #!bottom", "alpha  #!top")),
-        ("prepend", "gamma", ("gamma  #!bottom", "alpha  #!top", "beta  # middle")),
+        (
+            "append",
+            "delta",
+            ("alpha  #!top", "beta  # middle", "gamma  #!bottom", "delta"),
+        ),
+        ("prepend", "beta", ("beta  # middle", "alpha  #!top", "gamma  #!bottom")),
     ],
 )
 def test_sequence_edits_preserve_item_comments(
@@ -886,6 +891,7 @@ def test_sequence_edits_preserve_item_comments(
     path = tmp_path / ".condarc"
     path.write_text(
         "channels:\n  - alpha  #!top\n  - beta  # middle\n  - gamma  #!bottom\n"
+        "\n# next key\nchangeps1: false\n"
     )
     config = ConfigurationFile(path)
 
@@ -895,31 +901,10 @@ def test_sequence_edits_preserve_item_comments(
         config.add("channels", item, prepend=operation == "prepend")
     config.write()
 
-    assert path.read_text() == "channels:\n" + "".join(
-        f"  - {entry}\n" for entry in expected
-    )
-
-
-def test_append_keeps_lines_after_sequence(tmp_path: Path) -> None:
-    path = tmp_path / ".condarc"
-    path.write_text(
-        "channels:\n"
-        "  - defaults  # fallback\n"
-        "\n"
-        "# strict please\n"
-        "channel_priority: strict\n"
-    )
-    config = ConfigurationFile(path)
-    config.add("channels", "conda-forge")
-    config.write()
-
     assert path.read_text() == (
         "channels:\n"
-        "  - defaults  # fallback\n"
-        "  - conda-forge\n"
-        "\n"
-        "# strict please\n"
-        "channel_priority: strict\n"
+        + "".join(f"  - {entry}\n" for entry in expected)
+        + "\n# next key\nchangeps1: false\n"
     )
 
 
