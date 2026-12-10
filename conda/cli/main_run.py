@@ -157,6 +157,7 @@ def execute(args: Namespace, parser: ArgumentParser) -> int:
         path=args.cwd,
         raise_on_error=False,
         capture_output=not args.no_capture_output,
+        forward_signals=True,
     )
 
     # display stdout/stderr if it was captured
@@ -181,4 +182,7 @@ def execute(args: Namespace, parser: ArgumentParser) -> int:
         log = getLogger(__name__)
         log.warning("CONDA_TEST_SAVE_TEMPS :: retaining main_run script %s", script)
 
+    if response.rc < 0:
+        # the command was terminated by a signal, follow the shell convention
+        return 128 - response.rc
     return response.rc

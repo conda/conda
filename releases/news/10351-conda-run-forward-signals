@@ -1,0 +1,20 @@
+### Enhancements
+
+* <news item>
+
+### Bug fixes
+
+* Forward interrupt signals (`SIGINT`, `SIGTERM`, etc.) that `conda run` receives to the process group of the command it runs, so that the command is not left running after `conda run` exits. (#10351, #11420 via #15429)
+* Return the conventional `128 + N` exit code from `conda run` when the command is terminated by signal `N`. (#15429)
+
+### Deprecations
+
+* <news item>
+
+### Docs
+
+* <news item>
+
+### Other
+
+* <news item>
