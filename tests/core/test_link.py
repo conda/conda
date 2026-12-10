@@ -54,6 +54,47 @@ def test_make_unlink_actions_uses_prefix_record_json_filename_for_conda_meta():
     )
 
 
+def test_make_unlink_actions_removes_bytecode_python_cached_later(tmp_path: Path):
+    site_packages = "lib/python3.13/site-packages"
+    cache_dir = tmp_path / site_packages / "__pycache__"
+    cache_dir.mkdir(parents=True)
+    for name in (
+        "six.cpython-313.pyc",
+        "six.cpython-313.opt-1.pyc",
+        "other.cpython-313.pyc",
+    ):
+        (cache_dir / name).touch()
+    prefix_record = PrefixRecord(
+        name="six",
+        version="1.17.0",
+        build="pyhe01879c_1",
+        build_number=1,
+        channel="https://example.com/noarch",
+        subdir="noarch",
+        fn="six-1.17.0-pyhe01879c_1.conda",
+        url="https://example.com/noarch/six-1.17.0-pyhe01879c_1.conda",
+        extracted_package_dir="/pkgs/six-1.17.0-pyhe01879c_1",
+        files=(
+            f"{site_packages}/six.py",
+            f"{site_packages}/__pycache__/six.cpython-313.pyc",
+        ),
+    )
+
+    actions = link.make_unlink_actions({}, str(tmp_path), prefix_record)
+
+    # other.cpython-313.pyc belongs to another package and must stay
+    assert [
+        action.target_short_path
+        for action in actions
+        if action.link_type != LinkType.directory
+    ] == [
+        f"{site_packages}/six.py",
+        f"{site_packages}/__pycache__/six.cpython-313.pyc",
+        f"{site_packages}/__pycache__/six.cpython-313.opt-1.pyc",
+        "conda-meta/six-1.17.0-pyhe01879c_1.json",
+    ]
+
+
 def test_calculate_change_report_revised_variant():
     """
     Test to ensure that the change report will categorize a change in variant as
