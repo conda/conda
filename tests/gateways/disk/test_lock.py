@@ -92,7 +92,7 @@ def _required_lock_worker(path, connection):
 def test_required_lock_coordinates_processes(tmp_path: Path):
     from multiprocessing import get_context
 
-    multiprocessing = get_context("spawn" if on_win else "fork")
+    multiprocessing = get_context("spawn")
     parent, child = multiprocessing.Pipe()
     path = tmp_path / "lock"
     process = multiprocessing.Process(target=_required_lock_worker, args=(path, child))
