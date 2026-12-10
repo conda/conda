@@ -7,14 +7,18 @@ import os
 import sys
 from logging import getLogger
 from os.path import basename, dirname, getsize, isdir, isfile, join, lexists
+from pathlib import Path
+from shutil import copyfile, copytree
+from stat import S_IMODE
 from typing import TYPE_CHECKING
 from uuid import uuid4
 
 import pytest
 
+from conda import CondaMultiError
 from conda.auxlib.collection import AttrDict
 from conda.auxlib.ish import dals
-from conda.base.context import context
+from conda.base.context import context, reset_context
 from conda.common.compat import on_win
 from conda.common.iterators import groupby_to_dict as groupby
 from conda.common.path import (
@@ -26,7 +30,10 @@ from conda.common.path import (
     pyc_path,
     win_path_ok,
 )
+from conda.core import path_actions
+from conda.core.link import ActionGroup, UnlinkLinkTransaction
 from conda.core.path_actions import (
+    BulkClonePathAction,
     CompileMultiPycAction,
     CreatePythonEntryPointAction,
     LinkPathAction,
@@ -49,7 +56,6 @@ from conda.models.records import PackageRecord, PathDataV1, PathsData
 
 if TYPE_CHECKING:
     from collections.abc import Callable
-    from pathlib import Path
 
     from pytest_mock import MockerFixture
 
@@ -63,6 +69,26 @@ def make_test_file(target_dir: Path) -> str:
     path = target_dir / uuid4().hex
     path.write_text(uuid4().hex)
     return str(path)
+
+
+def make_copy_action(package_info, prefix: Path, short_path: str):
+    source_path = Path(package_info.extracted_package_dir) / short_path
+    source_path_data = PathDataV1(
+        _path=short_path,
+        path_type=PathEnum.hardlink,
+        sha256=compute_sum(source_path, "sha256"),
+        size_in_bytes=getsize(source_path),
+    )
+    return LinkPathAction(
+        {},
+        package_info,
+        package_info.extracted_package_dir,
+        short_path,
+        prefix,
+        short_path,
+        LinkType.copy,
+        source_path_data,
+    )
 
 
 def load_python_file(py_file_full_path):
@@ -712,6 +738,296 @@ def test_create_python_entry_point_windows_exe_action_uses_conda_launchers(
         axn.execute()
         assert axn.prefix_path_data.sha256 == digest
         assert (target_prefix / "Scripts/command.exe").read_bytes() == b"launcher"
+
+
+def test_BulkClonePathAction_clones_missing_subtree_and_preserves_directory_state(
+    monkeypatch: pytest.MonkeyPatch, prefix: Path, pkgs_dir: Path
+):
+    package_dir = pkgs_dir / "package"
+    source_dir = package_dir / "lib/python3.12/site-packages/demo"
+    source_dir.mkdir(parents=True)
+    for name in ("one.py", "two.py"):
+        (source_dir / name).write_text("contents")
+    source_dir.chmod(0o700)
+    os.utime(source_dir, (1_600_000_000, 1_600_000_000))
+
+    site_packages = prefix / "lib/python3.12/site-packages"
+    site_packages.mkdir(parents=True)
+    (site_packages / "existing.py").write_text("existing")
+    control = site_packages / "control"
+    control.mkdir()
+    expected_mode = S_IMODE(control.stat().st_mode)
+    control.rmdir()
+
+    package_info = AttrDict(extracted_package_dir=str(package_dir))
+    directory_action = LinkPathAction(
+        {},
+        package_info,
+        None,
+        None,
+        prefix,
+        "lib/python3.12/site-packages/demo",
+        LinkType.directory,
+        None,
+    )
+    file_actions = tuple(
+        make_copy_action(
+            package_info, prefix, f"lib/python3.12/site-packages/demo/{name}"
+        )
+        for name in ("one.py", "two.py")
+    )
+    clone_calls = []
+
+    def clone_directory(source, target):
+        clone_calls.append((source, target))
+        copytree(source, target)
+        return True
+
+    monkeypatch.setattr("conda.core.path_actions.clone_directory", clone_directory)
+    action = BulkClonePathAction(directory_action, *file_actions)
+    action.verify()
+    action.execute()
+
+    target_dir = site_packages / "demo"
+    assert clone_calls == [(str(source_dir), str(target_dir))]
+    assert S_IMODE(target_dir.stat().st_mode) == expected_mode
+    assert target_dir.stat().st_mtime > 1_600_000_000
+    assert all(file_action._execute_successful for file_action in file_actions)
+    for file_action in file_actions:
+        assert file_action.prefix_path_data is not None
+        assert file_action.prefix_path_data.path == file_action.target_short_path
+        assert file_action.prefix_path_data.sha256_in_prefix == compute_sum(
+            file_action.target_full_path, "sha256"
+        )
+
+    action.reverse()
+    assert not target_dir.exists()
+    assert (site_packages / "existing.py").exists()
+
+
+def test_BulkClonePathAction_reprocesses_prefix_files(
+    monkeypatch: pytest.MonkeyPatch, prefix: Path, pkgs_dir: Path
+):
+    placeholder = "/opt/anaconda1anaconda2anaconda3"
+    package_dir = pkgs_dir / "package"
+    source_dir = package_dir / "bin"
+    source_dir.mkdir(parents=True)
+    (source_dir / "plain").write_text("plain")
+    tool = source_dir / "tool"
+    tool.write_text(f"prefix={placeholder}\n")
+    package_info = AttrDict(
+        extracted_package_dir=str(package_dir),
+        repodata_record=AttrDict(subdir="osx-64"),
+    )
+    plain_action = make_copy_action(package_info, prefix, "bin/plain")
+    source_path_data = PathDataV1(
+        _path="bin/tool",
+        path_type=PathEnum.hardlink,
+        prefix_placeholder=placeholder,
+        file_mode=FileMode.text,
+        sha256=compute_sum(tool, "sha256"),
+        size_in_bytes=getsize(tool),
+    )
+    replace_action = PrefixReplaceLinkAction(
+        {"temp_dir": str(pkgs_dir / "transaction-temp")},
+        package_info,
+        str(package_dir),
+        "bin/tool",
+        str(prefix),
+        "bin/tool",
+        LinkType.copy,
+        placeholder,
+        FileMode.text,
+        source_path_data,
+    )
+    monkeypatch.setattr(
+        "conda.core.path_actions.clone_directory",
+        lambda source, target: copytree(source, target) is not None,
+    )
+
+    action = BulkClonePathAction(plain_action, replace_action)
+    action.verify()
+    action.execute()
+
+    installed = (prefix / "bin/tool").read_text()
+    assert placeholder not in installed
+    assert str(prefix) in installed
+
+
+def test_BulkClonePathAction_rejects_untracked_source_files(
+    monkeypatch: pytest.MonkeyPatch, prefix: Path, pkgs_dir: Path
+):
+    package_dir = pkgs_dir / "package"
+    source_dir = package_dir / "lib/demo"
+    source_dir.mkdir(parents=True)
+    (source_dir / "tracked.py").write_text("tracked")
+    (source_dir / "untracked.py").write_text("untracked")
+    package_info = AttrDict(extracted_package_dir=str(package_dir))
+    directory_action = LinkPathAction(
+        {},
+        package_info,
+        None,
+        None,
+        prefix,
+        "lib/demo",
+        LinkType.directory,
+        None,
+    )
+    file_action = make_copy_action(package_info, prefix, "lib/demo/tracked.py")
+
+    monkeypatch.setattr(
+        "conda.core.path_actions.clone_directory",
+        lambda *args: pytest.fail("an untracked file must block directory cloning"),
+    )
+
+    def create_file(source, target, link_type, force=False):
+        if link_type == LinkType.directory:
+            Path(target).mkdir(parents=True, exist_ok=True)
+            return
+        Path(target).parent.mkdir(parents=True, exist_ok=True)
+        copyfile(source, target)
+
+    monkeypatch.setattr("conda.core.path_actions.create_link", create_file)
+    action = BulkClonePathAction(directory_action, file_action)
+    action.verify()
+    action.execute()
+
+    assert (prefix / "lib/demo/tracked.py").read_text() == "tracked"
+    assert not (prefix / "lib/demo/untracked.py").exists()
+
+
+@pytest.mark.skipif(on_win, reason="backslashes separate directories on Windows")
+@pytest.mark.parametrize("bulk_clone", [False, True], ids=["per-file", "bulk"])
+@pytest.mark.parametrize(
+    "short_path, alias_path",
+    [(r"lib\site.py", "lib/site.py"), (r"lib\demo/site.py", "lib/demo/site.py")],
+    ids=["filename", "directory"],
+)
+def test_BulkClonePathAction_preserves_literal_backslashes(
+    mocker: MockerFixture,
+    prefix: Path,
+    pkgs_dir: Path,
+    bulk_clone: bool,
+    short_path: str,
+    alias_path: str,
+):
+    package_dir = pkgs_dir / "package"
+    source = package_dir / short_path
+    source.parent.mkdir(parents=True)
+    source.write_text("tracked")
+    alias = package_dir / alias_path
+    alias.parent.mkdir(parents=True)
+    alias.write_text("untracked")
+    package_info = AttrDict(extracted_package_dir=str(package_dir))
+    file_action = make_copy_action(package_info, prefix, short_path)
+    actions = (
+        *LinkPathAction.create_directory_actions(
+            {}, package_info, prefix, LinkType.copy, (file_action,)
+        ),
+        file_action,
+    )
+
+    def clone_directory(source, target):
+        if not isdir(source) or lexists(target):
+            return False
+        copytree(source, target)
+        return True
+
+    mocker.patch("conda.core.path_actions.clone_directory", side_effect=clone_directory)
+    if bulk_clone:
+        actions = (BulkClonePathAction(*actions),)
+    for action in actions:
+        action.verify()
+        action.execute()
+
+    assert {
+        path.relative_to(prefix).as_posix(): path.read_text()
+        for path in prefix.rglob("*")
+        if path.is_file()
+    } == {short_path: "tracked"}
+
+
+@pytest.mark.parametrize("failure", ["clone_directory", "chmod", "touch", "cleanup"])
+def test_BulkClonePathAction_rolls_back_earlier_subtrees_on_failure(
+    monkeypatch: pytest.MonkeyPatch,
+    mocker: MockerFixture,
+    prefix: Path,
+    pkgs_dir: Path,
+    failure: str,
+):
+    monkeypatch.setenv("CONDA_ROLLBACK_ENABLED", "true")
+    reset_context()
+    package_dir = pkgs_dir / "package"
+    for directory in ("first", "second"):
+        source = package_dir / directory / "file"
+        source.parent.mkdir(parents=True)
+        source.write_text("new")
+    existing = prefix / "existing"
+    existing.write_text("keep")
+    package_info = PackageInfo(
+        extracted_package_dir=str(package_dir),
+        package_tarball_full_path=str(pkgs_dir / "demo-1-0.tar.bz2"),
+        channel=Channel("defaults"),
+        repodata_record=PackageRecord(
+            name="demo", version="1", build="0", build_number=0
+        ),
+        url="https://example.com/demo-1-0.tar.bz2",
+        paths_data=PathsData(paths_version=1, paths=()),
+    )
+    action = BulkClonePathAction(
+        *(
+            make_copy_action(package_info, prefix, f"{name}/file")
+            for name in ("first", "second")
+        )
+    )
+    action.verify()
+    injected_error = OSError("injected clone failure")
+    cloned_directories = set()
+
+    def clone_directory(source, target):
+        if not isdir(source) or lexists(target):
+            return False
+        if failure == "clone_directory" and Path(target).name == "second":
+            assert (prefix / "first/file").is_file()
+            raise injected_error
+        copytree(source, target)
+        cloned_directories.add(Path(target))
+        return True
+
+    mocker.patch("conda.core.path_actions.clone_directory", side_effect=clone_directory)
+    if failure != "clone_directory":
+        original = os.chmod if failure == "chmod" else path_actions.touch
+
+        def fail_after_clone(path, *args, **kwargs):
+            # Let copytree finish its own chmod calls before injecting a failure.
+            if Path(path) == prefix / "second" and Path(path) in cloned_directories:
+                assert (prefix / "first/file").is_file()
+                raise injected_error
+            return original(path, *args, **kwargs)
+
+        target = "os.chmod" if failure == "chmod" else "touch"
+        mocker.patch(f"conda.core.path_actions.{target}", side_effect=fail_after_clone)
+
+    if failure == "cleanup":
+        failed_cleanup = False
+
+        def fail_first_cleanup(path, *args, **kwargs):
+            nonlocal failed_cleanup
+            if Path(path) == prefix / "second/file" and not failed_cleanup:
+                failed_cleanup = True
+                return False
+            return rm_rf(path, *args, **kwargs)
+
+        mocker.patch("conda.core.path_actions.rm_rf", side_effect=fail_first_cleanup)
+
+    group = ActionGroup("link", package_info, (action,), str(prefix))
+    error = UnlinkLinkTransaction._execute_actions(group)
+
+    assert isinstance(error, CondaMultiError)
+    assert error.errors[0] is injected_error
+    assert not (prefix / "first/file").exists()
+    assert not (prefix / "second/file").exists()
+    assert existing.read_text() == "keep"
 
 
 def test_create_file_link_actions(tmp_path):
