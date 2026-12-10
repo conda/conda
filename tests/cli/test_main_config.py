@@ -1569,6 +1569,9 @@ def test_config_write_serializes_threads(tmp_path: Path, mocker: MockerFixture) 
     assert path.read_text() == "changeps1: false\n"
 
 
+@pytest.mark.filterwarnings(
+    "ignore:This process .* is multi-threaded:DeprecationWarning"
+)
 @pytest.mark.skipif(
     on_win or os.geteuid() == 0, reason="POSIX unprivileged permissions"
 )
@@ -1631,6 +1634,9 @@ def test_config_write_keeps_source_locked(
         child.close()
 
 
+@pytest.mark.filterwarnings(
+    "ignore:This process .* is multi-threaded:DeprecationWarning"
+)
 @pytest.mark.skipif(not hasattr(os, "fork"), reason="requires fork")
 def test_config_write_after_fork_with_lock_held_by_thread(tmp_path: Path) -> None:
     import signal
@@ -1781,10 +1787,16 @@ def test_config_read_rejects_descriptor_metadata_change(
         }
     )
     setattr(changed, field, getattr(changed, field) + 1)
-    mocker.patch("os.fstat", side_effect=[metadata, changed])
+    fstat = mocker.patch("os.fstat", side_effect=[metadata, changed])
 
-    with pytest.raises(conda.exceptions.CondaError, match="file changed while reading"):
-        ConfigurationFile(path).read()
+    try:
+        with pytest.raises(
+            conda.exceptions.CondaError, match="file changed while reading"
+        ):
+            ConfigurationFile(path).read()
+    finally:
+        # pytest's output capture calls os.fstat before the test finishes.
+        mocker.stop(fstat)
 
 
 @pytest.mark.parametrize("mutation", ["contents", "mtime"])
