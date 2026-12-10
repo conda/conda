@@ -1,0 +1,3 @@
+### Enhancements
+
+* Speed up shell activation by avoiding the plugin manager import when activation hooks have not been initialized. (#15867)
