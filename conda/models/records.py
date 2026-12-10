@@ -15,11 +15,17 @@ Object inheritance:
 
 from __future__ import annotations
 
-from os.path import basename, join
+import enum
+import json  # noqa: TID251
+import sys
+from collections.abc import Mapping
+from dataclasses import MISSING, dataclass, field, fields
+from functools import cache
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, ClassVar
 
 from boltons.timeutils import dt_to_timestamp, isoparse
+from frozendict import deepfreeze, frozendict
 
 from ..auxlib.entity import (
     BooleanField,
@@ -29,25 +35,24 @@ from ..auxlib.entity import (
     EnumField,
     IntegerField,
     ListField,
-    MapField,
     NumberField,
     StringField,
 )
+from ..auxlib.exceptions import ValidationError
 from ..base.context import context
 from ..common.compat import isiterable
+from ..common.serialize import json as conda_json
+from ..deprecations import deprecated
 from ..exceptions import PathNotFoundError
 from .build_string import BuildString
 from .channel import Channel
 from .enums import FileMode, LinkType, NoarchType, PackageType, PathEnum, Platform
-from .match_spec import MatchSpec
 from .version import VersionOrder
 
 if TYPE_CHECKING:
     from typing import Any
 
-
-def _safe_opt_str(val: Any) -> tuple[int, str]:
-    return (0, "") if val is None else (1, str(val))
+    from .match_spec import MatchSpec
 
 
 class LinkTypeField(EnumField):
@@ -264,7 +269,255 @@ class PathsData(Entity):
     paths = ListField(PathDataV1)
 
 
-class PackageRecord(DictSafeMixin, Entity):
+SENTINEL = object()
+
+TS_BOUNDARY = 253402300799  # 9999-12-31 in epoch seconds
+
+REQUIRED_FIELDS = ("name", "version", "build", "build_number")
+
+# Fields that auxlib.Entity declared without nullable=True.
+NON_NULLABLE_FIELDS = frozenset(
+    {
+        *REQUIRED_FIELDS,
+        "channel",
+        "subdir",
+        "fn",
+        "depends",
+        "constrains",
+        "flags",
+        "track_features",
+        "features",
+        "timestamp",
+        "indexed_timestamp",
+        "date",
+        "size",
+        "requested_spec",
+        "package_tarball_full_path",
+        "extracted_package_dir",
+        "files",
+        "link",
+    }
+)
+
+STRING_FIELDS = frozenset(
+    {
+        "name",
+        "version",
+        "build",
+        "subdir",
+        "fn",
+        "md5",
+        "legacy_bz2_md5",
+        "url",
+        "sha256",
+        "arch",
+        "preferred_env",
+        "python_site_packages_path",
+        "license",
+        "license_family",
+        "date",
+        "package_tarball_full_path",
+        "extracted_package_dir",
+        "requested_spec",
+        "auth",
+    }
+)
+
+INTEGER_FIELDS = frozenset({"build_number", "legacy_bz2_size", "size"})
+
+SEQUENCE_FIELDS = frozenset(
+    {
+        "depends",
+        "constrains",
+        "flags",
+        "track_features",
+        "features",
+        "files",
+        "_requested_specs",
+    }
+)
+
+CACHE_FIELDS = frozenset(
+    {"_pkey_cache", "_hash_cache", "_sort_key_cache", "_memoized_md5"}
+)
+
+
+FIELDS_WITHOUT_DEFAULT_IN_DUMP = frozenset(
+    {
+        "md5",
+        "legacy_bz2_md5",
+        "legacy_bz2_size",
+        "url",
+        "sha256",
+        "flags",
+        "extra_depends",
+        "track_features",
+        "features",
+        "noarch",
+        "preferred_env",
+        "python_site_packages_path",
+        "license",
+        "license_family",
+        "package_type",
+        "timestamp",
+        "indexed_timestamp",
+        "paths_data",
+        "package_tarball_full_path",
+        "extracted_package_dir",
+    }
+)
+
+NOARCH_TO_PACKAGE_TYPE: dict[NoarchType, PackageType] = {
+    NoarchType.generic: PackageType.NOARCH_GENERIC,
+    NoarchType.python: PackageType.NOARCH_PYTHON,
+}
+
+TIMESTAMP_FIELDS = frozenset({"timestamp", "indexed_timestamp"})
+
+FEATURE_FIELDS = frozenset({"track_features", "features"})
+
+NESTED_FIELDS: dict[str, type[Entity]] = {"link": Link, "paths_data": PathsData}
+
+ENUM_FIELDS: dict[str, type[enum.Enum]] = {
+    "noarch": NoarchType,
+    "package_type": PackageType,
+    "platform": Platform,
+}
+
+# Values dump() returns without conversion.
+PLAIN_TYPES = frozenset({str, int, float, bool, tuple, frozendict, type(None)})
+
+INTERN_FIELDS = frozenset({"name", "version", "build", "subdir"})
+
+
+def _safe_opt_str(val: Any) -> tuple[int, str]:
+    return (0, "") if val is None else (1, str(val))
+
+
+@cache
+def get_field_info(cls: type, *, init: bool = True) -> tuple[tuple[str, Any, Any], ...]:
+    """Return initialization metadata for each constructor field of *cls*."""
+    info: list[tuple[str, Any, Any]] = []
+    for f in fields(cls):
+        if f.init != init:
+            continue
+        default = f.default if f.default is not MISSING else SENTINEL
+        default_factory = (
+            f.default_factory if f.default_factory is not MISSING else None
+        )
+        info.append((f.name, default, default_factory))
+    return tuple(info)
+
+
+@cache
+def get_dump_specs(cls: type) -> tuple[tuple[str, bool, Any], ...]:
+    """Return (name, include_default, field_default) per dumpable field."""
+    specs: list[tuple[str, bool, Any]] = []
+    for f in fields(cls):
+        if f.name in CACHE_FIELDS or f.name == "metadata":
+            continue
+        include_default = f.name not in FIELDS_WITHOUT_DEFAULT_IN_DUMP
+        default = f.default if f.default is not MISSING else SENTINEL
+        specs.append((f.name, include_default, default))
+    return tuple(specs)
+
+
+@cache
+def get_known_fields(cls: type) -> frozenset[str]:
+    """Return constructor field names for *cls*."""
+    return frozenset(f.name for f in fields(cls) if f.init)
+
+
+def coerce_and_validate(name: str, val: Any) -> Any:
+    """Convert and validate a field value like the old Entity fields."""
+    if val is None:
+        return frozendict() if name == "extra_depends" else val
+    if name in STRING_FIELDS:
+        if isinstance(val, (int, float, complex)):
+            return str(val)
+        if not isinstance(val, str):
+            raise ValidationError(name, val)
+    elif name in INTEGER_FIELDS and not isinstance(val, int):
+        raise ValidationError(name, val)
+    elif name in TIMESTAMP_FIELDS:
+        if not isinstance(val, (int, float)):
+            raise ValidationError(name, val)
+        return val / 1000 if val > TS_BOUNDARY else val  # milliseconds to seconds
+    elif name in FEATURE_FIELDS and not isinstance(val, tuple):
+        if isinstance(val, str):
+            val = val.replace(" ", ",").split(",")
+        try:
+            return tuple(f for f in (ff.strip() for ff in val) if f)
+        except TypeError:
+            raise ValidationError(name, val) from None
+    elif name in SEQUENCE_FIELDS and not isinstance(val, tuple):
+        if isinstance(val, str):
+            raise ValidationError(name, val)
+        try:
+            return tuple(val)
+        except TypeError:
+            raise ValidationError(name, val) from None
+    elif name == "channel":
+        return val if isinstance(val, Channel) else Channel(val)
+    elif name == "extra_depends":
+        if not isinstance(val, Mapping):
+            raise ValidationError(name, val)
+        return deepfreeze(val) if val else frozendict()
+    elif nested := NESTED_FIELDS.get(name):
+        if isinstance(val, dict):
+            return nested(**val)
+        if not isinstance(val, nested):
+            raise ValidationError(name, val)
+    elif (enum_type := ENUM_FIELDS.get(name)) and not isinstance(val, enum_type):
+        if enum_type is NoarchType:
+            val = NoarchType.coerce(val)  # also accepts booleans and "true"/"false"
+            if val is None or isinstance(val, NoarchType):
+                return val
+        # Accept enum values or names, as auxlib.EnumField did.
+        try:
+            return enum_type(val)
+        except ValueError:
+            try:
+                return enum_type[val]
+            except KeyError:
+                raise ValidationError(name, val) from None
+    return val
+
+
+class _DeletedTimestamp:
+    """Read the date only when the stored timestamp no longer shadows this descriptor."""
+
+    def __get__(self, record, owner):
+        if record is None:
+            return 0  # dataclass constructor default
+        if date := getattr(record, "date", None):
+            try:
+                return int(dt_to_timestamp(isoparse(date)))
+            except ValueError:
+                pass
+        return 0
+
+
+class _NoarchPackageType:
+    """Fall back to the package type implied by ``noarch`` when none is stored."""
+
+    def __get__(self, record, owner):
+        if record is None:
+            return None  # dataclass constructor default
+        value = record.__dict__.get("package_type")
+        if value is None and (noarch := record.noarch) is not None:
+            return NOARCH_TO_PACKAGE_TYPE.get(NoarchType.coerce(noarch))
+        return value
+
+    def __set__(self, record, value):
+        record.__dict__["package_type"] = value
+
+    def __delete__(self, record):
+        record.__dict__.pop("package_type", None)
+
+
+@dataclass(init=False, eq=False, repr=False)
+class PackageRecord(DictSafeMixin):
     """Representation of a concrete package archive (tarball or .conda file).
 
     It captures all the relevant information about a given package archive, including its source,
@@ -282,71 +535,209 @@ class PackageRecord(DictSafeMixin, Entity):
     The subclasses do not add further attributes to the :attr:`_pkey`.
     """
 
-    name = StringField()
+    _required_fields: ClassVar[tuple[str, ...]] = REQUIRED_FIELDS
+
+    ALIASES: ClassVar[dict[str, str]] = {
+        "build_string": "build",
+        "schannel": "channel",
+        "filename": "fn",
+    }
+
+    # the canonical code abbreviation for PackageRef is `pref`
+    # fields required to uniquely identifying a package
+    name: str = ""
     """The name of the package.
 
     Part of the :attr:`_pkey`.
     """
 
-    version = StringField()
+    version: str = ""
     """The version of the package.
 
     Part of the :attr:`_pkey`.
     """
 
-    build = StringField(aliases=("build_string",))
+    build: str = ""
     """The build string of the package.
 
     Part of the :attr:`_pkey`.
     """
 
-    build_number = IntegerField()
+    build_number: int = 0
     """The build number of the package.
 
     Part of the :attr:`_pkey`.
     """
 
-    # the canonical code abbreviation for PackageRef is `pref`
-    # fields required to uniquely identifying a package
-
-    channel = ChannelField(aliases=("schannel",))
+    channel: Channel | None = None
     """The channel where the package can be found."""
 
-    subdir = SubdirField()
+    subdir: str | None = None
     """The subdir, i.e. ``noarch`` or a platform (``linux-64`` or similar).
 
     Part of the :attr:`_pkey`.
     """
 
-    fn = FilenameField(aliases=("filename",))
+    fn: str | None = None
     """The filename of the package.
 
     Only part of the :attr:`_pkey` if :ref:`separate_format_cache <auto-config-reference>`
     is ``true`` (default: ``false``).
     """
 
-    md5 = StringField(
-        default=None, required=False, nullable=True, default_in_dump=False
-    )
+    md5: str | None = None
     """The md5 checksum of the package."""
 
-    legacy_bz2_md5 = StringField(
-        default=None, required=False, nullable=True, default_in_dump=False
-    )
+    legacy_bz2_md5: str | None = None
     """If this is a ``.conda`` package and a corresponding ``.tar.bz2`` package exists, this may contain the md5 checksum of that package."""
 
-    legacy_bz2_size = IntegerField(required=False, nullable=True, default_in_dump=False)
+    legacy_bz2_size: int | None
     """If this is a ``.conda`` package and a corresponding ``.tar.bz2`` package exists, this may contain the size of that package."""
 
-    url = StringField(
-        default=None, required=False, nullable=True, default_in_dump=False
-    )
+    url: str | None = None
     """The download url of the package."""
 
-    sha256 = StringField(
-        default=None, required=False, nullable=True, default_in_dump=False
-    )
+    sha256: str | None = None
     """The sha256 checksum of the package."""
+
+    arch: str | None  # so legacy
+    platform: Platform | None  # so legacy
+
+    depends: tuple[str, ...] = ()
+    constrains: tuple[str, ...] = ()
+    flags: tuple[str, ...] = ()
+    extra_depends: Mapping[str, tuple[str, ...]] = frozendict()
+    track_features: tuple[str, ...] = ()
+    features: tuple[str, ...] = ()
+
+    noarch: NoarchType | None = None  # TODO: rename to package_type
+    preferred_env: str | None = None
+    python_site_packages_path: str | None = None
+    license: str | None = None
+    license_family: str | None = None
+    package_type: PackageType | None = _NoarchPackageType()
+
+    timestamp: int | float = _DeletedTimestamp()
+    indexed_timestamp: int | float = 0
+
+    # the canonical code abbreviation for PackageRecord is `prec`, not to be confused with
+    # PackageCacheRecord (`pcrec`) or PrefixRecord (`prefix_rec`)
+    #
+    # important for "choosing" a package (i.e. the solver), listing packages
+    # (like search), and for verifying downloads
+    #
+    # this is the highest level of the record inheritance model that MatchSpec is designed to
+    # work with
+
+    date: str | None
+    size: int | None
+
+    metadata: set[str] = field(default_factory=set, repr=False)
+    _pkey_cache: tuple | None = field(
+        default=None, repr=False, compare=False, init=False
+    )
+    _hash_cache: int | None = field(default=None, repr=False, compare=False, init=False)
+    _sort_key_cache: tuple | None = field(
+        default=None, repr=False, compare=False, init=False
+    )
+
+    def __init__(self, **kwargs: Any) -> None:
+        setattr_ = object.__setattr__
+
+        for alias, canonical in self.ALIASES.items():
+            if alias in kwargs and canonical not in kwargs:
+                kwargs[canonical] = kwargs.pop(alias)
+
+        for name in self._required_fields:
+            if name not in kwargs or kwargs[name] is None:
+                raise ValidationError(
+                    name,
+                    msg=(
+                        f"{self.__class__.__name__} requires a {name} field. "
+                        f"Instantiated with {kwargs}"
+                    ),
+                )
+
+        for name, default, default_factory in get_field_info(self.__class__):
+            val = kwargs.get(name, SENTINEL)
+            if val is None and name in NON_NULLABLE_FIELDS:
+                if name in ("depends", "constrains"):  # required with a default
+                    raise ValidationError(name)
+                val = SENTINEL  # auxlib.Entity ignored None for optional fields
+            if val is SENTINEL:
+                if default_factory is not None:
+                    val = default_factory()
+                elif name != "timestamp":
+                    # Unset fields read the class default, as with auxlib.Entity.
+                    # An omitted timestamp is stored so it does not fall back to date.
+                    continue
+                else:
+                    val = default
+            setattr_(self, name, coerce_and_validate(name, val))
+
+        for name, default, default_factory in get_field_info(type(self), init=False):
+            if default_factory is not None:
+                setattr_(self, name, default_factory())
+            elif (
+                default is not SENTINEL
+                and getattr(type(self), name, SENTINEL) is not default
+            ):
+                setattr_(self, name, default)
+
+        # Derive channel, subdir, and fn when they were not given.
+        values = self.__dict__
+        url = values.get("url")
+        if "channel" not in values:
+            setattr_(self, "channel", Channel(url))
+        if "subdir" not in values:
+            subdir = url and Channel(url).subdir
+            if not subdir:
+                platform, arch = values.get("platform"), values.get("arch")
+                if platform is None:
+                    subdir = context.subdir
+                elif not arch:
+                    subdir = "noarch"
+                else:
+                    if "x86" in arch:
+                        arch = "64" if "64" in arch else "32"
+                    subdir = f"{platform.name}-{arch}"
+            setattr_(self, "subdir", subdir)
+        if "fn" not in values:
+            fn = url and Channel(url).package_filename
+            setattr_(self, "fn", fn or f"{self.name}-{self.version}-{self.build}")
+
+        for fname in INTERN_FIELDS:
+            val = getattr(self, fname, None)
+            if isinstance(val, str):
+                setattr_(self, fname, sys.intern(val))
+
+    def __setattr__(self, name: str, value: Any) -> None:
+        if value is None and name in NON_NULLABLE_FIELDS:
+            raise ValidationError(name)
+        object.__setattr__(self, name, coerce_and_validate(name, value))
+
+    def __delattr__(self, name: str) -> None:
+        if name in self._required_fields:
+            raise AttributeError(f"The {name} field is required and cannot be deleted.")
+        if name not in self.__dict__ and name in get_known_fields(type(self)):
+            return  # an unset field already reads its default
+        object.__delattr__(self, name)
+
+    def __contains__(self, item: str) -> bool:
+        if item not in get_known_fields(type(self)) or item == "metadata":
+            return False
+        value = getattr(self, item, None)
+        if item in SEQUENCE_FIELDS or item == "extra_depends":
+            return bool(value)
+        return value is not None
+
+    def __iter__(self):
+        for name, _, _ in get_field_info(type(self)):
+            if name in self:
+                yield name
+
+    def items(self):
+        return ((name, getattr(self, name)) for name in self)
 
     @property
     def channel_name(self) -> str | None:
@@ -354,10 +745,13 @@ class PackageRecord(DictSafeMixin, Entity):
 
         Part of the :attr:`_pkey`.
         """
-        return getattr(self.channel, "canonical_name", None)
+        ch = self.channel
+        if ch is None:
+            return None
+        return getattr(ch, "canonical_name", str(ch))
 
     @property
-    def _pkey(self):
+    def _pkey(self) -> tuple:
         """tuple: The components of the PackageRecord that are used for comparison and hashing.
 
         The :attr:`_pkey` is a tuple made up of the following fields of the :class:`PackageRecord`.
@@ -374,31 +768,37 @@ class PackageRecord(DictSafeMixin, Entity):
         * :attr:`build`
         * :attr:`fn` only if :ref:`separate_format_cache <auto-config-reference>` is set to true (default: false)
         """
-        try:
-            return self.__pkey
-        except AttributeError:
-            __pkey = self.__pkey = [
-                self.channel.canonical_name,
-                self.subdir,
-                self.name,
-                self.version,
-                self.build_number,
-                self.build,
-            ]
-            # NOTE: fn is included to distinguish between .conda and .tar.bz2 packages
-            if context.separate_format_cache:
-                __pkey.append(self.fn)
-            self.__pkey = tuple(__pkey)
-            return self.__pkey
+        cached = self._pkey_cache
+        if cached is not None:
+            return cached
+        ch = self.channel
+        ch_name = getattr(ch, "canonical_name", str(ch)) if ch else ""
+        pk: list[Any] = [
+            ch_name,
+            self.subdir,
+            self.name,
+            self.version,
+            self.build_number,
+            self.build,
+        ]
+        # NOTE: fn is included to distinguish between .conda and .tar.bz2 packages
+        if context.separate_format_cache:
+            pk.append(self.fn)
+        result = tuple(pk)
+        object.__setattr__(self, "_pkey_cache", result)
+        return result
 
-    def __hash__(self):
-        try:
-            return self._hash
-        except AttributeError:
-            self._hash = hash(self._pkey)
-        return self._hash
+    def __hash__(self) -> int:
+        cached = self._hash_cache
+        if cached is not None:
+            return cached
+        h = hash(self._pkey)
+        object.__setattr__(self, "_hash_cache", h)
+        return h
 
-    def __eq__(self, other):
+    def __eq__(self, other: object) -> bool:
+        if not hasattr(other, "_pkey"):
+            return NotImplemented
         return self._pkey == other._pkey
 
     @property
@@ -415,24 +815,25 @@ class PackageRecord(DictSafeMixin, Entity):
         - subdir (preserving None vs empty string distinction)
         - fn (if separate_format_cache is enabled)
         """
-        try:
-            return self.__sort_key
-        except AttributeError:
-            key = [
-                self.name,
-                VersionOrder(self.version),
-                self.build_number,
-                self.build
-                if isinstance(self.build, BuildString)
-                else BuildString(self.build),
-                self.version,
-                _safe_opt_str(self.channel_name),
-                _safe_opt_str(self.subdir),
-            ]
-            if context.separate_format_cache:
-                key.append(_safe_opt_str(self.fn))
-            self.__sort_key = tuple(key)
-            return self.__sort_key
+        cached = self._sort_key_cache
+        if cached is not None:
+            return cached
+        key = [
+            self.name,
+            VersionOrder(self.version),
+            self.build_number,
+            self.build
+            if isinstance(self.build, BuildString)
+            else BuildString(self.build),
+            self.version,
+            _safe_opt_str(self.channel_name),
+            _safe_opt_str(self.subdir),
+        ]
+        if context.separate_format_cache:
+            key.append(_safe_opt_str(self.fn))
+        result = tuple(key)
+        object.__setattr__(self, "_sort_key_cache", result)
+        return result
 
     def __lt__(self, other: Any) -> bool:
         if not isinstance(other, PackageRecord):
@@ -454,91 +855,146 @@ class PackageRecord(DictSafeMixin, Entity):
             return NotImplemented
         return self._sort_key >= other._sort_key
 
-    def dist_str(self, canonical_name: bool = True) -> str:
-        return "{}{}::{}-{}-{}".format(
-            self.channel.canonical_name if canonical_name else self.channel.name,
-            ("/" + self.subdir) if self.subdir else "",
-            self.name,
-            self.version,
-            self.build,
+    def dump(self) -> dict[str, Any]:
+        result: dict[str, Any] = {}
+        # Cache records serialize a calculated checksum without the deprecation warning.
+        get = (
+            PackageCacheRecord._read_field
+            if isinstance(self, PackageCacheRecord)
+            else getattr
         )
+        for name, include_default, default in get_dump_specs(self.__class__):
+            val = get(self, name, SENTINEL)
+            if val is SENTINEL:
+                continue
 
-    def dist_fields_dump(self):
+            if val is None:
+                if not include_default:
+                    continue
+                if default is not SENTINEL and default is None:
+                    continue
+            if not include_default:
+                if (
+                    (default is not SENTINEL and val == default)
+                    or val == ()
+                    or val == 0
+                ):
+                    continue
+
+            if name in TIMESTAMP_FIELDS:
+                if val and val < TS_BOUNDARY:
+                    val *= 1000  # seconds to milliseconds
+                val = int(val) if val else 0
+            elif name in FEATURE_FIELDS:
+                if isinstance(val, (tuple, list)):
+                    val = " ".join(val) if val else ()
+                elif not val:
+                    val = ()
+            elif val.__class__ not in PLAIN_TYPES:
+                # Convert by type, like CondaJSONEncoder.default.
+                if isinstance(val, Channel):
+                    val = str(val) if val else ""
+                elif isinstance(val, enum.Enum):
+                    val = val.value
+                elif hasattr(val, "dump"):
+                    val = val.dump()
+
+            result[name] = val
+        return result
+
+    def json(self, indent=None, separators=None, **kwargs) -> str:
+        return conda_json.dumps(self, indent=indent, separators=separators, **kwargs)
+
+    def pretty_json(self, indent=2, separators=(",", ": "), **kwargs) -> str:
+        return conda_json.dumps(self, indent=indent, separators=separators, **kwargs)
+
+    @classmethod
+    def from_objects(cls, *objects: Any, **overrides: Any) -> PackageRecord:
+        kwargs: dict[str, Any] = {}
+        known = get_known_fields(cls)
+
+        for obj in objects:
+            if isinstance(obj, dict):
+                src = obj
+            elif hasattr(obj, "dump"):
+                src = obj.dump()
+                if isinstance(obj, PackageRecord):
+                    # Empty sequences and zero timestamps still take precedence.
+                    for name in FIELDS_WITHOUT_DEFAULT_IN_DUMP:
+                        if name not in src:
+                            value = getattr(obj, name, None)
+                            if value == () or value == 0:
+                                src[name] = value
+            else:
+                src = {
+                    name: getattr(obj, name)
+                    for name in known | cls.ALIASES.keys()
+                    if hasattr(obj, name)
+                }
+            for k, v in src.items():
+                target = cls.ALIASES.get(k, k) if k not in known else k
+                if target in known and target not in kwargs and v is not None:
+                    kwargs[target] = v
+        kwargs.update(overrides)
+        return cls(**kwargs)
+
+    @classmethod
+    def from_json(cls, json_str: str) -> PackageRecord:
+        return cls(**json.loads(json_str))
+
+    @classmethod
+    def load(cls, data_dict: dict[str, Any]) -> PackageRecord:
+        return cls(**data_dict)
+
+    def __str__(self) -> str:
+        ch = self.channel
+        ch_name = getattr(ch, "canonical_name", "") if ch else ""
+        return f"{ch_name}/{self.subdir}::{self.name}=={self.version}={self.build}"
+
+    def __repr__(self) -> str:
+        parts: list[str] = []
+        get = (
+            PackageCacheRecord._read_field
+            if isinstance(self, PackageCacheRecord)
+            else getattr
+        )
+        for f_obj in fields(self.__class__):
+            if f_obj.name in CACHE_FIELDS or f_obj.name == "metadata":
+                continue
+            val = get(self, f_obj.name, SENTINEL)
+            if val is SENTINEL or val is None or val == () or val == "":
+                continue
+            parts.append(f"{f_obj.name}={val!r}")
+        return f"{self.__class__.__name__}({', '.join(parts)})"
+
+    def dist_str(self, canonical_name: bool = True) -> str:
+        ch = self.channel
+        if ch is None:
+            ch_str = ""
+        elif canonical_name:
+            ch_str = getattr(ch, "canonical_name", str(ch))
+        else:
+            ch_str = getattr(ch, "name", str(ch))
+        subdir = self.subdir
+        sub = f"/{subdir}" if subdir else ""
+        return f"{ch_str}{sub}::{self.name}-{self.version}-{self.build}"
+
+    def dist_fields_dump(self) -> dict[str, Any]:
+        ch = self.channel
         return {
-            "base_url": self.channel.base_url,
+            "base_url": getattr(ch, "base_url", "") if ch else "",
             "build_number": self.build_number,
             "build_string": self.build,
-            "channel": self.channel.name,
+            "channel": getattr(ch, "name", "") if ch else "",
             "dist_name": self.dist_str().split(":")[-1],
             "name": self.name,
             "platform": self.subdir,
             "version": self.version,
         }
 
-    arch = StringField(required=False, nullable=True)  # so legacy
-    platform = EnumField(Platform, required=False, nullable=True)  # so legacy
-
-    depends = ListField(str, default=())
-    constrains = ListField(str, default=())
-
-    flags = ListField(str, default=(), required=False, default_in_dump=False)
-    extra_depends = MapField(
-        required=False, nullable=True, default=None, default_in_dump=False
-    )
-
-    track_features = _FeaturesField(required=False, default=(), default_in_dump=False)
-    features = _FeaturesField(required=False, default=(), default_in_dump=False)
-
-    noarch = NoarchField(
-        NoarchType, required=False, nullable=True, default=None, default_in_dump=False
-    )  # TODO: rename to package_type
-    preferred_env = StringField(
-        required=False, nullable=True, default=None, default_in_dump=False
-    )
-    python_site_packages_path = StringField(
-        default=None, required=False, nullable=True, default_in_dump=False
-    )
-    license = StringField(
-        required=False, nullable=True, default=None, default_in_dump=False
-    )
-    license_family = StringField(
-        required=False, nullable=True, default=None, default_in_dump=False
-    )
-    package_type = PackageTypeField()
-
-    @property
-    def is_unmanageable(self):
-        return self.package_type in PackageType.unmanageable_package_types()
-
-    timestamp = TimestampField()
-    indexed_timestamp = IndexedTimestampField()
-
-    @property
-    def combined_depends(self):
+    def to_match_spec(self) -> MatchSpec:
         from .match_spec import MatchSpec
 
-        result = {ms.name: ms for ms in MatchSpec.merge(self.depends)}
-        for spec in self.constrains or ():
-            ms = MatchSpec(spec)
-            result[ms.name] = MatchSpec(ms, optional=(ms.name not in result))
-        return tuple(result.values())
-
-    # the canonical code abbreviation for PackageRecord is `prec`, not to be confused with
-    # PackageCacheRecord (`pcrec`) or PrefixRecord (`prefix_rec`)
-    #
-    # important for "choosing" a package (i.e. the solver), listing packages
-    # (like search), and for verifying downloads
-    #
-    # this is the highest level of the record inheritance model that MatchSpec is designed to
-    # work with
-
-    date = StringField(required=False)
-    size = IntegerField(required=False)
-
-    def __str__(self):
-        return f"{self.channel.canonical_name}/{self.subdir}::{self.name}=={self.version}={self.build}"
-
-    def to_match_spec(self):
         return MatchSpec(
             channel=self.channel,
             subdir=self.subdir,
@@ -547,41 +1003,50 @@ class PackageRecord(DictSafeMixin, Entity):
             build=self.build,
         )
 
-    def to_simple_match_spec(self):
-        return MatchSpec(
-            name=self.name,
-            version=self.version,
-        )
+    def to_simple_match_spec(self) -> MatchSpec:
+        from .match_spec import MatchSpec
+
+        return MatchSpec(name=self.name, version=self.version)
 
     @property
-    def namekey(self):
-        return "global:" + self.name
+    def is_unmanageable(self) -> bool:
+        return self.package_type in PackageType.unmanageable_package_types()
 
     @property
-    def spec(self):
+    def combined_depends(self) -> tuple:
+        from .match_spec import MatchSpec
+
+        result = {ms.name: ms for ms in MatchSpec.merge(self.depends)}
+        for spec in self.constrains or ():
+            ms = MatchSpec(spec)
+            result[ms.name] = MatchSpec(ms, optional=(ms.name not in result))
+        return tuple(result.values())
+
+    @property
+    def namekey(self) -> str:
+        return f"global:{self.name}"
+
+    @property
+    def spec(self) -> str:
         """Return package spec: name=version=build"""
         return f"{self.name}={self.version}={self.build}"
 
     @property
-    def spec_no_build(self):
+    def spec_no_build(self) -> str:
         """Return package spec without build: name=version"""
         return f"{self.name}={self.version}"
 
-    def record_id(self):
+    def record_id(self) -> str:
         # WARNING: This is right now only used in link.py _change_report_str(). It is not
         #          the official record_id / uid until it gets namespace.  Even then, we might
         #          make the format different.  Probably something like
         #              channel_name/subdir:namespace:name-version-build_number-build_string
-        return f"{self.channel.name}/{self.subdir}::{self.name}-{self.version}-{self.build}"
-
-    metadata: set[str]
-
-    def __init__(self, *args, **kwargs):
-        super().__init__(*args, **kwargs)
-        self.metadata = set()
+        ch = self.channel
+        ch_name = getattr(ch, "name", "") if ch else ""
+        return f"{ch_name}/{self.subdir}::{self.name}-{self.version}-{self.build}"
 
     @classmethod
-    def feature(cls, feature_name) -> PackageRecord:
+    def feature(cls, feature_name: str) -> PackageRecord:
         # necessary for the SAT solver to do the right thing with features
         pkg_name = f"{feature_name}@"
         return cls(
@@ -598,7 +1063,10 @@ class PackageRecord(DictSafeMixin, Entity):
 
     @classmethod
     def virtual_package(
-        cls, name: str, version: str | None = None, build_string: str | None = None
+        cls,
+        name: str,
+        version: str | None = None,
+        build_string: str | None = None,
     ) -> PackageRecord:
         """
         Create a virtual package record.
@@ -638,6 +1106,7 @@ class Md5Field(StringField):
                 raise e
 
 
+@dataclass(init=False, eq=False, repr=False)
 class PackageCacheRecord(PackageRecord):
     """Representation of a package that has been downloaded or unpacked in the local package cache.
 
@@ -651,37 +1120,41 @@ class PackageCacheRecord(PackageRecord):
     equal and will produce the same hash.
     """
 
-    package_tarball_full_path = StringField()
+    _required_fields: ClassVar[tuple[str, ...]] = (
+        *REQUIRED_FIELDS,
+        "package_tarball_full_path",
+        "extracted_package_dir",
+    )
+
+    package_tarball_full_path: str
     """Full path to the local package file."""
 
-    extracted_package_dir = StringField()
+    extracted_package_dir: str
     """Full path to the local extracted package."""
 
-    md5 = Md5Field()
-    """The md5 checksum of the package.
-
-    If the package file exists locally, this class can calculate a missing checksum on-the-fly.
-    """
+    _memoized_md5: str | None = field(
+        default=None, repr=False, compare=False, init=False
+    )
 
     @property
-    def is_fetched(self):
+    def is_fetched(self) -> bool:
         """bool: Whether the package file exists locally."""
         from ..gateways.disk.read import isfile
 
         return isfile(self.package_tarball_full_path)
 
     @property
-    def is_extracted(self):
+    def is_extracted(self) -> bool:
         """bool: Whether the package has been extracted locally."""
         from ..gateways.disk.read import isdir, isfile
 
         epd = self.extracted_package_dir
-        return isdir(epd) and isfile(join(epd, "info", "index.json"))
+        return isdir(epd) and isfile(str(Path(epd) / "info" / "index.json"))
 
     @property
-    def tarball_basename(self):
+    def tarball_basename(self) -> str:
         """str: The basename of the local package file."""
-        return basename(self.package_tarball_full_path)
+        return Path(self.package_tarball_full_path).name
 
     def matches_metadata(self, package_ref: PackageRecord | MatchSpec) -> bool:
         """Match available size and MD5 against the requested package.
@@ -689,10 +1162,13 @@ class PackageCacheRecord(PackageRecord):
         Accept missing values and the requested package's legacy archive metadata.
         """
         for key in ("size", "md5"):
-            expected = package_ref.get(key)
+            if key == "md5" and isinstance(package_ref, PackageCacheRecord):
+                expected = package_ref._md5()
+            else:
+                expected = package_ref.get(key)
             if expected is None:
                 continue
-            cached = self.get(key)
+            cached = self._md5() if key == "md5" else self.get(key)
             if cached is not None and cached not in (
                 expected,
                 package_ref.get(f"legacy_bz2_{key}"),
@@ -700,21 +1176,56 @@ class PackageCacheRecord(PackageRecord):
                 return False
         return True
 
-    def _calculate_md5sum(self):
-        memoized_md5 = getattr(self, "_memoized_md5", None)
-        if memoized_md5:
-            return memoized_md5
+    @property
+    def md5(self) -> str | None:
+        """The md5 checksum of the package.
 
-        from os.path import isfile
+        If the package file exists locally, this class can calculate a missing checksum on-the-fly.
+        """
+        auto = self.__dict__.get("md5") is None
+        value = self._md5()
+        if auto and value is not None:
+            deprecated.topic(
+                "27.3",
+                "27.9",
+                topic="Implicit md5 auto-compute on PackageCacheRecord.md5",
+                addendum="Call PackageCacheRecord.calculate_md5sum() explicitly instead.",
+            )
+        return value
 
-        if isfile(self.package_tarball_full_path):
+    @md5.setter
+    def md5(self, value: str | None) -> None:
+        self.__dict__["md5"] = value
+
+    @md5.deleter
+    def md5(self) -> None:
+        self.__dict__.pop("md5", None)
+
+    def _md5(self) -> str | None:
+        """Return the stored checksum, or calculate it without a warning."""
+        stored = self.__dict__.get("md5")
+        return self.calculate_md5sum() if stored is None else stored
+
+    def _read_field(self, name: str, default: Any) -> Any:
+        """Read a field for serialization without the implicit-checksum warning."""
+        return self._md5() if name == "md5" else getattr(self, name, default)
+
+    def calculate_md5sum(self) -> str | None:
+        memoized = self._memoized_md5
+        if memoized:
+            return memoized
+        if Path(self.package_tarball_full_path).is_file():
             from ..gateways.disk.read import compute_sum
 
             md5sum = compute_sum(self.package_tarball_full_path, "md5")
-            setattr(self, "_memoized_md5", md5sum)
+            object.__setattr__(self, "_memoized_md5", md5sum)
             return md5sum
+        return None
+
+    _calculate_md5sum = calculate_md5sum
 
 
+@dataclass(init=False, eq=False, repr=False)
 class SolvedRecord(PackageRecord):
     """Representation of a package that has been returned as part of a solver solution.
 
@@ -723,14 +1234,18 @@ class SolvedRecord(PackageRecord):
     requiring the artifact on disk.
     """
 
-    requested_spec = StringField(required=False)
+    ALIASES: ClassVar[dict[str, str]] = {
+        **PackageRecord.ALIASES,
+        "requested_specs": "_requested_specs",
+    }
+
+    requested_spec: str | None
     """
     The :class:`MatchSpec` that the user requested or ``None``
     if the package it was installed as a dependency.
     """
-    _requested_specs = ListField(
-        str, required=False, nullable=True, aliases=("requested_specs",)
-    )
+
+    _requested_specs: tuple[str, ...] | None
     """
     The :class:`MatchSpec` objects that the user requested or ``()``
     if the package was installed as a dependency.
@@ -744,25 +1259,28 @@ class SolvedRecord(PackageRecord):
         'requested_specs' for old `conda-meta/*.json` files that
         did not define the plural version.
         """
-        if specs := self.get("_requested_specs", None):
-            return tuple(specs)
-        if spec := self.get("requested_spec", None):
+        val = self.get("_requested_specs")
+        if val:
+            return tuple(val)
+        spec = self.get("requested_spec")
+        if spec:
             return (spec,)
         return ()
 
-    def dump(self):
+    def dump(self) -> dict[str, Any]:
         """
         We need to expose _requested_specs as its public counterpart,
         and also expose single specs as a plural list for backwards compatibility.
         """
-        dumped = super().dump()
+        dumped = PackageRecord.dump(self)
         if dumped.get("_requested_specs"):
-            dumped["requested_specs"] = dumped.pop("_requested_specs")
+            dumped["requested_specs"] = list(dumped.pop("_requested_specs"))
         elif spec := dumped.get("requested_spec"):
             dumped["requested_specs"] = [spec]
         return dumped
 
 
+@dataclass(init=False, eq=False, repr=False)
 class PrefixRecord(SolvedRecord):
     """Representation of a package that is installed in a local conda environmnet.
 
@@ -777,28 +1295,26 @@ class PrefixRecord(SolvedRecord):
     Objects of this class are generally constructed from metadata in json files inside `$prefix/conda-meta`.
     """
 
-    package_tarball_full_path = StringField(required=False)
+    package_tarball_full_path: str
     """The path to the originating package file, usually in the local cache."""
 
-    extracted_package_dir = StringField(required=False)
+    extracted_package_dir: str
     """The path to the extracted package directory, usually in the local cache."""
 
-    files = ListField(str, default=(), required=False)
+    files: tuple[str, ...] = ()
     """The list of all files comprising the package as relative paths from the prefix root."""
 
-    paths_data = ComposableField(
-        PathsData, required=False, nullable=True, default_in_dump=False
-    )
+    paths_data: Any
     """List with additional information about the files, e.g. checksums and link type."""
 
-    link = ComposableField(Link, required=False)
+    link: Any
     """Information about how the package was linked into the prefix."""
 
     # app = ComposableField(App, required=False)
 
     # There have been requests in the past to save remote server auth
     # information with the package.  Open to rethinking that though.
-    auth = StringField(required=False, nullable=True)
+    auth: str | None
     """Authentication information."""
 
     def _get_json_fn(self) -> str:
@@ -816,28 +1332,53 @@ class PrefixRecord(SolvedRecord):
             Total size in bytes of all files installed by this package.
         """
         total_size = 0
-
         meta_file = prefix_path / "conda-meta" / self._get_json_fn()
         try:
             total_size += meta_file.stat().st_size
         except OSError:
             pass
-
-        for path_data in self.paths_data.paths:
-            if path_data.path_type in (PathEnum.softlink, PathEnum.directory):
-                continue
-            if getattr(path_data, "size_in_bytes", None) is not None:
-                total_size += path_data.size_in_bytes
-                continue
-
-            file_path = Path(prefix_path) / path_data._path
-            try:
-                total_size += file_path.stat().st_size
-            except OSError:
-                pass
-
+        if paths_data := self.get("paths_data"):
+            for path_data in paths_data.paths:
+                if path_data.path_type in (PathEnum.softlink, PathEnum.directory):
+                    continue
+                if getattr(path_data, "size_in_bytes", None) is not None:
+                    total_size += path_data.size_in_bytes
+                    continue
+                file_path = prefix_path / path_data._path
+                try:
+                    total_size += file_path.stat().st_size
+                except OSError:
+                    pass
         return total_size
 
     # @classmethod
     # def load(cls, conda_meta_json_path):
     #     return cls()
+
+
+for _name in (
+    "NoarchField",
+    "TimestampField",
+    "IndexedTimestampField",
+    "_FeaturesField",
+    "ChannelField",
+    "SubdirField",
+    "FilenameField",
+    "PackageTypeField",
+    "Md5Field",
+):
+    deprecated.constant(
+        "27.3",
+        "27.9",
+        _name,
+        globals().pop(_name),
+        addendum=(
+            "auxlib.Entity-based record field descriptors are no longer used "
+            "by conda's record classes; record classes have moved to "
+            "``@dataclass``. Subclasses of "
+            "``conda.auxlib.entity.Entity`` can keep the descriptor by "
+            "vendoring it or by importing the base class from "
+            "``conda.auxlib.entity`` directly."
+        ),
+    )
+del _name

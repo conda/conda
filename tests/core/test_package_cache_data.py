@@ -323,7 +323,7 @@ def test_get_entry_to_link_prefers_matching_target_prefix_device(
             )
         )
 
-    calculate_md5sum = mocker.spy(PackageCacheRecord, "_calculate_md5sum")
+    calculate_md5sum = mocker.spy(PackageCacheRecord, "calculate_md5sum")
     mocker.patch.object(
         PackageCacheData,
         "query_all",
@@ -1112,6 +1112,20 @@ def test_cover_extract_bad_package(tmp_path):
     with open(fullpath, "w") as archive:
         archive.write("")
     PackageCacheData.first_writable()._make_single_record(str(fullpath))
+
+
+def test_fetch_extract_handles_missing_sizes(mocker):
+    missing = PackageRecord(
+        name="missing", version="1", build="0", build_number=0, size=None
+    )
+    large = PackageRecord(name="large", version="1", build="0", build_number=0, size=2)
+    small = PackageRecord(name="small", version="1", build="0", build_number=0, size=1)
+    mocker.patch.object(
+        ProgressiveFetchExtract, "make_actions_for_record", return_value=(None, None)
+    )
+    fetch = ProgressiveFetchExtract((missing, small, large))
+    fetch.prepare()
+    assert tuple(fetch.paired_actions) == (large, small, missing)
 
 
 def test_is_writable_read_only_dir(

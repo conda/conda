@@ -367,7 +367,7 @@ class PackageCacheData(metaclass=PackageCacheType):
         pc_entry = first(
             (pc_entry for pc_entry in self.values()),
             key=lambda pce: (
-                pce.tarball_basename == tarball_basename and pce.md5 == md5sum
+                pce.tarball_basename == tarball_basename and pce._md5() == md5sum
             ),
         )
         return pc_entry
@@ -668,7 +668,11 @@ class ProgressiveFetchExtract:
         # If one exists, no actions are needed.
         sha256 = pref_or_spec.get("sha256")
         size = pref_or_spec.get("size")
-        md5 = pref_or_spec.get("md5")
+        md5 = (
+            pref_or_spec._md5()
+            if isinstance(pref_or_spec, PackageCacheRecord)
+            else pref_or_spec.get("md5")
+        )
 
         extracted_pcrec = next(
             (
@@ -710,6 +714,7 @@ class ProgressiveFetchExtract:
             and pcrec_from_writable_cache.get("url")
         ):
             # extract in place
+            cached_md5 = pcrec_from_writable_cache._md5()
             extract_action = ExtractPackageAction(
                 source_full_path=pcrec_from_writable_cache.package_tarball_full_path,
                 target_pkgs_dir=dirname(
@@ -721,7 +726,7 @@ class ProgressiveFetchExtract:
                 record_or_spec=pcrec_from_writable_cache,
                 sha256=pcrec_from_writable_cache.sha256 or sha256,
                 size=pcrec_from_writable_cache.size or size,
-                md5=pcrec_from_writable_cache.md5 or md5,
+                md5=md5 if cached_md5 is None else cached_md5,
             )
             return None, extract_action
 
@@ -744,13 +749,16 @@ class ProgressiveFetchExtract:
             # we found a tarball, but it's in a read-only package cache
             # we need to link the tarball into the first writable package cache,
             #   and then extract
+            cached_md5 = pcrec_from_read_only_cache._md5()
+            if cached_md5 is not None:
+                md5 = cached_md5
             cache_action = CacheUrlAction(
                 url=path_to_url(pcrec_from_read_only_cache.package_tarball_full_path),
                 target_pkgs_dir=first_writable_cache.pkgs_dir,
                 target_package_basename=pcrec_from_read_only_cache.fn,
                 sha256=pcrec_from_read_only_cache.get("sha256") or sha256,
                 size=pcrec_from_read_only_cache.get("size") or size,
-                md5=pcrec_from_read_only_cache.get("md5") or md5,
+                md5=md5,
             )
             trgt_extracted_dirname = strip_pkg_extension(pcrec_from_read_only_cache.fn)[
                 0
@@ -762,7 +770,7 @@ class ProgressiveFetchExtract:
                 record_or_spec=pcrec_from_read_only_cache,
                 sha256=pcrec_from_read_only_cache.get("sha256") or sha256,
                 size=pcrec_from_read_only_cache.get("size") or size,
-                md5=pcrec_from_read_only_cache.get("md5") or md5,
+                md5=md5,
             )
             return cache_action, extract_action
 
@@ -833,7 +841,7 @@ class ProgressiveFetchExtract:
             # the test suite passes MatchSpec in here, is that an intentional
             # feature?
             try:
-                return int(prec.size)  # type: ignore
+                return int(prec.size or 0)  # type: ignore
             except (LookupError, ValueError, AttributeError):
                 return 0
 
