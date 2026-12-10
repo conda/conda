@@ -19,8 +19,7 @@ from conda.misc import (
     explicit,
     walk_prefix,
 )
-from conda.models.records import PackageRecord
-from conda.testing.fixtures import add_package_cache_record
+from conda.testing.helpers import add_package_cache_record, record
 from conda.utils import Utf8NamedTemporaryFile
 
 if TYPE_CHECKING:
@@ -112,19 +111,15 @@ def test_explicit_missing_cache_entries(
     """Test that explicit() raises and notifies if some of the specs were not found in the cache."""
     # Seed the cache with a record for small-executable so only missing is unmatched.
     reset_context()
-    record = PackageRecord(
-        name="small-executable",
-        version="1.0",
-        build="0",
-        build_number=0,
-        subdir="noarch",
-        channel=test_recipes_channel.as_uri(),
-        fn="small-executable-1.0-0.conda",
-        url=f"{test_recipes_channel.as_uri()}/noarch/small-executable-1.0-0.conda",
-        md5="022da45e9f752f468fe0b517ff2e0ef8",
-        sha256="079e691db3d6cdfc13047c19b3b8bf2501d820e89820c47eb23eb7e5149d8fef",
+    add_package_cache_record(
+        tmp_pkgs_dir,
+        record(
+            name="small-executable",
+            subdir="noarch",
+            channel=test_recipes_channel.as_uri(),
+            url=f"{test_recipes_channel.as_uri()}/noarch/small-executable-1.0-0.conda",
+        ),
     )
-    add_package_cache_record(tmp_pkgs_dir, record)
 
     # Patching ProgressiveFetchExtract prevents trying to download a package from the url.
     # Note that we cannot monkeypatch context.dry_run, because explicit() would exit early with that.

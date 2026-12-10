@@ -34,9 +34,9 @@ from conda.models.enums import PackageType
 from conda.models.match_spec import MatchSpec
 from conda.models.records import PackageRecord, PrefixRecord
 from conda.models.version import VersionOrder
-from conda.testing.fixtures import add_package_cache_record
 from conda.testing.helpers import (
     CHANNEL_DIR_V1,
+    add_package_cache_record,
     add_subdir,
     add_subdir_to_iter,
     convert_to_dist_str,
