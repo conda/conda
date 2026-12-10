@@ -2,20 +2,23 @@
 # SPDX-License-Identifier: BSD-3-Clause
 """Disk utility functions for creating new files or directories."""
 
+import errno
 import os
 import sys
 import tempfile
 import warnings as _warnings
-from errno import EACCES, EPERM, EROFS
+from ctypes import CDLL, c_char_p, c_int, get_errno
+from errno import EACCES, EINVAL, ENOSYS, EPERM, EROFS, EXDEV
 from logging import getLogger
-from os.path import isdir, isfile, join
+from os.path import dirname, isdir, isfile, join
 from shutil import copyfileobj, copystat
+from stat import S_ISREG
 
 from ... import CondaError
 from ...auxlib.ish import dals
 from ...base.constants import PACKAGE_CACHE_MAGIC_FILE
 from ...base.context import context
-from ...common.compat import on_win
+from ...common.compat import on_linux, on_mac, on_win
 from ...common.constants import TRACE
 from ...common.path import expand, win_path_ok
 from ...common.path.python import is_valid_import_path
@@ -91,6 +94,39 @@ deprecated.constant(
     getLogger("conda.stdoutlog"),
     addendum="Use `conda.gateways.streams.stdoutlog` instead.",
 )
+
+_CLONEFILE_UNSUPPORTED_ERRNOS = frozenset(
+    error
+    for error in (
+        EXDEV,
+        ENOSYS,
+        getattr(errno, "ENOTSUP", None),
+        getattr(errno, "EOPNOTSUPP", None),
+    )
+    if error is not None
+)
+_CLONEFILE_UNSUPPORTED_DEVICES: set[tuple[int, int]] = set()
+_CLONEFILE_UNAVAILABLE = object()
+_CLONEFILE = None
+_FICLONE_UNSUPPORTED_ERRNOS = frozenset(
+    error
+    for error in (
+        EXDEV,
+        EINVAL,
+        ENOSYS,
+        getattr(errno, "ENOTTY", None),
+        getattr(errno, "ENOTSUP", None),
+        getattr(errno, "EOPNOTSUPP", None),
+    )
+    if error is not None
+)
+_FICLONE = 0x40049409
+_FICLONE_MIN_FILE_SIZE = 64 * 1024
+_FICLONE_UNSUPPORTED_DEVICES: set[tuple[int, int]] = set()
+_FICLONE_UNAVAILABLE = object()
+_FICLONE_IOCTL = None
+_WIN_COPYFILE_UNAVAILABLE = object()
+_WIN_COPYFILE = None
 
 # in __init__.py to help with circular imports
 mkdir_p = mkdir_p
@@ -253,11 +289,126 @@ def copy(src, dst):
             log.log(TRACE, "soft linking %s => %s", src, dst)
             symlink(src_points_to, dst)
             return
+    # Copy-on-write file clones accelerate normal copy requests while preserving
+    # conda's package-cache hardlink/refcount semantics.
+    if _clone_file(src, dst):
+        try:
+            copystat(src, dst)
+        except OSError as e:  # pragma: no cover
+            log.debug("%r", e)
+        return
     _do_copy(src, dst)
+
+
+def _clone_file(src, dst):
+    """Create a copy-on-write clone when supported.
+
+    Returns:
+        True when cloning succeeds, or False to use the normal copy fallback.
+    """
+    if islink(src) or lexists(dst):
+        return False
+    if on_mac:
+        return _clone_file_macos(src, dst)
+    if on_linux:
+        return _clone_file_linux(src, dst)
+    return False
+
+
+def _clone_file_macos(src, dst):
+    try:
+        src_dev = os.stat(src).st_dev
+        dst_dev = os.stat(dirname(dst) or ".").st_dev
+    except OSError:
+        return False
+    device_pair = (src_dev, dst_dev)
+    if device_pair in _CLONEFILE_UNSUPPORTED_DEVICES:
+        return False
+
+    global _CLONEFILE
+    # Resolve clonefile lazily so importing conda stays portable and cheap.
+    if _CLONEFILE is _CLONEFILE_UNAVAILABLE:
+        return False
+    if _CLONEFILE is None:
+        try:
+            clonefile = CDLL(None, use_errno=True).clonefile
+        except AttributeError:
+            _CLONEFILE = _CLONEFILE_UNAVAILABLE
+            return False
+        clonefile.argtypes = (c_char_p, c_char_p, c_int)
+        clonefile.restype = c_int
+        _CLONEFILE = clonefile
+
+    if _CLONEFILE(os.fsencode(src), os.fsencode(dst), 0) == 0:
+        log.log(TRACE, "cloning %s => %s", src, dst)
+        return True
+    errno = get_errno()
+    log.debug("clonefile failed with errno %s for %s => %s", errno, src, dst)
+    if errno in _CLONEFILE_UNSUPPORTED_ERRNOS:
+        # Cross-device and unsupported filesystem failures are stable for this
+        # source/destination pair; skip repeated clonefile probes.
+        _CLONEFILE_UNSUPPORTED_DEVICES.add(device_pair)
+    if lexists(dst):
+        rm_rf(dst)
+    return False
+
+
+def _clone_file_linux(src, dst):
+    try:
+        src_stat = os.stat(src)
+    except OSError:
+        return False
+    if not S_ISREG(src_stat.st_mode):
+        return False
+    # The ioctl is slower than a buffered copy for tiny files on btrfs, so keep
+    # those on conda's normal copy path and reserve reflinks for files that can
+    # actually avoid meaningful byte-copy work.
+    if src_stat.st_size < _FICLONE_MIN_FILE_SIZE:
+        return False
+    if islink(src) or lexists(dst):
+        return False
+    try:
+        dst_dev = os.stat(dirname(dst) or ".").st_dev
+    except OSError:
+        return False
+    src_dev = src_stat.st_dev
+    device_pair = (src_dev, dst_dev)
+
+    global _FICLONE_IOCTL
+    if device_pair in _FICLONE_UNSUPPORTED_DEVICES:
+        return False
+    if _FICLONE_IOCTL is _FICLONE_UNAVAILABLE:
+        return False
+    if _FICLONE_IOCTL is None:
+        try:
+            from fcntl import ioctl
+        except ImportError:
+            _FICLONE_IOCTL = _FICLONE_UNAVAILABLE
+            return False
+        _FICLONE_IOCTL = ioctl
+
+    try:
+        with open(src, "rb") as fsrc:
+            with open(dst, "xb") as fdst:
+                _FICLONE_IOCTL(fdst.fileno(), _FICLONE, fsrc.fileno())
+        log.log(TRACE, "reflinking %s => %s", src, dst)
+        return True
+    except OSError as e:
+        log.debug("FICLONE failed with errno %s for %s => %s", e.errno, src, dst)
+        if e.errno in _FICLONE_UNSUPPORTED_ERRNOS:
+            # Filesystem support is stable for a package-cache/prefix device
+            # pair, so avoid an ioctl failure for every file in the package.
+            _FICLONE_UNSUPPORTED_DEVICES.add(device_pair)
+        if lexists(dst):
+            rm_rf(dst)
+        return False
 
 
 def _do_copy(src, dst):
     log.log(TRACE, "copying %s => %s", src, dst)
+    if _win_copy_file(src, dst):
+        return
+
     # src and dst are always files. So we can bypass some checks that shutil.copy does.
     # Also shutil.copy calls shutil.copymode, which we can skip because we are explicitly
     # calling copystat.
@@ -277,7 +428,73 @@ def _do_copy(src, dst):
         log.debug("%r", e)
 
 
-def create_link(src, dst, link_type=LinkType.hardlink, force=False):
+def _win_copy_file(src, dst):
+    if not on_win:
+        return False
+
+    # ctypes does not coerce PathLike objects for the CopyFileW wide strings.
+    src = os.fspath(src)
+    dst = os.fspath(dst)
+
+    global _WIN_COPYFILE
+    if _WIN_COPYFILE is _WIN_COPYFILE_UNAVAILABLE:
+        return False
+    if _WIN_COPYFILE is None:
+        _WIN_COPYFILE = _load_win_copy_file()
+    if _WIN_COPYFILE is _WIN_COPYFILE_UNAVAILABLE:
+        return False
+
+    if _WIN_COPYFILE(src, dst, True):
+        log.log(TRACE, "windows copying %s => %s", src, dst)
+        return True
+    if lexists(dst):
+        rm_rf(dst)
+    return False
+
+
+def _load_win_copy_file():
+    """Return the best available native Windows file-copy function."""
+    try:
+        from _winapi import (
+            COPY_FILE_ALLOW_DECRYPTED_DESTINATION,
+            COPY_FILE_FAIL_IF_EXISTS,
+            CopyFile2,
+        )
+    except ImportError:
+        try:
+            from ctypes import windll, wintypes
+        except ImportError:
+            return _WIN_COPYFILE_UNAVAILABLE
+        copy_file_w = windll.kernel32.CopyFileW
+        copy_file_w.restype = wintypes.BOOL
+        copy_file_w.argtypes = (wintypes.LPCWSTR, wintypes.LPCWSTR, wintypes.BOOL)
+
+        def copy_file(src, dst, fail_if_exists):
+            if not copy_file_w(src, dst, fail_if_exists):
+                return False
+            try:
+                copystat(src, dst)
+            except OSError as e:  # pragma: no cover
+                log.debug("%r", e)
+            return True
+
+        return copy_file
+
+    def copy_file(src, dst, fail_if_exists):
+        flags = COPY_FILE_ALLOW_DECRYPTED_DESTINATION
+        if fail_if_exists:
+            flags |= COPY_FILE_FAIL_IF_EXISTS
+        try:
+            CopyFile2(src, dst, flags)
+        except OSError as e:
+            log.debug("CopyFile2 failed for %s => %s: %r", src, dst, e)
+            return False
+        return True
+
+    return copy_file
+
+
+def create_link(src, dst, link_type=LinkType.hardlink, force=False, fallback_copy=True):
     if link_type == LinkType.directory:
         # A directory is technically not a link.  So link_type is a misnomer.
         #   Naming is hard.
@@ -305,6 +522,10 @@ def create_link(src, dst, link_type=LinkType.hardlink, force=False):
             log.log(TRACE, "hard linking %s => %s", src, dst)
             link(src, dst)
         except OSError as e:
+            # Try to copy if `fallback_copy` is enabled. Otherwise,
+            # re-raise the error
+            if not fallback_copy:
+                raise e
             log.debug("%r", e)
             log.debug(
                 "hard-link failed. falling back to copy\n"

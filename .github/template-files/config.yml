@@ -10,7 +10,6 @@ conda/infrastructure:
   # [optional] to include repo in https://github.com/orgs/conda/projects/2
   - .github/workflows/issues.yml
   - .github/workflows/labels.yml
-  - .github/workflows/project.yml
 
   # [optional] stale bot workflows
   - .github/workflows/stale.yml
@@ -21,14 +20,15 @@ conda/infrastructure:
     dst: .github/workflows/build.yml
     with:
       win_arm64: true
-      conda_build_arguments: ${{ matrix.subdir == 'win-arm64' && '--override-channels -c conda-forge' || '' }}
+      test_after_build: true
+      # Use canary plugins until defaults provides Python 3.15 builds.
+      conda_build_arguments: ${{ matrix.subdir == 'win-arm64' && '--override-channels -c conda-forge' || '-c conda-canary/label/dev' }}
   # For noarch packages, add:
   #   with:
   #     noarch: true
   # For repos whose test workflow is not named "Tests", add:
   #   with:
   #     tests_workflow: Test
-
   # [optional] slow test review workflow (requires durations/ from combine-durations)
   - src: templates/workflows/slow-tests.yml
     dst: .github/workflows/slow-tests.yml
@@ -39,22 +39,20 @@ conda/infrastructure:
   #     epic_number: '<epic issue number>'
   #     platforms:
   #       - Linux
-
   # [optional] news fragment validation on PRs
   - src: templates/workflows/check-news.yml
     dst: .github/workflows/check-news.yml
-  # For repos whose news directory is not "news", add:
+    # For repos whose news directory is not "news", add:
     with:
       news_directory: releases/news
-
 
   # [optional] aggregate news fragments into CHANGELOG on release branches
   - src: templates/workflows/prepare-release.yml
     dst: .github/workflows/prepare-release.yml
-  # For repos whose test workflow is not named "Tests", add:
-  #   with:
-  #     tests_workflow: Test
-  # For repos whose news directory is not "news", add:
+    # For repos whose test workflow is not named "Tests", add:
+    #   with:
+    #     tests_workflow: Test
+    # For repos whose news directory is not "news", add:
     with:
       news_directory: releases/news
 
@@ -71,7 +69,6 @@ conda/infrastructure:
   # For repos with a non-standard schedule, add:
   #   with:
   #     schedule: '0 4 * * 2'
-
   # [optional] general processes for the conda org
   - src: templates/HOW_WE_USE_GITHUB.md
     dst: HOW_WE_USE_GITHUB.md

@@ -39,6 +39,7 @@ from conda.testing.helpers import (
     add_subdir,
     add_subdir_to_iter,
     convert_to_dist_str,
+    deprecated_import,
     forward_to_subprocess,
     get_solver,
     get_solver_2,
@@ -133,8 +134,20 @@ def test_solve_1(tmpdir):
 
 @pytest.mark.benchmark
 @pytest.mark.parametrize("operation", ("create", "update"))
-def test_solve_benchmark(benchmark: BenchmarkFixture, tmpdir, operation: str):
-    """Measure solving with a fresh solver and untimed repodata setup."""
+def test_solve_json_benchmark(
+    benchmark: BenchmarkFixture,
+    tmpdir,
+    operation: str,
+    monkeypatch: MonkeyPatch,
+    mocker: MockerFixture,
+):
+    """Measure solving local JSON repodata without remote shard discovery."""
+    monkeypatch.setenv("CONDA_REPODATA_USE_SHARDS", "false")
+    reset_context()
+    http_send = mocker.patch(
+        "requests.adapters.HTTPAdapter.send",
+        side_effect=AssertionError("Solver benchmark must not make HTTP requests"),
+    )
     specs = (MatchSpec("numpy"),)
     specs_to_add = specs
     prefix_records = ()
@@ -163,9 +176,10 @@ def test_solve_benchmark(benchmark: BenchmarkFixture, tmpdir, operation: str):
             return (solver,), {}
 
         final_state = benchmark.pedantic(
-            solve, setup=setup, rounds=5, iterations=1, warmup_rounds=1
+            solve, setup=setup, rounds=25, iterations=1, warmup_rounds=1
         )
 
+    http_send.assert_not_called()
     for spec in (*specs, *specs_to_add):
         assert any(spec.match(record) for record in final_state)
 
@@ -4335,7 +4349,8 @@ def test_prepare_reduces_provided_lazy_index_without_realizing(
         autospec=True,
         side_effect=(first_reduced_index, second_reduced_index),
     )
-    resolve = mocker.patch("conda.resolve.Resolve")
+    with deprecated_import("conda.resolve"):
+        resolve = mocker.patch("conda.resolve.Resolve")
     first_specs = {MatchSpec("first")}
     second_specs = {MatchSpec("second")}
     solver._index = provided_index
@@ -4368,7 +4383,8 @@ def test_prepare_preserves_records_in_provided_realized_index(mocker) -> None:
     record = _make_conda_prefix_rec("custom", "1.0")
     provided_index._data = {record: record}
     get_reduced_index = mocker.spy(provided_index, "get_reduced_index")
-    resolve = mocker.patch("conda.resolve.Resolve")
+    with deprecated_import("conda.resolve"):
+        resolve = mocker.patch("conda.resolve.Resolve")
     solver._index = provided_index
 
     prepared_index, _ = solver._prepare({MatchSpec("custom")})

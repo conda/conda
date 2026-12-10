@@ -1,0 +1,19 @@
+### Enhancements
+
+* <news item>
+
+### Bug fixes
+
+* <news item>
+
+### Deprecations
+
+* <news item>
+
+### Docs
+
+* <news item>
+
+### Other
+
+* Reduce test teardown time by polling the test HTTP server every 0.01s, and stop the consumer thread in `test_combine_batches_blocking_scenario` with the `None` sentinel. (#17066)

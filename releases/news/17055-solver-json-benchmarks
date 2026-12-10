@@ -1,0 +1,3 @@
+### Other
+
+* Remove unintended HTTP requests from JSON solver benchmarks and collect 25 timing rounds per case. (#17055)
