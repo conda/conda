@@ -873,6 +873,64 @@ def test_config_file_context_manager_exception(tmp_path: Path) -> None:
 
 
 @pytest.mark.parametrize(
+    "operation,item,expected",
+    [
+        ("remove", "beta", ("alpha  #!top", "gamma  #!bottom")),
+        ("append", "alpha", ("beta  # middle", "gamma  #!bottom", "alpha  #!top")),
+        (
+            "append",
+            "delta",
+            ("alpha  #!top", "beta  # middle", "gamma  #!bottom", "delta"),
+        ),
+        ("prepend", "beta", ("beta  # middle", "alpha  #!top", "gamma  #!bottom")),
+    ],
+)
+def test_sequence_edits_preserve_item_comments(
+    tmp_path: Path, operation: str, item: str, expected: tuple[str, ...]
+) -> None:
+    path = tmp_path / ".condarc"
+    path.write_text(
+        "channels:\n  - alpha  #!top\n  - beta  # middle\n  - gamma  #!bottom\n"
+        "\n# next key\nchangeps1: false\n"
+    )
+    config = ConfigurationFile(path)
+
+    if operation == "remove":
+        config.remove_item("channels", item)
+    else:
+        config.add("channels", item, prepend=operation == "prepend")
+    config.write()
+
+    assert path.read_text() == (
+        "channels:\n"
+        + "".join(f"  - {entry}\n" for entry in expected)
+        + "\n# next key\nchangeps1: false\n"
+    )
+
+
+def test_duplicate_add_preserves_sequence_anchor(tmp_path: Path) -> None:
+    path = tmp_path / ".condarc"
+    path.write_text(
+        "custom_multichannels:\n"
+        "  first: &shared\n"
+        "    - alpha  #!top\n"
+        "    - beta\n"
+        "  second: *shared\n"
+    )
+    config = ConfigurationFile(path)
+    config.add("custom_multichannels.first", "alpha")
+    config.write()
+
+    assert path.read_text() == (
+        "custom_multichannels:\n"
+        "  first: &shared\n"
+        "    - beta\n"
+        "    - alpha  #!top\n"
+        "  second: *shared\n"
+    )
+
+
+@pytest.mark.parametrize(
     "parameter,entry",
     [("custom_channels", "science.v1"), ("proxy_servers", "https://example.org")],
 )
