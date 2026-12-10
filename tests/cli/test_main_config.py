@@ -900,6 +900,29 @@ def test_sequence_edits_preserve_item_comments(
     )
 
 
+def test_append_keeps_lines_after_sequence(tmp_path: Path) -> None:
+    path = tmp_path / ".condarc"
+    path.write_text(
+        "channels:\n"
+        "  - defaults  # fallback\n"
+        "\n"
+        "# strict please\n"
+        "channel_priority: strict\n"
+    )
+    config = ConfigurationFile(path)
+    config.add("channels", "conda-forge")
+    config.write()
+
+    assert path.read_text() == (
+        "channels:\n"
+        "  - defaults  # fallback\n"
+        "  - conda-forge\n"
+        "\n"
+        "# strict please\n"
+        "channel_priority: strict\n"
+    )
+
+
 def test_duplicate_add_preserves_sequence_anchor(tmp_path: Path) -> None:
     path = tmp_path / ".condarc"
     path.write_text(

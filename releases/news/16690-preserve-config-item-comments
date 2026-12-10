@@ -5,6 +5,7 @@
 ### Bug fixes
 
 * Keep comments, `#!top`/`#!bottom` directives, and YAML anchors on configuration list entries when `conda config --remove`, `--add`, `--append`, or `--prepend` removes or moves another entry. (#16690 via #16692)
+* Make `conda config --append` add the entry before the blank lines and comments that follow the list, not after them. (#16692)
 
 ### Deprecations
 

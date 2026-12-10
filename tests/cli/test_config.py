@@ -193,12 +193,12 @@ def test_channels_append(conda_cli: CondaCLIFixture):
         assert stdout == stderr == ""
         assert (
             _read_test_condarc(rc)
-            == CONDARC_CHANNELS + "\n  - mychannel\n" + CONDARC_OTHER
+            == CONDARC_CHANNELS + "  - mychannel\n\n" + CONDARC_OTHER
         )
 
 
 def test_channels_append_duplicate(conda_cli: CondaCLIFixture):
-    channels_expected = _channels_as_yaml("defaults") + "\n  - test\n"
+    channels_expected = _channels_as_yaml("defaults", "test")
     with make_temp_condarc(CONDARC_BASE) as rc:
         stdout, stderr, _ = conda_cli(
             "config",
@@ -210,7 +210,7 @@ def test_channels_append_duplicate(conda_cli: CondaCLIFixture):
             stderr.strip()
             == "Warning: 'test' already in 'channels' list, moving to the bottom"
         )
-        assert _read_test_condarc(rc) == channels_expected + CONDARC_OTHER
+        assert _read_test_condarc(rc) == channels_expected + "\n" + CONDARC_OTHER
 
 
 def test_channels_remove(conda_cli: CondaCLIFixture):

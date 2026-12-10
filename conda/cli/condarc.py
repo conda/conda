@@ -12,6 +12,7 @@ from __future__ import annotations
 import os
 import sys
 from collections.abc import Mapping, Sequence
+from copy import copy
 from functools import cached_property
 from logging import getLogger
 from pathlib import Path
@@ -659,10 +660,19 @@ class ConfigurationFile:
 
         index = 0 if prepend else len(arglist)
         arglist.insert(index, item)
-        if comment is not None and not isinstance(item, Mapping):
-            # Move the entry's own comment, not the lines ruamel.yaml stores after it.
-            comment.value = comment.value.partition("\n")[0] + "\n"
-            arglist.ca.items[index] = [comment, None, None, None]
+        if isinstance(arglist, CommentedSeq) and not isinstance(item, Mapping):
+            # ruamel.yaml stores the lines after an entry in its comment: a moved
+            # entry keeps only its own, and the lines after the list stay last.
+            own = comment.value.partition("\n")[0] if comment else ""
+            last = arglist.ca.items.get(index - 1, [None])[0] if index else None
+            lines = ""
+            if last is not None:
+                last_own, _, lines = last.value.partition("\n")
+                last.value = last_own + "\n"
+            if own or lines:
+                token = copy(comment or last)
+                token.value = f"{own}\n{lines}"
+                arglist.ca.items[index] = [token, None, None, None]
 
     def get_key(
         self,
