@@ -2336,6 +2336,30 @@ def test_use_index_cache(
     conda_cli("search", "flask", "--use-index-cache")
 
 
+def test_create_empty_offline_with_empty_index_cache(
+    tmp_path: Path,
+    temp_package_cache: Path,
+    conda_cli: CondaCLIFixture,
+    monkeypatch: MonkeyPatch,
+):
+    monkeypatch.setenv("CONDA_NOTIFY_OUTDATED_CONDA", "false")
+    prefix = tmp_path / "env"
+
+    _, stderr, code = conda_cli(
+        "create",
+        f"--prefix={prefix}",
+        "--offline",
+        "--override-channels",
+        "--channel=https://example.invalid/channel",
+        "--no-default-packages",
+        "--yes",
+    )
+
+    assert code == 0, stderr
+    assert (prefix / "conda-meta" / "history").is_file()
+    assert not list(PrefixData(prefix).iter_records())
+
+
 def test_offline_with_empty_index_cache(
     tmp_pkgs_dir: Path,
     tmp_env: TmpEnvFixture,
