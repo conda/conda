@@ -585,13 +585,16 @@ class Shards(ShardBase):
         return shard
 
 
-def _repodata_shards(url, cache: RepodataCache) -> bytes:
+def _repodata_shards(url, cache: RepodataCache, *, use_httpx2: bool = False) -> bytes:
     """
     Fetch shards index with cache.
 
     Update cache state.
 
     Return shards data, either newly fetched or from cache.
+
+    With ``use_httpx2``, fetch with the httpx2 client (HTTP/2 when available)
+    and record the server's HTTP version for the httpx2 shard fetcher.
 
     In offline mode, returns cached data even if expired. If no cache exists
     in offline mode, raises RepodataIsEmpty to signal unavailability.
@@ -607,8 +610,6 @@ def _repodata_shards(url, cache: RepodataCache) -> bytes:
                 url, status_code=404, response=None
             )
 
-    session = get_session(url)
-
     state = cache.state
     headers = {}
     etag = state.etag
@@ -618,16 +619,11 @@ def _repodata_shards(url, cache: RepodataCache) -> bytes:
     if last_modified:
         headers["If-Modified-Since"] = str(last_modified)
 
-    with conda_http_errors(url, REPODATA_SHARDS_FN):
-        timeout = (
-            context.remote_connect_timeout_secs,
-            context.remote_read_timeout_secs,
-        )
-        response: Response = session.get(
-            url, headers=headers, proxies=session.proxies, timeout=timeout
-        )
-        response.raise_for_status()
+    if use_httpx2:
+        response = _get_httpx2(url, headers)
         response_bytes = response.content
+    else:
+        response, response_bytes = _get_requests(url, headers)
 
     if response.status_code == 304:
         # should we save cache-control to state here to put another n
@@ -658,6 +654,39 @@ def _repodata_shards(url, cache: RepodataCache) -> bytes:
     return response_bytes
 
 
+def _get_httpx2(url: str, headers: dict[str, str]):
+    """GET the shard index with httpx2; record the origin's HTTP version.
+
+    The recorded version lets the httpx2 shard fetcher skip its probe request.
+    """
+    from .. import httpx_session
+
+    with httpx_session.httpx_http_errors(url, REPODATA_SHARDS_FN):
+        response = httpx_session.get_client().get(url, headers=headers)
+        httpx_session.protocol_registry.record(
+            httpx_session.origin_of(response.url), response.http_version
+        )
+        if response.status_code != 304:
+            # httpx2 treats 304 as an error; requests does not.
+            response.raise_for_status()
+    return response
+
+
+def _get_requests(url: str, headers: dict[str, str]):
+    session = get_session(url)
+    with conda_http_errors(url, REPODATA_SHARDS_FN):
+        timeout = (
+            context.remote_connect_timeout_secs,
+            context.remote_read_timeout_secs,
+        )
+        response: Response = session.get(
+            url, headers=headers, proxies=session.proxies, timeout=timeout
+        )
+        response.raise_for_status()
+        response_bytes = response.content
+    return response, response_bytes
+
+
 # Like conda.gateways.repodata.jlap.fetch. If this returns True, then we mark
 # shards as not supported; otherwise, we will check again next time.
 
@@ -673,7 +702,7 @@ def _shards_from_bytes(shards_data: bytes, shards_index_url: str) -> Shards:
     return Shards(shards_index, shards_index_url)
 
 
-def fetch_shards_index(sd: SubdirData) -> Shards | None:
+def fetch_shards_index(sd: SubdirData, *, use_httpx2: bool = False) -> Shards | None:
     """
     Check a SubdirData's URL for shards.
 
@@ -727,7 +756,9 @@ def fetch_shards_index(sd: SubdirData) -> Shards | None:
         # If we don't have shards_data yet, try fetching (repodata_shards handles offline mode)
         if shards_data is None:
             try:
-                shards_data = _repodata_shards(shards_index_url, repo_cache)
+                shards_data = _repodata_shards(
+                    shards_index_url, repo_cache, use_httpx2=use_httpx2
+                )
                 cache_state.set_has_format(FORMAT_SHARDS, True)
                 # this will also set state["refresh_ns"] = time.time_ns(); we could
                 # call cache.refresh() if we got a 304 instead:
@@ -838,12 +869,16 @@ def batch_retrieve_from_network(wanted: list[ShardFetch]):
 
 
 def fetch_channels(
-    url_to_channel: dict[str, Channel], *, require_shards: bool = True
+    url_to_channel: dict[str, Channel],
+    *,
+    require_shards: bool = True,
+    use_httpx2: bool = False,
 ) -> dict[str, ShardBase] | None:
     """
     Args:
         url_to_channel: not modified, must already be expanded to subdirs.
         require_shards: Return None unless at least one channel provides shards.
+        use_httpx2: Fetch shard indexes with the httpx2 client.
 
     Attempt to fetch the sharded index first and then fall back to retrieving a
     monolithic `repodata.json` file.
@@ -866,7 +901,7 @@ def fetch_channels(
             for channel_url in url_to_channel
         }
         futures = {
-            executor.submit(fetch_shards_index, sd): channel_url
+            executor.submit(fetch_shards_index, sd, use_httpx2=use_httpx2): channel_url
             for channel_url, sd in subdir_data.items()
         }
         futures_non_sharded = {}
