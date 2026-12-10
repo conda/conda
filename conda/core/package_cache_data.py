@@ -817,7 +817,7 @@ class ProgressiveFetchExtract:
         log.debug(
             "instantiating ProgressiveFetchExtract with\n  %s\n",
             "\n  ".join(
-                pkg_rec._to_display_str()
+                pkg_rec.sanitized_str()
                 if isinstance(pkg_rec, MatchSpec)
                 else pkg_rec.dist_str()
                 for pkg_rec in link_prefs

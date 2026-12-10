@@ -362,7 +362,8 @@ class MatchSpec(metaclass=MatchSpecType):
     def dist_str(self):
         return self.__str__()
 
-    def _to_display_str(self) -> str:
+    def sanitized_str(self) -> str:
+        """Return the spec with credentials and tokens removed from its URL."""
         url = self.get_raw_value("url")
         if url:
             clean_url = remove_auth(split_anaconda_token(url)[0])

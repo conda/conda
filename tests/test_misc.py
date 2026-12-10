@@ -356,11 +356,9 @@ def test_explicit_match_specs_record_matching(
 
     (spec,) = list(_match_specs_from_explicit([line]))
 
-    # Assert expected normalized URL and digest are preserved
     assert spec.get("url") == url
     assert spec.get(digest_kind) == digest_val
 
-    # Construct the matching PackageRecord
     matching_rec = PackageRecord.from_objects(
         name=name,
         version=version,
@@ -374,14 +372,12 @@ def test_explicit_match_specs_record_matching(
     )
     assert spec.match(matching_rec) is True
 
-    # Assert a record with a different URL does not match
     diff_url_rec = PackageRecord.from_objects(
         matching_rec,
         url=f"{url}.different",
     )
     assert spec.match(diff_url_rec) is False
 
-    # Assert a record with a different digest does not match
     diff_digest_rec = PackageRecord.from_objects(
         matching_rec,
         **{digest_kind: diff_digest},

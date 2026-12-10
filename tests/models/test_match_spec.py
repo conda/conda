@@ -2649,7 +2649,7 @@ def test_cep_shorthand_rejects_nested_lists_and_yaml_metadata(any_solver, key, v
         "non-url-spec",
     ],
 )
-def test_match_spec_to_display_str_matrix(
+def test_match_spec_sanitized_str_matrix(
     spec_kwargs,
     expected_display,
     expected_original_url,
@@ -2662,9 +2662,8 @@ def test_match_spec_to_display_str_matrix(
     else:
         spec = MatchSpec(spec_kwargs)
 
-    display_str = spec._to_display_str()
+    display_str = spec.sanitized_str()
     assert display_str == expected_display
 
-    # Assert original spec still holds exact authenticated URL and checksum
     assert spec.get("url") == expected_original_url
     assert spec.get("sha256") == expected_checksum
