@@ -28,7 +28,7 @@ so it never matched the extracted package's cache record (#17012).
 2. Write an explicit spec file for it, with the `@EXPLICIT` marker and the URL
    plus sha256:
    ```console
-   python -c "import hashlib,pathlib; p=pathlib.Path(r'<scratch>/channel/noarch/profiletools-0.2.0-py3-none-any.whl'); print('# This file may be used to create an environment using:'); print('@EXPLICIT'); print(p.as_uri() + '#sha256:' + hashlib.sha256(p.read_bytes()).hexdigest())" > <scratch>/wheel-noarch.txt
+   python -c "import hashlib,pathlib; p=pathlib.Path(r'<scratch>/channel/noarch/profiletools-0.2.0-py3-none-any.whl'); print('# This file may be used to create an environment using:'); print('@EXPLICIT'); print(p.resolve().as_uri() + '#sha256:' + hashlib.sha256(p.read_bytes()).hexdigest())" > <scratch>/wheel-noarch.txt
    ```
 3. Create an environment that already has Python, then install from the
    explicit file. conda-pypi needs a Python in the target prefix to place
