@@ -84,6 +84,29 @@ def test_save(tmp_path):
     assert state3 == state2
 
 
+@pytest.mark.parametrize(
+    "url,expected",
+    (
+        ("https://user:password@example.com/win-64", "https://example.com/win-64"),
+        (
+            "https://conda.anaconda.org/t/token/win-64",
+            "https://conda.anaconda.org/t/<TOKEN>/win-64",
+        ),
+    ),
+)
+def test_cache_state_does_not_store_credentials(tmp_path, url, expected):
+    cache = RepodataCache(tmp_path / "cache", "repodata.json")
+    cache.state["url"] = url
+
+    cache.save("{}")
+    state = json.loads(cache.cache_path_state.read_text())
+    assert state["url"] == expected
+
+    cache.refresh()
+    state = json.loads(cache.cache_path_state.read_text())
+    assert state["url"] == expected
+
+
 def test_stale(tmp_path, mocker: MockerFixture):
     """RepodataCache should understand cache-control and modified time versus now."""
     TEST_DATA = "{}"

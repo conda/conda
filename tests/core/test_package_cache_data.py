@@ -30,14 +30,21 @@ from conda.core.package_cache_data import (
     ProgressiveFetchExtract,
 )
 from conda.core.path_actions import CacheUrlAction
+from conda.core.subdir_data import SubdirData
 from conda.exceptions import NoWritablePkgsDirError
 from conda.gateways.disk.create import copy, create_package_cache_directory
 from conda.gateways.disk.permissions import make_read_only
 from conda.gateways.disk.read import isfile, listdir, yield_lines
+from conda.models.channel import Channel
 from conda.models.enums import LinkType
 from conda.models.match_spec import MatchSpec
 from conda.models.records import PrefixRecord
-from conda.testing.helpers import CHANNEL_DIR_V1
+from conda.testing.helpers import CHANNEL_DIR_V1, package_cache_record
+from conda.testing.http_test_server import (
+    AUTH_PASSWORD,
+    AUTH_TOKEN,
+    AUTH_USER,
+)
 from conda.utils import url_path
 
 if TYPE_CHECKING:
@@ -1220,3 +1227,82 @@ def test_no_wriatable_pkgs_dirs(
     cache = PackageCacheData(str(read_only_cache))
     with pytest.raises(NoWritablePkgsDirError):
         cache.first_writable()
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize(
+    "credentials,secrets",
+    [
+        pytest.param(
+            f"{AUTH_USER}:{AUTH_PASSWORD}@", (AUTH_USER, AUTH_PASSWORD), id="basic-auth"
+        ),
+        pytest.param(f"t/{AUTH_TOKEN}/", (AUTH_TOKEN,), id="token"),
+    ],
+)
+@pytest.mark.usefixtures("clear_cache")
+def test_repodata_record_url_has_no_credentials(
+    tmp_pkgs_dir: Path,
+    auth_channel_server: str,
+    credentials: str,
+    secrets: tuple[str, ...],
+):
+    """Packages fetched from a channel with credentials don't write them to the cache."""
+    if credentials.startswith("t/"):
+        channel_url = f"http://{auth_channel_server}/{credentials}{subdir}"
+    else:
+        channel_url = f"http://{credentials}{auth_channel_server}/{subdir}"
+    records = SubdirData(Channel(channel_url)).query("zlib")
+    conda_prec = next(rec for rec in records if rec.fn == zlib_conda_fn)
+
+    # the server rejects unauthenticated requests, so this only succeeds with credentials
+    ProgressiveFetchExtract((conda_prec,)).execute()
+
+    repodata_record_path = tmp_pkgs_dir / zlib_base_fn / "info" / "repodata_record.json"
+    urls_txt_path = tmp_pkgs_dir / "urls.txt"
+    cache_state_paths = tuple((tmp_pkgs_dir / "cache").glob("*.info.json"))
+    assert cache_state_paths
+    for secret in secrets:
+        assert secret not in repodata_record_path.read_text()
+        assert secret not in urls_txt_path.read_text()
+        for cache_state_path in cache_state_paths:
+            assert secret not in cache_state_path.read_text()
+
+
+@pytest.mark.parametrize("remove_auth", (True, False))
+def test_no_tokens_dumped(tmp_path: Path, remove_auth: bool):
+    pkg_record = package_cache_record(
+        channel="fake",
+        url="https://conda.anaconda.org/t/some-fake-token/fake/noarch/a-1.0-0.tar.bz2",
+        tmp_dir=tmp_path,
+    )
+    pcd = PackageCacheData(tmp_path)
+    extracted_package_info = tmp_path / "a-1.0-0" / "info"
+    extracted_package_info.mkdir(parents=True, exist_ok=True)
+
+    pcd.insert(pkg_record, remove_auth=remove_auth)
+
+    json_content = (extracted_package_info / "repodata_record.json").read_text()
+    if remove_auth:
+        assert "/t/<TOKEN>/" in json_content
+    else:
+        assert "/t/some-fake-token/" in json_content
+
+
+@pytest.mark.parametrize("remove_auth", (True, False))
+def test_no_auth_dumped(tmp_path: Path, remove_auth: bool):
+    pkg_record = package_cache_record(
+        channel="fake",
+        url="https://user:password@conda.anaconda.org/fake/noarch/a-1.0-0.tar.bz2",
+        tmp_dir=tmp_path,
+    )
+    pcd = PackageCacheData(tmp_path)
+    extracted_package_info = tmp_path / "a-1.0-0" / "info"
+    extracted_package_info.mkdir(parents=True, exist_ok=True)
+
+    pcd.insert(pkg_record, remove_auth=remove_auth)
+
+    json_content = (extracted_package_info / "repodata_record.json").read_text()
+    if remove_auth:
+        assert "user:password@conda.anaconda.org" not in json_content
+    else:
+        assert "user:password@conda.anaconda.org" in json_content

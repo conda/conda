@@ -1,5 +1,79 @@
 [//]: # (current developments)
 
+## 26.11.0 (2026-12-04)
+
+### Enhancements
+
+* Use APFS `clonefile` for copy-mode package file creation when available. (#15969 via #16368)
+* Speed up transaction planning against very large existing environments by avoiding repeated full-graph scans during prefix graph sorting. (#16331)
+* Add `conda plugins install`, `conda plugins remove`, and `conda plugins update` subcommands that validate plugin packages before installation and updates. (#16354 via #16357)
+* Avoid automatic conda upgrades during plugin updates while allowing changes required by plugin dependencies. (#16354 via #16357)
+* Use `lib/python/site-packages` as the default Windows site-packages path for Python 3.15 and later. (#16888 via #16969)
+* Show the CEP 22 freeze reason and offer a one-time override when installing a plugin into frozen base interactively. Allow dry runs and cache-only downloads without a freeze override. (conda/conda-self#218 via #17013)
+* Add `conda plugin` as an alias for `conda plugins`. (#16984)
+
+### Bug fixes
+
+* Retry built-in Windows package extraction to tolerate transient file-handle contention. (#15969 via #16353)
+* Fix `conda search` output ordering and introduce `BuildString` data type with rich comparisons on `PackageRecord` to sort package versions by `VersionOrder` and numeric build numbers. (#16810 via #16849)
+* Restore `nodefaults` handling for file-based environments so configured channels are no longer appended and `nodefaults` is not requested as a channel. (#16816 via #16947)
+* Wrap repodata shard download failures as conda exceptions, and handle read timeouts and incomplete responses for both shard and package downloads. (#16874)
+* Restore or unset environment variables of the previously active environment when activating another environment without `--stack`. (#16911)
+* Ignore environment variables marked as unset (`conda env config vars unset`) when deactivating, instead of exporting the `***unset***` placeholder or unsetting the user's value. (#16911)
+* Use a separate temporary directory for each rsync deletion to prevent concurrent conda processes from interrupting each other's deletions and preserve existing `.empty` directories. (#16932 via #16938)
+* `conda.gateways.disk.test.hardlink_supported` should report that hardlinks are not supported if the `create_link` test probe is unable to create a hardlink. (#16939 via #16940)
+* Honor `--download-only` for package archives and `@EXPLICIT` files in `conda install` and `conda create`. (#17013)
+* Do not write channel credentials to `repodata_record.json` package cache entries.
+
+### Deprecations
+
+* Mark pre-command and post-command hooks for `conda run` and shell activation commands (`activate`, `deactivate`, `reactivate`, and `hook`) as pending deprecation for removal in 27.9. (#15867 via #15883)
+* Mark `conda run --prefix <prefix> conda ...` resolving `conda` from the invoking installation on POSIX as pending deprecation. In 27.9, it will resolve from the target environment's `PATH`. Use `${CONDA_EXE:-$(command -v conda)}` to select the invoking installation or `python -m conda` to select the target installation. (#16333 via #16334)
+
+### Docs
+
+* Generate the cheatsheet PDF at docs build time from the same data as the cheatsheet page, replacing the manually maintained previous cheatsheets (#12397 via #16980)
+* Document plugin installation, updates, removal, compatible package sources, and how to run plugins from a selected environment. (#16354 via #16357)
+* Add `conda plugins` to the command reference and highlight plugin package management in the new features guide. (#16865 via #16357)
+* Document `conda self` as the recommended way to update conda and manage plugins in the `base` environment, keeping `conda update --name base conda` as a fallback (#16864 via #16979).
+* Replace the Glossary card on the documentation landing page with a link to the conda blog, and fix a typo on the same page. (#16873)
+* Add Windows ARM64 Miniconda and Miniforge download buttons to the documentation front page. (#16959 via #16961).
+* Fix the `cmd.exe` examples in the development environment guide to use the `/I` option of `dev\start.bat` instead of `-i`, and add `cmd.exe` equivalents for the other `dev/start` options. (#16960 via #16978)
+* Document the `repodata_use_shards` setting on the settings page, and remove the outdated sharded repodata step (the removed conda-libmamba-solver `plugins.use_sharded_repodata` setting), from the performance guide (#16923).
+* List environment variables for each setting in the "Advanced configuration" settings (#16930).
+* Replace the outdated reference to the `update_dependencies` settings entry with `update_modifier` (#16930).
+
+### Other
+
+* Add python 3.15 to the test matrix. (#16589 via #16969)
+* Add Python 3.15 to the canary build variants, using project canaries for bundled plugins until their Python 3.15 builds are available in `defaults`. (#17046)
+* Remove unintended HTTP requests from JSON solver benchmarks and collect 25 timing rounds per case. (#17055)
+* Reduce test teardown time by polling the test HTTP server every 0.01s, and stop the consumer thread in `test_combine_batches_blocking_scenario` with the `None` sentinel. (#17066)
+
+### Contributors
+
+* @agriyakhetarpal
+* @aryansinha1908 made their first contribution in <https://github.com/conda/conda/pull/16988>
+* @conda-bot
+* @Damox101za made their first contribution in <https://github.com/conda/conda/pull/16966>
+* @danyeaw
+* @dashagurova
+* @dependabot[bot]
+* @fefezey made their first contribution in <https://github.com/conda/conda/pull/16978>
+* @ForgottenProgramme
+* @jezdez
+* @kenodegard
+* @lkkllk404 made their first contribution in <https://github.com/conda/conda/pull/16955>
+* @msarahan
+* @paperbenni
+* @pavelzw
+* @ryanskeith
+* @Shoryamishra61 made their first contribution in <https://github.com/conda/conda/pull/16849>
+* @soapy1
+* @tarunkauxhik made their first contribution in <https://github.com/conda/conda/pull/16961>
+* @travishathaway
+
+
 ## 26.10.0 (2026-11-06)
 
 ### ✨ Special announcement ✨
