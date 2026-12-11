@@ -1,0 +1,3 @@
+### Bug fixes
+
+* Fix explicit environment recreation failing with `SpecNotFoundInPackageCache` when a spec names a wheel in a channel subdirectory such as `noarch/`. (#17012 via #17037)

@@ -1,0 +1,74 @@
+### Title
+Recreate an environment from an explicit spec file that names a wheel in a channel subdirectory
+
+### Why
+Recreating an environment from an explicit file failed with
+`SpecNotFoundInPackageCache` when the file listed a wheel inside a channel
+subdirectory such as `noarch/`. The URL was parsed as a legacy conda filename,
+so it never matched the extracted package's cache record (#17012).
+
+### Platforms
+- [ ] Windows
+- [ ] macOS
+- [ ] Linux
+
+### Prerequisites
+- `conda-pypi` installed in the conda installation under test, so `.whl` files
+  are recognized as explicit artifacts and can be extracted:
+  `python -m pip install conda-pypi`. Check with `conda list conda-pypi`.
+- Network access to PyPI for step 1, or a small pure-Python wheel already
+  downloaded.
+- A scratch directory, written as `<scratch>` below.
+
+### Steps
+1. Put a wheel in a channel-like directory with a `noarch/` subdirectory:
+   ```console
+   python -m pip download --no-deps --only-binary=:all: --dest <scratch>/channel/noarch profiletools==0.2.0
+   ```
+2. Write an explicit spec file for it, with the `@EXPLICIT` marker and the URL
+   plus sha256:
+   ```console
+   python -c "import hashlib,pathlib; p=pathlib.Path(r'<scratch>/channel/noarch/profiletools-0.2.0-py3-none-any.whl'); pathlib.Path(r'<scratch>/wheel-noarch.txt').write_text(f'# This file may be used to create an environment using:\n@EXPLICIT\n{p.resolve().as_uri()}#sha256:{hashlib.sha256(p.read_bytes()).hexdigest()}\n', encoding='utf-8')"
+   ```
+3. Create an environment that already has Python, then install from the
+   explicit file. conda-pypi needs a Python in the target prefix to place
+   `site-packages`:
+   ```console
+   conda create --prefix <scratch>/env python --yes
+   conda install --prefix <scratch>/env --file <scratch>/wheel-noarch.txt --yes
+   ```
+4. Control: recreate an environment from an explicit file of ordinary conda
+   packages. Export an existing environment such as `base`, substituting its
+   prefix path for `<base-prefix>`:
+   ```console
+   conda export --prefix <base-prefix> --format explicit --file <scratch>/conda-explicit.txt
+   conda create --prefix <scratch>/env-conda --file <scratch>/conda-explicit.txt --yes
+   ```
+5. Remove the environments:
+   ```console
+   conda remove --prefix <scratch>/env --all --yes
+   conda remove --prefix <scratch>/env-conda --all --yes
+   ```
+
+### Pass criteria
+- Step 3 installs the wheel without `SpecNotFoundInPackageCache`, and
+  `conda list --prefix <scratch>/env profiletools` reports version `0.2.0` with
+  build `py3_none_any_0`.
+- On the previous release step 3 fails with `SpecNotFoundInPackageCache: No
+  package cache records found`. That failure is the regression this change
+  fixes.
+- Step 4 creates the environment from the ordinary explicit file, so non-wheel
+  packages are unaffected.
+
+### Out of scope / notes
+- The fix is URL-to-cache-record matching. Wheel extraction, `site-packages`
+  placement and linking are conda-pypi behavior and are not re-tested here.
+- `noarch/` is one example of a channel subdirectory. A wheel at a flat channel
+  URL takes the same code path.
+- Covered by automated tests, so not repeated manually: parsing and record
+  matching (`tests/test_misc.py::test_explicit_match_specs_record_matching`),
+  cached reuse with `CONDA_OFFLINE`
+  (`tests/test_misc.py::test_explicit_wheel_fetch_and_cache`), the missing-cache
+  error text (`tests/test_misc.py::test_explicit_missing_cache_entries`), and
+  credential and token stripping in the displayed spec
+  (`tests/models/test_match_spec.py::test_match_spec_sanitized_str_matrix`).
