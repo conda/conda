@@ -43,7 +43,8 @@ from ..common.path import expand, strip_pkg_extension, url_to_path
 from ..common.serialize import json
 from ..common.signals import signal_handler
 from ..common.terminal import is_tty, term_dumb
-from ..common.url import path_to_url
+from ..common.url import mask_anaconda_token, path_to_url
+from ..common.url import remove_auth as url_remove_auth
 from ..exceptions import NotWritableError, NoWritablePkgsDirError, PluginError
 from ..gateways.disk.create import (
     create_package_cache_directory,
@@ -146,11 +147,17 @@ class PackageCacheData(metaclass=PackageCacheType):
 
         self._urls_data = UrlsData(pkgs_dir)
 
-    def insert(self, package_cache_record):
+    def insert(self, package_cache_record, remove_auth: bool = True):
         meta = join(
             package_cache_record.extracted_package_dir, "info", "repodata_record.json"
         )
-        write_as_json_to_file(meta, PackageRecord.from_objects(package_cache_record))
+        package_record = PackageRecord.from_objects(package_cache_record)
+        if remove_auth and package_record.url:
+            package_record.url = url_remove_auth(
+                mask_anaconda_token(package_record.url)
+            )
+
+        write_as_json_to_file(meta, package_record)
 
         self._package_cache_records[package_cache_record] = package_cache_record
 
@@ -555,12 +562,11 @@ class PackageCacheData(metaclass=PackageCacheType):
 
             # write the info/repodata_record.json file so we can short-circuit this next time
             if self.is_writable:
-                repodata_record = PackageRecord.from_objects(package_cache_record)
                 repodata_record_path = join(
                     extracted_package_dir, "info", "repodata_record.json"
                 )
                 try:
-                    write_as_json_to_file(repodata_record_path, repodata_record)
+                    self.insert(package_cache_record)
                 except OSError as e:
                     if e.errno in (EACCES, EPERM, EROFS) and isdir(
                         dirname(repodata_record_path)
@@ -621,6 +627,8 @@ class UrlsData:
         return iter(self._urls_data)
 
     def add_url(self, url):
+        if url:
+            url = url_remove_auth(mask_anaconda_token(url))
         with open(self.urls_txt_path, mode="a", encoding="utf-8") as fh:
             linefeed = "\r\n" if platform == "win32" else "\n"
             fh.write(url + linefeed)

@@ -23,6 +23,7 @@
 * Use a separate temporary directory for each rsync deletion to prevent concurrent conda processes from interrupting each other's deletions and preserve existing `.empty` directories. (#16932 via #16938)
 * `conda.gateways.disk.test.hardlink_supported` should report that hardlinks are not supported if the `create_link` test probe is unable to create a hardlink. (#16939 via #16940)
 * Honor `--download-only` for package archives and `@EXPLICIT` files in `conda install` and `conda create`. (#17013)
+* Do not write channel credentials to `repodata_record.json` package cache entries.
 
 ### Deprecations
 
