@@ -16,7 +16,7 @@ from conda.base.context import reset_context
 from conda.common.compat import on_mac, on_win
 from conda.core.package_cache_data import PackageCacheData
 from conda.core.subdir_data import cache_fn_url
-from conda.exceptions import CondaExitZero, ParseError, SpecNotFoundInPackageCache
+from conda.exceptions import ParseError, SpecNotFoundInPackageCache
 from conda.misc import (
     _get_package_record_from_specs,
     _get_url_pattern,
@@ -26,6 +26,7 @@ from conda.misc import (
 )
 from conda.models.match_spec import MatchSpec
 from conda.models.records import PackageRecord
+from conda.testing.helpers import add_package_cache_record, record
 from conda.utils import Utf8NamedTemporaryFile
 
 if TYPE_CHECKING:
@@ -34,7 +35,6 @@ if TYPE_CHECKING:
     from pytest_mock import MockerFixture
 
     from conda.plugins.manager import CondaPluginManager
-    from conda.testing.fixtures import CondaCLIFixture
 
 
 def test_Utf8NamedTemporaryFile():
@@ -114,21 +114,21 @@ def test_explicit_no_cache(mocker: MockerFixture) -> None:
 
 def test_explicit_missing_cache_entries(
     test_recipes_channel: Path,
+    tmp_pkgs_dir: Path,
     mocker: MockerFixture,
-    conda_cli: CondaCLIFixture,
-):
+) -> None:
     """Test that explicit() raises and notifies if some of the specs were not found in the cache."""
-    # ensure there is something in the cache
-    stdout, stderr, excinfo = conda_cli(
-        "install",
-        "small-executable",
-        "--yes",
-        "--download-only",
-        raises=CondaExitZero,
+    # Seed the cache with a record for small-executable so only missing is unmatched.
+    reset_context()
+    add_package_cache_record(
+        tmp_pkgs_dir,
+        record(
+            name="small-executable",
+            subdir="noarch",
+            channel=test_recipes_channel.as_uri(),
+            url=f"{test_recipes_channel.as_uri()}/noarch/small-executable-1.0-0.conda",
+        ),
     )
-    assert stdout
-    assert not stderr
-    assert isinstance(excinfo.value, CondaExitZero)
 
     # Patching ProgressiveFetchExtract prevents trying to download a package from the url.
     # Note that we cannot monkeypatch context.dry_run, because explicit() would exit early with that.

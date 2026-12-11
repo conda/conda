@@ -1,0 +1,23 @@
+### Title
+Channel and SHA256 lines in `conda search --info`.
+
+### Why
+`conda search --info` now prints `channel` and `sha256` lines. Packages from `repo.anaconda.com` should show their real channel (`pkgs/main`), not the `defaults` alias.
+
+### Platforms
+- [ ] Windows
+- [ ] macOS
+- [ ] Linux
+
+### Prerequisites
+Internet access to `defaults` and `conda-forge`.
+
+### Steps
+1. Run `conda search --info --override-channels -c defaults zlib`.
+2. Run `conda search --info --override-channels -c conda-forge zlib`.
+
+### Pass criteria
+Every record has a `channel` line after `subdir` and a `sha256` line after `md5`. The channel reads `pkgs/main` in step 1 and `conda-forge` in step 2.
+
+### Out of scope / notes
+Covered by unit tests in `tests/cli/test_main_search.py`.

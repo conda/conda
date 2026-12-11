@@ -36,6 +36,7 @@ from conda.models.records import PackageRecord, PrefixRecord
 from conda.models.version import VersionOrder
 from conda.testing.helpers import (
     CHANNEL_DIR_V1,
+    add_package_cache_record,
     add_subdir,
     add_subdir_to_iter,
     convert_to_dist_str,
@@ -4209,10 +4210,7 @@ def test_solve_with_cached_package_in_provided_index(
     monkeypatch.setenv("CONDA_OFFLINE", "true")
     reset_context()
     channel, records = provided_index_channel
-    info = tmp_pkgs_dir / "cached-app-1.0-0" / "info"
-    info.mkdir(parents=True)
-    for filename in ("index.json", "repodata_record.json"):
-        (info / filename).write_text(json.dumps(records["cached-app"].dump()))
+    add_package_cache_record(tmp_pkgs_dir, records["cached-app"])
 
     provided_index = Index(
         channels=(channel,), prepend=False, subdirs=("noarch",), use_system=True
@@ -4261,10 +4259,7 @@ def test_reduced_index_preserves_channel_metadata_for_cached_track_features(
         record, depends=["dependency"], track_features=["obsolete"]
     )
     assert cached_record == record
-    info = tmp_pkgs_dir / "requested-1.0-0" / "info"
-    info.mkdir(parents=True)
-    for filename in ("index.json", "repodata_record.json"):
-        (info / filename).write_text(json.dumps(cached_record.dump()))
+    add_package_cache_record(tmp_pkgs_dir, cached_record)
     provided_index = Index(channels=(channel,), prepend=False, subdirs=("noarch",))
 
     reduced_index = provided_index.get_reduced_index(
