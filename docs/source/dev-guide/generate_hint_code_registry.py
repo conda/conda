@@ -11,7 +11,7 @@ Run the ``generate-hint-code-registry`` pre-commit hook, or run directly:
 from __future__ import annotations
 
 import ast
-import json
+import json  # noqa: TID251
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
