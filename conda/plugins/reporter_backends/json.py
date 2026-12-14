@@ -9,6 +9,7 @@ essentially just a wrapper around ``conda.common.serialize.json.dumps``.
 
 from __future__ import annotations
 
+import logging
 import sys
 from threading import RLock
 from typing import TYPE_CHECKING
@@ -23,9 +24,25 @@ from ..types import (
     ReporterRendererBase,
     SpinnerBase,
 )
+from .events import (
+    DetailViewEvent,
+    EnvsListEvent,
+    FetchSectionEndEvent,
+    FetchSectionStartEvent,
+    FetchTaskEndEvent,
+    FetchTaskProgressEvent,
+    FetchTaskStartEvent,
+    RenderDataEvent,
+    SpinnerEndEvent,
+    SpinnerStartEvent,
+)
 
 if TYPE_CHECKING:
     from typing import Any
+
+    from .events import Event
+
+logger = logging.getLogger(__name__)
 
 
 class JSONProgressBar(ProgressBarBase):
@@ -75,6 +92,64 @@ class JSONReporterRenderer(ReporterRendererBase):
     """
     Default implementation for JSON reporting in conda
     """
+
+    def __init__(self) -> None:
+        self._fetch_bars: dict[int, JSONProgressBar] = {}
+
+    def handle(self, event: Event) -> None:
+        match event:
+            case RenderDataEvent():
+                self._render_data(event)
+            case DetailViewEvent():
+                self._render_detail_view(event)
+            case EnvsListEvent():
+                self._render_envs_list(event)
+            case SpinnerStartEvent() | SpinnerEndEvent():
+                # Spinners are intentionally silent in JSON output.
+                pass
+            case FetchSectionStartEvent():
+                self._fetch_section_start(event)
+            case FetchTaskStartEvent():
+                self._fetch_task_start(event)
+            case FetchTaskProgressEvent():
+                self._fetch_task_progress(event)
+            case FetchTaskEndEvent():
+                self._fetch_task_end(event)
+            case FetchSectionEndEvent():
+                self._fetch_section_end(event)
+            case _:
+                logger.debug("No handler for %s; ignoring", type(event).__name__)
+
+    def _render_data(self, event: RenderDataEvent) -> None:
+        sys.stdout.write(json.dumps(event.data))
+
+    def _render_detail_view(self, event: DetailViewEvent) -> None:
+        sys.stdout.write(json.dumps(event.data))
+
+    def _render_envs_list(self, event: EnvsListEvent) -> None:
+        sys.stdout.write(json.dumps({"envs": list(event.prefixes)}))
+
+    def _fetch_section_start(self, event: FetchSectionStartEvent) -> None:
+        self._fetch_bars.clear()
+
+    def _fetch_task_start(self, event: FetchTaskStartEvent) -> None:
+        description = f"{event.name}-{event.version}" if event.name else ""
+        self._fetch_bars[event.task_id] = JSONProgressBar(description)
+
+    def _fetch_task_progress(self, event: FetchTaskProgressEvent) -> None:
+        if (bar := self._fetch_bars.get(event.task_id)) is not None:
+            bar.update_to(event.fraction)
+
+    def _fetch_task_end(self, event: FetchTaskEndEvent) -> None:
+        if (bar := self._fetch_bars.get(event.task_id)) is not None:
+            if event.success:
+                bar.finish()
+            bar.refresh()
+
+    def _fetch_section_end(self, event: FetchSectionEndEvent) -> None:
+        for bar in self._fetch_bars.values():
+            bar.close()
+        self._fetch_bars.clear()
 
     def render(self, data: Any, **kwargs) -> str:
         return json.dumps(data)
