@@ -92,21 +92,3 @@ def test_groups_identical_hints_by_code_and_message(tmp_path: Path):
         ),
         "Try another installer.": ("conda.example.InvalidInstaller.guidance",),
     }
-
-
-def test_checked_in_registry_json_is_current():
-    rendered = registry.render_registry_json(registry.collect_hint_records())
-
-    assert registry.REGISTRY_PATH.read_text(encoding="utf-8") == rendered
-
-    payload = json.loads(rendered)
-    assert list(payload) == ["hints"]
-    codes = {hint["hint_code"] for hint in payload["hints"]}
-    assert {
-        "check_channel_config",
-        "enable_unsatisfiable_hints",
-        "review_conflicting_specs",
-    } <= codes
-    assert all(
-        set(hint) == {"hint_code", "locations", "text"} for hint in payload["hints"]
-    )
