@@ -15,8 +15,11 @@ from threading import RLock
 from typing import TYPE_CHECKING
 
 from ...base.constants import DEFAULT_JSON_REPORTER_BACKEND
+from ...base.context import context
 from ...common.io import swallow_broken_pipe
 from ...common.serialize import json
+from ...common.terminal import is_tty, term_dumb
+from ...deprecations import deprecated
 from .. import hookimpl
 from ..types import (
     CondaReporterBackend,
@@ -134,7 +137,12 @@ class JSONReporterRenderer(ReporterRendererBase):
 
     def _fetch_task_start(self, event: FetchTaskStartEvent) -> None:
         description = f"{event.name}-{event.version}" if event.name else ""
-        self._fetch_bars[event.task_id] = JSONProgressBar(description)
+        # Match the legacy gating: fetch progress must never pollute stdout when
+        # output is quiet or not attached to a terminal (e.g. CI, piped output).
+        enabled = (
+            not context.verbose and not context.quiet and is_tty() and not term_dumb()
+        )
+        self._fetch_bars[event.task_id] = JSONProgressBar(description, enabled=enabled)
 
     def _fetch_task_progress(self, event: FetchTaskProgressEvent) -> None:
         if (bar := self._fetch_bars.get(event.task_id)) is not None:
@@ -151,12 +159,27 @@ class JSONReporterRenderer(ReporterRendererBase):
             bar.close()
         self._fetch_bars.clear()
 
+    @deprecated(
+        "27.3",
+        "27.9",
+        addendum="Handle `RenderDataEvent` in `handle` instead.",
+    )
     def render(self, data: Any, **kwargs) -> str:
         return json.dumps(data)
 
+    @deprecated(
+        "27.3",
+        "27.9",
+        addendum="Use `DetailViewEvent` instead.",
+    )
     def detail_view(self, data: dict[str, str | int | bool], **kwargs) -> str:
         return json.dumps(data)
 
+    @deprecated(
+        "27.3",
+        "27.9",
+        addendum="Use `EnvsListEvent` instead.",
+    )
     def envs_list(
         self, data: list[str] | dict[str, dict[str, str | bool | None]], **kwargs
     ) -> str:
@@ -164,6 +187,11 @@ class JSONReporterRenderer(ReporterRendererBase):
             return json.dumps({"envs": data})
         return json.dumps(data)
 
+    @deprecated(
+        "27.3",
+        "27.9",
+        addendum="Use the `FetchTask*Event` events instead.",
+    )
     def progress_bar(
         self,
         description: str,
@@ -171,6 +199,11 @@ class JSONReporterRenderer(ReporterRendererBase):
     ) -> ProgressBarBase:
         return JSONProgressBar(description, **kwargs)
 
+    @deprecated(
+        "27.3",
+        "27.9",
+        addendum="Use `SpinnerStartEvent` and `SpinnerEndEvent` instead.",
+    )
     def spinner(self, message: str, fail_message: str = "failed\n") -> SpinnerBase:
         return JSONSpinner(message, fail_message)
 

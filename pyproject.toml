@@ -182,6 +182,10 @@ filterwarnings = [
   "error::FutureWarning",
   "ignore:Implicit installation of pip as a Python dependency:PendingDeprecationWarning",
   "ignore:Implicit installation of pip as a Python dependency:FutureWarning",
+  # conda-libmamba-solver, conda-rattler-solver and conda-pypi still call the deprecated
+  # `conda.reporters.get_spinner`; drop once they migrate to `conda.reporters.spinner`
+  "ignore:conda.reporters.get_spinner is pending deprecation:PendingDeprecationWarning",
+  "ignore:conda.reporters.get_spinner is deprecated:DeprecationWarning",
 ]
 markers = [
   "integration: integration tests that usually require an internet connect",
