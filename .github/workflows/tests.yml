@@ -344,8 +344,18 @@ jobs:
                 --no-install-recommends -o Acquire::Retries=3 csh fish tcsh zsh
           }
           apt_install_shells || {
-            sudo sed -i 's|azure\.archive\.ubuntu\.com|archive.ubuntu.com|g' \
+            sudo sed -i -E 's|[a-z0-9.-]+\.archive\.ubuntu\.com|archive.ubuntu.com|g' \
               /etc/apt/sources.list /etc/apt/sources.list.d/*.sources 2>/dev/null || true
+            # Some runner VMs start without any Ubuntu archive source.
+            if ! grep -qsE '(archive|ports)\.ubuntu\.com' \
+              /etc/apt/sources.list /etc/apt/sources.list.d/*; then
+              . /etc/os-release
+              uri=http://archive.ubuntu.com/ubuntu
+              [ "$(dpkg --print-architecture)" = amd64 ] || uri=http://ports.ubuntu.com/ubuntu-ports
+              printf 'Types: deb\nURIs: %s\nSuites: %s %s-updates\nComponents: main universe\nSigned-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg\n' \
+                "$uri" "$VERSION_CODENAME" "$VERSION_CODENAME" |
+                sudo tee /etc/apt/sources.list.d/ubuntu-fallback.sources >/dev/null
+            fi
             apt_install_shells
           }
           # xonsh is installed with conda in step above
