@@ -1603,7 +1603,14 @@ def _iter_hashed_prefix_paths(actions):
     """Yield ``(path_data, target)`` for linked regular files with a prefix hash."""
     for action in actions:
         path_data = getattr(action, "prefix_path_data", None)
-        if path_data is None or path_data.sha256_in_prefix is None:
+        if path_data is None:
+            continue
+        try:
+            # Optional Entity fields raise AttributeError when unset (e.g. softlinks).
+            sha256_in_prefix = path_data.sha256_in_prefix
+        except AttributeError:
+            continue
+        if sha256_in_prefix is None:
             continue
         target = action.target_full_path
         if not target or islink(target) or not isfile(target):
