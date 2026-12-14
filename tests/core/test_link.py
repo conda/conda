@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from argparse import Namespace
+from types import SimpleNamespace
 from typing import TYPE_CHECKING
 
 import pytest
@@ -12,10 +13,15 @@ from conda.base.context import context, reset_context
 from conda.common.compat import on_win
 from conda.common.path import BIN_DIRECTORY
 from conda.core import link
-from conda.core.link import PrefixSetup, UnlinkLinkTransaction
+from conda.core.link import (
+    PrefixSetup,
+    UnlinkLinkTransaction,
+    _refresh_changed_sha256_in_prefix,
+)
 from conda.core.path_actions import RemoveLinkedPackageRecordAction
 from conda.core.prefix_data import PrefixData
 from conda.exceptions import LinkError, LinkScriptError, RemoveError
+from conda.gateways.disk.read import compute_sum
 from conda.models.enums import LinkType
 from conda.models.records import PackageRecord, PrefixRecord
 
@@ -352,6 +358,21 @@ def test_run_script_failure_raises_link_script_error(tmp_path):
     assert exc.value.prec is prec
     assert exc.value.path == str(script)
     assert "post-link script failed" in str(exc.value)
+
+
+def test_refresh_changed_sha256_in_prefix(tmp_path: Path):
+    path = tmp_path / "menu.json"
+    path.write_text("before")
+    path_data = SimpleNamespace(sha256_in_prefix=compute_sum(path, "sha256"))
+    action = SimpleNamespace(prefix_path_data=path_data, target_full_path=str(path))
+    old_hash = path_data.sha256_in_prefix
+
+    path.write_text("after")
+    # Use a stale prior mtime so the refresh always runs.
+    _refresh_changed_sha256_in_prefix([action], {str(path): 0})
+
+    assert path_data.sha256_in_prefix != old_hash
+    assert path_data.sha256_in_prefix == compute_sum(path, "sha256")
 
 
 def named_package(name: str) -> PackageRecord:
