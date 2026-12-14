@@ -1,0 +1,3 @@
+### Bug fixes
+
+* Apply the same downgrade protections to `conda upgrade` and `conda update` by passing `update` to the solver for both commands. (conda/conda-rattler-solver#276)
