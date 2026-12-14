@@ -37,8 +37,8 @@ Understand how conda is structured and how its most complex subsystems work.
         activation, context, and logging.
 
     :doc:`Hint code registry <hint-code-registry>`
-        Generated registry of structured error hint codes, guidance text, and source
-        locations.
+        Generated registry of structured error hint codes, messages, and the Python
+        symbols that declare them.
 
 Extending conda :octicon:`plug;1em;sd-text-primary`
 ....................................................

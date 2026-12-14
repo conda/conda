@@ -29,6 +29,7 @@ extensions = [
     "autoapi.extension",
     "conda_umls",
     "conda_sphinx_theme.version_anchors",
+    "hint_code_registry",
     "nav_glossary",
     "myst_parser",
     "sphinx.ext.autodoc",

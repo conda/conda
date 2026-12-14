@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import importlib.util
+import json
 import sys
 from pathlib import Path
 from textwrap import dedent
@@ -60,51 +61,52 @@ def test_collects_inline_hints(tmp_path: Path):
     record = records[0]
     assert record.hint_code == "check_configuration"
     assert record.text == "Check the configuration:\n      conda info"
-    assert record.summary == "The operation could not finish."
-    assert record.locations == (("conda/example.py", 8),)
+    assert record.locations == ("conda.example.fail",)
 
 
-def test_collects_indirect_hints_and_summary_variants(tmp_path: Path):
+def test_groups_identical_hints_by_code_and_message(tmp_path: Path):
     source_root = _write_source(
         tmp_path,
         """
-        def build_guidance(name, file=None):
-            hints = []
-            hints.append(
-                {
-                    "text": "Request an available installer.",
-                    "hint_code": "check_available_installer",
-                }
-            )
-            if file:
-                summary = f"Unable to install {name} from {file}."
-            else:
-                summary = f"Unable to install {name}."
-            return {"summary": summary, "hints": hints}
+        hint = {"text": "Check the installer.", "hint_code": "check_installer"}
+
+        class InvalidInstaller:
+            def guidance(self):
+                hints = []
+                hints.append(
+                    {"text": "Check the installer.", "hint_code": "check_installer"}
+                )
+                hints.append(
+                    {"text": "Try another installer.", "hint_code": "check_installer"}
+                )
+                return {"summary": "Installation failed.", "hints": hints}
         """,
     )
 
     records = registry.collect_hint_records(source_root)
 
-    assert len(records) == 2
-    assert {record.summary for record in records} == {
-        "Unable to install {name} from {file}.",
-        "Unable to install {name}.",
+    assert {record.text: record.locations for record in records} == {
+        "Check the installer.": (
+            "conda.example",
+            "conda.example.InvalidInstaller.guidance",
+        ),
+        "Try another installer.": ("conda.example.InvalidInstaller.guidance",),
     }
-    assert all(record.text == "Request an available installer." for record in records)
-    assert all(len(record.locations) == 1 for record in records)
 
 
-def test_renders_markdown_with_escaping():
-    record = registry.HintRecord(
-        hint_code="check_configuration",
-        text="Inspect <configuration> | retry:\n      conda info",
-        summary="The operation failed.",
-        locations=(("conda/example.py", 3),),
+def test_checked_in_registry_json_is_current():
+    rendered = registry.render_registry_json(registry.collect_hint_records())
+
+    assert registry.REGISTRY_PATH.read_text(encoding="utf-8") == rendered
+
+    payload = json.loads(rendered)
+    assert list(payload) == ["hints"]
+    codes = {hint["hint_code"] for hint in payload["hints"]}
+    assert {
+        "check_channel_config",
+        "enable_unsatisfiable_hints",
+        "review_conflicting_specs",
+    } <= codes
+    assert all(
+        set(hint) == {"hint_code", "locations", "text"} for hint in payload["hints"]
     )
-
-    rendered = registry.render_registry([record])
-
-    assert "Inspect &lt;configuration&gt; \\| retry:<br>      conda info" in rendered
-    assert "`conda/example.py:3`" in rendered
-    assert rendered.endswith("\n")
