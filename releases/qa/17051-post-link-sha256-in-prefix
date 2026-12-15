@@ -10,7 +10,7 @@ Post-link scripts for `anaconda_prompt` / `anaconda_powershell_prompt` rewrite m
 - [ ] Linux
 
 ### Prerequisites
-A conda build that includes this change, and a writable prefix (new env or Miniconda base).
+A conda build that includes this change, and a writable prefix.
 
 ### Steps
 1. Create an env with the prompt packages:
