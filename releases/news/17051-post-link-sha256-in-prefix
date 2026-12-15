@@ -4,7 +4,7 @@
 
 ### Bug fixes
 
-* Recompute `sha256_in_prefix` after post-link for package files whose mtime changed, so `conda doctor` no longer reports false altered files for menu JSON rewritten by install scripts. (#17051)
+* Recompute `sha256_in_prefix` after post-link for package files whose mtime changed, so `conda doctor` no longer reports false altered files for menu JSON rewritten by install scripts. (#17051 via #17098)
 
 ### Deprecations
 
