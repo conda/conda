@@ -1,0 +1,24 @@
+### Title
+`conda doctor` ignores menu JSON rewritten by post-link.
+
+### Why
+Post-link scripts for `anaconda_prompt` / `anaconda_powershell_prompt` rewrite menu JSON. Without refreshing `sha256_in_prefix`, `conda doctor` false-reports those files as altered.
+
+### Platforms
+- [x] Windows
+- [ ] macOS
+- [ ] Linux
+
+### Prerequisites
+A conda build that includes this change, and a writable prefix (new env or Miniconda base).
+
+### Steps
+1. Create an env with the prompt packages:
+   `conda create -n doctor-menu-qa anaconda_prompt anaconda_powershell_prompt --yes`
+2. Run `conda doctor -n doctor-menu-qa`.
+
+### Pass criteria
+Doctor does **not** list `anaconda_prompt` or `anaconda_powershell_prompt` under altered files for their `Menu/*_menu.json` paths.
+
+### Out of scope / notes
+Helper coverage is in `tests/core/test_link.py::test_refresh_changed_sha256_in_prefix`. This QA checks the Windows menuinst / post-link path end to end.
