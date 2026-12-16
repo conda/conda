@@ -1154,7 +1154,7 @@ class UnlinkLinkTransaction:
         if prec:
             try:
                 # Only snapshot/refresh hashes when a post-link script may rewrite files.
-                mtimes = None
+                path_stats = None
                 if not is_unlink:
                     post_link_script = join(
                         target_prefix,
@@ -1162,15 +1162,15 @@ class UnlinkLinkTransaction:
                         ".{}-post-link.{}".format(prec.name, "bat" if on_win else "sh"),
                     )
                     if isfile(post_link_script):
-                        mtimes = _get_prefix_path_mtimes(axngroup.actions)
+                        path_stats = _get_prefix_path_stats(axngroup.actions)
                 run_script(
                     target_prefix,
                     prec,
                     "post-unlink" if is_unlink else "post-link",
                     activate=True,
                 )
-                if mtimes is not None:
-                    _refresh_changed_sha256_in_prefix(axngroup.actions, mtimes)
+                if path_stats is not None:
+                    _refresh_changed_sha256_in_prefix(axngroup.actions, path_stats)
             except Exception as e:  # this won't be a multi error
                 # reverse this package
                 reverse_excs = ()
@@ -1625,25 +1625,27 @@ def _iter_hashed_prefix_paths(actions):
         yield path_data, target
 
 
-def _get_prefix_path_mtimes(actions):
-    """Return ``{target: mtime_ns}`` for linked files that carry ``sha256_in_prefix``."""
-    mtimes = {}
+def _get_prefix_path_stats(actions):
+    """Return ``{target: (mtime_ns, size)}`` for linked files with ``sha256_in_prefix``."""
+    path_stats = {}
     for _, target in _iter_hashed_prefix_paths(actions):
         try:
-            mtimes[target] = os.stat(target).st_mtime_ns
+            stat_result = os.stat(target)
+            path_stats[target] = (stat_result.st_mtime_ns, stat_result.st_size)
         except OSError:
             continue
-    return mtimes
+    return path_stats
 
 
-def _refresh_changed_sha256_in_prefix(actions, mtimes):
-    """Recompute ``sha256_in_prefix`` for linked files whose mtime changed."""
+def _refresh_changed_sha256_in_prefix(actions, path_stats):
+    """Recompute ``sha256_in_prefix`` for linked files whose mtime or size changed."""
     for path_data, target in _iter_hashed_prefix_paths(actions):
         try:
-            mtime = os.stat(target).st_mtime_ns
+            stat_result = os.stat(target)
+            current = (stat_result.st_mtime_ns, stat_result.st_size)
         except OSError:
             continue
-        if mtimes.get(target) == mtime:
+        if path_stats.get(target) == current:
             continue
         path_data.sha256_in_prefix = compute_sum(target, "sha256")
 

@@ -368,8 +368,8 @@ def test_refresh_changed_sha256_in_prefix(tmp_path: Path):
     old_hash = path_data.sha256_in_prefix
 
     path.write_text("after")
-    # Use a stale prior mtime so the refresh always runs.
-    _refresh_changed_sha256_in_prefix([action], {str(path): 0})
+    # Use a stale prior (mtime, size) so the refresh always runs.
+    _refresh_changed_sha256_in_prefix([action], {str(path): (0, 0)})
 
     assert path_data.sha256_in_prefix != old_hash
     assert path_data.sha256_in_prefix == compute_sum(path, "sha256")
