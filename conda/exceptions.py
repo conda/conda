@@ -811,14 +811,7 @@ class AuthenticationError(CondaError):
 
 
 def _package_spec_str(package: MatchSpec | PackageRecord | str) -> str:
-    if isinstance(package, str):
-        return package
-    if original := getattr(package, "original_spec_str", None):
-        return original
-    # PackageRecord has to_match_spec; MatchSpec without an original uses str().
-    if hasattr(package, "to_match_spec"):
-        return package.name
-    return str(package)
+    return getattr(package, "original_spec_str", None) or str(package)
 
 
 class PackagesNotFoundError(CondaError):
