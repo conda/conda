@@ -28,7 +28,7 @@ jobs:
       pull-requests: write
     steps:
       - name: Report benchmarks
-        uses: conda/actions/bencher@7413c959e861b1a2f3912dcfc7a20cfa9a71aa54
+        uses: conda/actions/bencher@a1d166f400edfdab4760d354644be1d36bf74f43 # v26.12.2
         with:
           project: ${{ secrets.BENCHER_PROJECT_SLUG }}
           api-token: ${{ secrets.BENCHER_API_TOKEN }}
