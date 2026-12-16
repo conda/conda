@@ -1103,10 +1103,10 @@ class NoChannelsConfiguredError(CondaError):
         if packages:
             summary = (
                 f"conda needs at least one channel for {', '.join(packages)}, "
-                "and none are configured."
+                "but none are configured."
             )
         else:
-            summary = "conda needs at least one channel, and none are configured."
+            summary = "conda needs at least one channel, but none are configured."
 
         super().__init__(
             message,

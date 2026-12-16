@@ -1880,7 +1880,7 @@ def test_NoChannelsConfiguredError_guidance() -> None:
     assert exc.guidance is not None
     assert (
         exc.guidance.summary
-        == "conda needs at least one channel for numpy, and none are configured."
+        == "conda needs at least one channel for numpy, but none are configured."
     )
     assert exc.guidance.cause == "A channel tells conda where to find package metadata."
     assert exc.dump_map()["guidance"]["hint_codes"] == (
@@ -1895,7 +1895,7 @@ def test_NoChannelsConfiguredError_guidance_accepts_generator() -> None:
     exc = NoChannelsConfiguredError(pkg for pkg in ("numpy", "scipy"))
     assert exc.guidance is not None
     assert exc.guidance.summary == (
-        "conda needs at least one channel for numpy, scipy, and none are configured."
+        "conda needs at least one channel for numpy, scipy, but none are configured."
     )
     assert "conda install -c <channel> numpy scipy" in exc.guidance.hints[1].text
 
@@ -1905,7 +1905,7 @@ def test_NoChannelsConfiguredError_guidance_without_packages() -> None:
     assert exc.guidance is not None
     assert (
         exc.guidance.summary
-        == "conda needs at least one channel, and none are configured."
+        == "conda needs at least one channel, but none are configured."
     )
 
 
@@ -1942,7 +1942,7 @@ def test_NoChannelsConfiguredError_message_uses_space_separated_packages(
         ),
         (
             NoChannelsConfiguredError(["numpy"]),
-            "conda needs at least one channel for numpy, and none are configured.",
+            "conda needs at least one channel for numpy, but none are configured.",
         ),
     ],
 )
