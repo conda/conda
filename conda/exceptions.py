@@ -884,6 +884,13 @@ class PackagesNotFoundError(CondaError):
                         "text": "Double-check the package name and version.",
                         "hint_code": "check_package_name",
                     },
+                    {
+                        "text": (
+                            "Verify the expected channels are listed:\n"
+                            "      conda config --show channels"
+                        ),
+                        "hint_code": "check_channel_config",
+                    },
                 ],
             }
             if context.use_only_tar_bz2:

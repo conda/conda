@@ -1,6 +1,6 @@
 ### Enhancements
 
-* Add structured guidance (summary, cause and next steps) to `PackagesNotFoundError`, `PackagesNotFoundInChannelsError`, `PackageNotInstalledError`, `PackagesNotFoundInPrefixError`, and `NoChannelsConfiguredError`. For five or more missing packages, `check_package_name` replaces the `check_channel_config`, `check_platform_subdir`, and `clear_index_cache` hints. (#16365 via #17010)
+* Add structured guidance (summary, cause and next steps) to `PackagesNotFoundError`, `PackagesNotFoundInChannelsError`, `PackageNotInstalledError`, `PackagesNotFoundInPrefixError`, and `NoChannelsConfiguredError`. For five or more missing packages, `check_package_name` and `check_channel_config` replace the `check_platform_subdir` and `clear_index_cache` hints. (#16365 via #17010)
 
 ### Bug fixes
 

@@ -1229,6 +1229,7 @@ def test_PackagesNotFoundInChannelsError_plugin_hint(
         # Core guidance comes first, plugin hints are appended after it
         assert json_obj["guidance"]["hint_codes"] == [
             "check_package_name",
+            "check_channel_config",
             "anaconda_channel_suggestion",
         ]
         assert json_obj["guidance"]["hints"][-1] == {
@@ -1602,6 +1603,7 @@ def test_PackagesNotFoundError_guidance_for_bulk_missing(
     assert exc.guidance is not None
     assert exc.guidance.summary == "Many packages are unavailable. Nothing was changed."
     assert exc.guidance.hints[0].hint_code == "check_package_name"
+    assert exc.guidance.hints[1].hint_code == "check_channel_config"
 
 
 def test_PackagesNotFoundError_guidance_for_few_packages(
@@ -1622,7 +1624,10 @@ def test_PackagesNotFoundError_guidance_for_few_packages(
         "conda can only find packages that a configured channel provides "
         "for your platform."
     )
-    assert exc.dump_map()["guidance"]["hint_codes"] == ("check_package_name",)
+    assert exc.dump_map()["guidance"]["hint_codes"] == (
+        "check_package_name",
+        "check_channel_config",
+    )
 
 
 def test_PackagesNotFoundError_few_packages_printed_output(
@@ -1652,6 +1657,8 @@ def test_PackagesNotFoundError_few_packages_printed_output(
         "for your platform."
     ) in stderr
     assert "(check_package_name)" in stderr
+    assert "(check_channel_config)" in stderr
+    assert "conda config --show channels" in stderr
     assert "Traceback" not in stderr
 
 

@@ -37,6 +37,8 @@ With that plugin installed, conda appends the hint to the terminal guidance:
 
    Next steps:
      - (check_package_name) Double-check the package name and version.
+     - (check_channel_config) Verify the expected channels are listed:
+         conda config --show channels
      - (check_expected_channel) Check whether the package exists on your expected channel.
 
 ``--json`` output includes the same hints:
@@ -55,11 +57,15 @@ With that plugin installed, conda appends the hint to the terminal guidance:
            "text": "Double-check the package name and version."
          },
          {
+           "hint_code": "check_channel_config",
+           "text": "Verify the expected channels are listed:\n      conda config --show channels"
+         },
+         {
            "hint_code": "check_expected_channel",
            "text": "Check whether the package exists on your expected channel."
          }
        ],
-       "hint_codes": ["check_package_name", "check_expected_channel"]
+       "hint_codes": ["check_package_name", "check_channel_config", "check_expected_channel"]
      }
    }
 

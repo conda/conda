@@ -71,8 +71,9 @@ with several packages.
 
    Expect `PackagesNotFoundInChannelsError`. The summary should name the package,
    and the cause should say conda can only find packages that a configured
-   channel provides for your platform. The only hint is `check_package_name`.
-   The searched conda-forge URLs are in the JSON `message`.
+   channel provides for your platform. The hints are `check_package_name` and
+   `check_channel_config`. The searched conda-forge URLs are in the JSON
+   `message`.
 
 4. Request two packages with no channels available:
 
@@ -124,7 +125,7 @@ with several packages.
    | Case | Hint codes, in order |
    | --- | --- |
    | Prefix | `check_prefix_contents`, `check_target_prefix`, `check_package_name` |
-   | Channels | `check_package_name` |
+   | Channels | `check_package_name`, `check_channel_config` |
    | No channels | `configure_channels_permanently`, `add_channel_for_command` |
 
    Check that the prefix hint preserves the quoted path and the no-channels hint

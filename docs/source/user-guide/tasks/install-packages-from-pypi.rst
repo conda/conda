@@ -199,6 +199,8 @@ For example:
 
    Next steps:
      - (check_package_name) Double-check the package name and version.
+     - (check_channel_config) Verify the expected channels are listed:
+         conda config --show channels
 
 ``--json`` output keeps the searched channels in ``message``.
 
