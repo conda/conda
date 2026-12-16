@@ -16,6 +16,7 @@ from conda.core import link
 from conda.core.link import (
     PrefixSetup,
     UnlinkLinkTransaction,
+    _get_prefix_path_stats,
     _refresh_changed_sha256_in_prefix,
 )
 from conda.core.path_actions import RemoveLinkedPackageRecordAction
@@ -361,18 +362,58 @@ def test_run_script_failure_raises_link_script_error(tmp_path):
 
 
 def test_refresh_changed_sha256_in_prefix(tmp_path: Path):
-    path = tmp_path / "menu.json"
-    path.write_text("before")
-    path_data = SimpleNamespace(sha256_in_prefix=compute_sum(path, "sha256"))
-    action = SimpleNamespace(prefix_path_data=path_data, target_full_path=str(path))
-    old_hash = path_data.sha256_in_prefix
+    unchanged_path = tmp_path / "unchanged.txt"
+    changed_path = tmp_path / "changed.txt"
+    no_hash_path = tmp_path / "no-hash.txt"
+    unchanged_path.write_text("same")
+    changed_path.write_text("before")
+    no_hash_path.write_text("ignored")
 
-    path.write_text("after")
-    # Use a stale prior (mtime, size) so the refresh always runs.
-    _refresh_changed_sha256_in_prefix([action], {str(path): (0, 0)})
+    unchanged = SimpleNamespace(
+        prefix_path_data=SimpleNamespace(
+            sha256_in_prefix=compute_sum(unchanged_path, "sha256")
+        ),
+        target_full_path=str(unchanged_path),
+    )
+    changed = SimpleNamespace(
+        prefix_path_data=SimpleNamespace(
+            sha256_in_prefix=compute_sum(changed_path, "sha256")
+        ),
+        target_full_path=str(changed_path),
+    )
+    no_hash = SimpleNamespace(
+        prefix_path_data=SimpleNamespace(sha256_in_prefix=None),
+        target_full_path=str(no_hash_path),
+    )
+    actions = [unchanged, changed, no_hash]
 
-    assert path_data.sha256_in_prefix != old_hash
-    assert path_data.sha256_in_prefix == compute_sum(path, "sha256")
+    if not on_win:
+        link_target = tmp_path / "link-target.txt"
+        link_target.write_text("target")
+        symlink = tmp_path / "link.txt"
+        symlink.symlink_to(link_target)
+        actions.append(
+            SimpleNamespace(
+                prefix_path_data=SimpleNamespace(sha256_in_prefix="deadbeef"),
+                target_full_path=str(symlink),
+            )
+        )
+
+    old_unchanged = unchanged.prefix_path_data.sha256_in_prefix
+    old_changed = changed.prefix_path_data.sha256_in_prefix
+    path_stats = _get_prefix_path_stats(actions)
+
+    changed_path.write_text("after")
+    _refresh_changed_sha256_in_prefix(actions, path_stats)
+
+    assert unchanged.prefix_path_data.sha256_in_prefix == old_unchanged
+    assert changed.prefix_path_data.sha256_in_prefix != old_changed
+    assert changed.prefix_path_data.sha256_in_prefix == compute_sum(
+        changed_path, "sha256"
+    )
+    assert no_hash.prefix_path_data.sha256_in_prefix is None
+    if not on_win:
+        assert actions[-1].prefix_path_data.sha256_in_prefix == "deadbeef"
 
 
 def named_package(name: str) -> PackageRecord:
