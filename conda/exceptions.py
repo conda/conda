@@ -881,7 +881,7 @@ class PackagesNotFoundError(CondaError):
                 ),
                 "hints": [
                     {
-                        "text": "Double-check the spelling of the package name.",
+                        "text": "Double-check the package name and version.",
                         "hint_code": "check_package_name",
                     },
                 ],
@@ -929,7 +929,7 @@ class PackagesNotFoundError(CondaError):
                         "hint_code": "check_system_envs",
                     },
                     {
-                        "text": "Double-check the spelling of the package name.",
+                        "text": "Double-check the package name and version.",
                         "hint_code": "check_package_name",
                     },
                 ],
@@ -1060,7 +1060,7 @@ class PackageNotInstalledError(PackagesNotFoundError):
                         "hint_code": "check_target_prefix",
                     },
                     {
-                        "text": "Double-check the spelling of the package name.",
+                        "text": "Double-check the package name and version.",
                         "hint_code": "check_package_name",
                     },
                 ],

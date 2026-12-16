@@ -36,7 +36,7 @@ With that plugin installed, conda appends the hint to the terminal guidance:
    Cause: conda can only find packages that a configured channel provides for your platform.
 
    Next steps:
-     - (check_package_name) Double-check the spelling of the package name.
+     - (check_package_name) Double-check the package name and version.
      - (check_expected_channel) Check whether the package exists on your expected channel.
 
 ``--json`` output includes the same hints:
@@ -52,7 +52,7 @@ With that plugin installed, conda appends the hint to the terminal guidance:
        "hints": [
          {
            "hint_code": "check_package_name",
-           "text": "Double-check the spelling of the package name."
+           "text": "Double-check the package name and version."
          },
          {
            "hint_code": "check_expected_channel",

@@ -198,7 +198,7 @@ For example:
    Cause: conda can only find packages that a configured channel provides for your platform.
 
    Next steps:
-     - (check_package_name) Double-check the spelling of the package name.
+     - (check_package_name) Double-check the package name and version.
 
 ``--json`` output keeps the searched channels in ``message``.
 

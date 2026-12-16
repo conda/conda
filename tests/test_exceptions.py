@@ -395,7 +395,7 @@ def test_PackageNotFoundError(monkeypatch: MonkeyPatch, capsys: CaptureFixture) 
             "      conda list -p <prefix>",
             "  - (check_system_envs) See which environments were searched:",
             "      conda info --envs",
-            "  - (check_package_name) Double-check the spelling of the package name.",
+            "  - (check_package_name) Double-check the package name and version.",
             "",
             "",
         )
@@ -1840,9 +1840,7 @@ def test_PackageNotInstalledError_guidance() -> None:
         "check_target_prefix",
         "check_package_name",
     )
-    assert (
-        exc.guidance.hints[-1].text == "Double-check the spelling of the package name."
-    )
+    assert exc.guidance.hints[-1].text == "Double-check the package name and version."
 
 
 @pytest.mark.parametrize(
