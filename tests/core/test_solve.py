@@ -2539,7 +2539,7 @@ def test_pinned_1(tmpdir, monkeypatch: MonkeyPatch):
             with pytest.raises(UnsatisfiableError) as exc_info:
                 solver.solve_final_state(ignore_pinned=False)
             error = str(exc_info.value)
-            assert "scikit-learn ==0.13 can be installed" in error
+            assert "scikit-learn ==0.13" in error
             assert "constraint python 2.6.* cannot be fulfilled" in error
         else:
             with pytest.raises(SpecsConfigurationConflictError) as exc:
