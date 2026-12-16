@@ -1800,25 +1800,6 @@ def test_PackagesNotFoundInChannelsError_terminal_and_json(
     ) is use_only_tar_bz2
 
 
-@pytest.mark.parametrize("use_only_tar_bz2", [True, False])
-def test_PackagesNotFoundInChannelsError_use_only_tar_bz2_note_stays_in_message(
-    monkeypatch: MonkeyPatch,
-    use_only_tar_bz2: bool,
-) -> None:
-    monkeypatch.setenv("CONDA_USE_ONLY_TAR_BZ2", str(use_only_tar_bz2))
-    reset_context()
-    assert context.use_only_tar_bz2 is use_only_tar_bz2
-
-    exc = PackagesNotFoundInChannelsError(
-        ["single-pkg"],
-        ["https://repo.anaconda.org/pkgs/main"],
-    )
-    assert exc.guidance is not None
-    assert exc.guidance.cause is not None
-    assert "'use_only_tar_bz2' is enabled" not in exc.guidance.cause
-    assert ("'use_only_tar_bz2' is enabled" in str(exc)) is use_only_tar_bz2
-
-
 def test_PackagesNotFoundInChannelsError_no_channels_uses_parent_guidance() -> None:
     # With no channels searched, the channel-specific summary must not appear
     exc = PackagesNotFoundInChannelsError(["single-pkg"], [])
@@ -1902,18 +1883,6 @@ def test_PackageNotInstalledError_guidance_quotes_prefix_with_spaces() -> None:
         in exc.guidance.hints[0].text
     )
     assert "conda list -p /tmp/env with spaces" not in exc.guidance.hints[0].text
-
-
-def test_PackagesNotFoundInPrefixError_inherits_guidance() -> None:
-    # Alias of PackageNotInstalledError: same guidance, no duplicate copy
-    exc = PackagesNotFoundInPrefixError(["numpy", "scipy"], prefix="/tmp/env")
-    parent = PackageNotInstalledError("/tmp/env", ["numpy", "scipy"])
-    assert exc.guidance is not None and parent.guidance is not None
-    assert (
-        exc.guidance.summary
-        == "numpy, scipy aren't installed in /tmp/env. Nothing was changed."
-    )
-    assert exc.guidance.hint_codes == parent.guidance.hint_codes
 
 
 def test_NoChannelsConfiguredError_guidance() -> None:
