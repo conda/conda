@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from argparse import Namespace
+from types import SimpleNamespace
 from typing import TYPE_CHECKING
 
 import pytest
@@ -12,10 +13,16 @@ from conda.base.context import context, reset_context
 from conda.common.compat import on_win
 from conda.common.path import BIN_DIRECTORY
 from conda.core import link
-from conda.core.link import PrefixSetup, UnlinkLinkTransaction
+from conda.core.link import (
+    PrefixSetup,
+    UnlinkLinkTransaction,
+    _get_prefix_path_stats,
+    _refresh_changed_sha256_in_prefix,
+)
 from conda.core.path_actions import RemoveLinkedPackageRecordAction
 from conda.core.prefix_data import PrefixData
 from conda.exceptions import LinkError, LinkScriptError, RemoveError
+from conda.gateways.disk.read import compute_sum
 from conda.models.enums import LinkType
 from conda.models.records import PackageRecord, PrefixRecord
 
@@ -352,6 +359,61 @@ def test_run_script_failure_raises_link_script_error(tmp_path):
     assert exc.value.prec is prec
     assert exc.value.path == str(script)
     assert "post-link script failed" in str(exc.value)
+
+
+def test_refresh_changed_sha256_in_prefix(tmp_path: Path):
+    unchanged_path = tmp_path / "unchanged.txt"
+    changed_path = tmp_path / "changed.txt"
+    no_hash_path = tmp_path / "no-hash.txt"
+    unchanged_path.write_text("same")
+    changed_path.write_text("before")
+    no_hash_path.write_text("ignored")
+
+    unchanged = SimpleNamespace(
+        prefix_path_data=SimpleNamespace(
+            sha256_in_prefix=compute_sum(unchanged_path, "sha256")
+        ),
+        target_full_path=str(unchanged_path),
+    )
+    changed = SimpleNamespace(
+        prefix_path_data=SimpleNamespace(
+            sha256_in_prefix=compute_sum(changed_path, "sha256")
+        ),
+        target_full_path=str(changed_path),
+    )
+    no_hash = SimpleNamespace(
+        prefix_path_data=SimpleNamespace(sha256_in_prefix=None),
+        target_full_path=str(no_hash_path),
+    )
+    actions = [unchanged, changed, no_hash]
+
+    if not on_win:
+        link_target = tmp_path / "link-target.txt"
+        link_target.write_text("target")
+        symlink = tmp_path / "link.txt"
+        symlink.symlink_to(link_target)
+        actions.append(
+            SimpleNamespace(
+                prefix_path_data=SimpleNamespace(sha256_in_prefix="deadbeef"),
+                target_full_path=str(symlink),
+            )
+        )
+
+    old_unchanged = unchanged.prefix_path_data.sha256_in_prefix
+    old_changed = changed.prefix_path_data.sha256_in_prefix
+    path_stats = _get_prefix_path_stats(actions)
+
+    changed_path.write_text("after")
+    _refresh_changed_sha256_in_prefix(actions, path_stats)
+
+    assert unchanged.prefix_path_data.sha256_in_prefix == old_unchanged
+    assert changed.prefix_path_data.sha256_in_prefix != old_changed
+    assert changed.prefix_path_data.sha256_in_prefix == compute_sum(
+        changed_path, "sha256"
+    )
+    assert no_hash.prefix_path_data.sha256_in_prefix is None
+    if not on_win:
+        assert actions[-1].prefix_path_data.sha256_in_prefix == "deadbeef"
 
 
 def named_package(name: str) -> PackageRecord:
