@@ -1600,7 +1600,7 @@ def test_PackagesNotFoundError_guidance_for_bulk_missing(
         channel_urls=["https://repo.anaconda.org/pkgs/main"],
     )
     assert exc.guidance is not None
-    assert exc.guidance.summary == "Many packages are unavailable. Nothing was changed."
+    assert exc.guidance.summary == "Many packages are unavailable."
     assert exc.guidance.hints[0].hint_code == "check_package_name"
     assert exc.guidance.hints[1].hint_code == "check_channel_config"
 
@@ -1682,21 +1682,15 @@ def test_PackagesNotFoundError_guidance_without_channels() -> None:
     [
         (
             ["single-pkg"],
-            (
-                "single-pkg is not available from the configured channels. "
-                "Nothing was changed."
-            ),
+            "single-pkg is not available from the configured channels.",
         ),
         (
             ["pkg-a", "pkg-b"],
-            (
-                "pkg-a, pkg-b are not available from the configured channels. "
-                "Nothing was changed."
-            ),
+            "pkg-a, pkg-b are not available from the configured channels.",
         ),
         (
             [f"pkg{i}" for i in range(5)],
-            "Many packages are unavailable. Nothing was changed.",
+            "Many packages are unavailable.",
         ),
     ],
 )
@@ -1764,7 +1758,6 @@ def test_PackagesNotFoundInChannelsError_terminal_and_json(
         assert "pkg0 is not available from the configured channels." in stderr
     else:
         assert "Many packages are unavailable." in stderr
-    assert "Nothing was changed." in stderr
     assert "Searched channels:" not in stderr
     assert "https://repo.anaconda.org/pkgs/main/osx-arm64" not in stderr
     if use_only_tar_bz2:
@@ -1814,10 +1807,7 @@ def test_PackagesNotFoundInChannelsError_no_channels_uses_parent_guidance() -> N
 def test_PackageNotInstalledError_guidance() -> None:
     exc = PackageNotInstalledError("/tmp/env", "numpy")
     assert exc.guidance is not None
-    assert (
-        exc.guidance.summary
-        == "numpy isn't installed in /tmp/env. Nothing was changed."
-    )
+    assert exc.guidance.summary == "numpy isn't installed in /tmp/env."
     assert exc.guidance.cause == (
         "conda can only act on packages that are already installed "
         "in the target environment."
@@ -1835,11 +1825,11 @@ def test_PackageNotInstalledError_guidance() -> None:
     [
         (
             ["numpy", "scipy"],
-            "numpy, scipy aren't installed in /tmp/env. Nothing was changed.",
+            "numpy, scipy aren't installed in /tmp/env.",
         ),
         (
             [f"pkg{i}" for i in range(5)],
-            "Many packages aren't installed in /tmp/env. Nothing was changed.",
+            "Many packages aren't installed in /tmp/env.",
         ),
     ],
 )
@@ -1944,11 +1934,11 @@ def test_NoChannelsConfiguredError_message_uses_space_separated_packages(
         ),
         (
             PackageNotInstalledError("/tmp/env", "numpy"),
-            "numpy isn't installed in /tmp/env. Nothing was changed.",
+            "numpy isn't installed in /tmp/env.",
         ),
         (
             PackagesNotFoundInPrefixError(["numpy"], prefix="/tmp/env"),
-            "numpy isn't installed in /tmp/env. Nothing was changed.",
+            "numpy isn't installed in /tmp/env.",
         ),
         (
             NoChannelsConfiguredError(["numpy"]),

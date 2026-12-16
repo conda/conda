@@ -193,7 +193,7 @@ For example:
 
 .. code-block:: text
 
-   PackagesNotFoundInChannelsError: flask is not available from the configured channels. Nothing was changed.
+   PackagesNotFoundInChannelsError: flask is not available from the configured channels.
 
    Cause: conda can only find packages that a configured channel provides for your platform.
 

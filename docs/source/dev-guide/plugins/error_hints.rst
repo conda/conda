@@ -31,7 +31,7 @@ With that plugin installed, conda appends the hint to the terminal guidance:
 
 .. code-block:: text
 
-   PackagesNotFoundInChannelsError: missing-package is not available from the configured channels. Nothing was changed.
+   PackagesNotFoundInChannelsError: missing-package is not available from the configured channels.
 
    Cause: conda can only find packages that a configured channel provides for your platform.
 
@@ -49,7 +49,7 @@ With that plugin installed, conda appends the hint to the terminal guidance:
      "error": "...",
      "exception_name": "PackagesNotFoundInChannelsError",
      "guidance": {
-       "summary": "missing-package is not available from the configured channels. Nothing was changed.",
+       "summary": "missing-package is not available from the configured channels.",
        "cause": "conda can only find packages that a configured channel provides for your platform.",
        "hints": [
          {

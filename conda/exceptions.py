@@ -900,9 +900,7 @@ class PackagesNotFoundError(CondaError):
                 isinstance(package, str) and " -> " in package
                 for package in self.packages
             ):
-                guidance["summary"] = (
-                    "Many packages are unavailable. Nothing was changed."
-                )
+                guidance["summary"] = "Many packages are unavailable."
             # The base error has no summary below 5, so the message lists the
             # packages and channels. Subclasses can add a shorter summary.
         else:
@@ -973,10 +971,7 @@ class PackagesNotFoundInChannelsError(PackagesNotFoundError):
             verb = "is" if len(self.packages) == 1 else "are"
             self._guidance = replace(
                 self.guidance,
-                summary=(
-                    f"{names} {verb} not available from the configured channels. "
-                    "Nothing was changed."
-                ),
+                summary=(f"{names} {verb} not available from the configured channels."),
             )
 
 
@@ -1014,17 +1009,12 @@ class PackageNotInstalledError(PackagesNotFoundError):
             )
 
         if len(names) == 1:
-            summary = (
-                f"{_package_spec_str(names[0])} isn't installed in {prefix}. "
-                "Nothing was changed."
-            )
+            summary = f"{_package_spec_str(names[0])} isn't installed in {prefix}."
         elif len(names) < 5:
             joined = ", ".join(_package_spec_str(name) for name in names)
-            summary = f"{joined} aren't installed in {prefix}. Nothing was changed."
+            summary = f"{joined} aren't installed in {prefix}."
         else:
-            summary = (
-                f"Many packages aren't installed in {prefix}. Nothing was changed."
-            )
+            summary = f"Many packages aren't installed in {prefix}."
         cause = (
             "conda can only act on packages that are already installed "
             "in the target environment."
