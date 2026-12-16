@@ -1761,7 +1761,11 @@ def test_PackagesNotFoundInChannelsError_terminal_and_json(
     assert "Nothing was changed." in stderr
     assert "Searched channels:" not in stderr
     assert "https://repo.anaconda.org/pkgs/main/osx-arm64" not in stderr
-    assert "use_only_tar_bz2" not in stderr
+    if use_only_tar_bz2:
+        assert "(disable_use_only_tar_bz2)" in stderr
+        assert "conda config --set use_only_tar_bz2 false" in stderr
+    else:
+        assert "use_only_tar_bz2" not in stderr
     assert "Traceback" not in stderr
 
     monkeypatch.setenv("CONDA_JSON", "yes")
@@ -1785,6 +1789,9 @@ def test_PackagesNotFoundInChannelsError_terminal_and_json(
         "Note: 'use_only_tar_bz2' is enabled" in data["message"]
     ) is use_only_tar_bz2
     assert "'use_only_tar_bz2' is enabled" not in data["guidance"]["cause"]
+    assert (
+        "disable_use_only_tar_bz2" in data["guidance"]["hint_codes"]
+    ) is use_only_tar_bz2
 
 
 @pytest.mark.parametrize("use_only_tar_bz2", [True, False])
