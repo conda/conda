@@ -916,7 +916,7 @@ class PackagesNotFoundError(CondaError):
                 "hints": [
                     {
                         "text": (
-                            "Inspect a specific environment:\n"
+                            "Inspect a specific environment for package(s):\n"
                             "      conda list -p <prefix>"
                         ),
                         "hint_code": "check_prefix_contents",
