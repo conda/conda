@@ -1153,16 +1153,23 @@ class UnlinkLinkTransaction:
         prec = axngroup.pkg_data
         if prec:
             try:
-                mtimes = (
-                    None if is_unlink else _get_prefix_path_mtimes(axngroup.actions)
-                )
+                # Only snapshot/refresh hashes when a post-link script may rewrite files.
+                mtimes = None
+                if not is_unlink:
+                    post_link_script = join(
+                        target_prefix,
+                        BIN_DIRECTORY,
+                        ".{}-post-link.{}".format(prec.name, "bat" if on_win else "sh"),
+                    )
+                    if isfile(post_link_script):
+                        mtimes = _get_prefix_path_mtimes(axngroup.actions)
                 run_script(
                     target_prefix,
                     prec,
                     "post-unlink" if is_unlink else "post-link",
                     activate=True,
                 )
-                if not is_unlink:
+                if mtimes is not None:
                     _refresh_changed_sha256_in_prefix(axngroup.actions, mtimes)
             except Exception as e:  # this won't be a multi error
                 # reverse this package
