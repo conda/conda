@@ -886,6 +886,16 @@ class PackagesNotFoundError(CondaError):
                     },
                 ],
             }
+            if context.use_only_tar_bz2:
+                guidance["hints"].append(
+                    {
+                        "text": (
+                            "Turn off use_only_tar_bz2, then retry:\n"
+                            "      conda config --set use_only_tar_bz2 false"
+                        ),
+                        "hint_code": "disable_use_only_tar_bz2",
+                    }
+                )
             if len(self.packages) >= 5 and not any(
                 isinstance(package, str) and " -> " in package
                 for package in self.packages
