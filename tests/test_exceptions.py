@@ -391,9 +391,9 @@ def test_PackageNotFoundError(monkeypatch: MonkeyPatch, capsys: CaptureFixture) 
             "Cause: This request did not search any channel, so it can only match packages that are already installed.",
             "",
             "Next steps:",
-            "  - (check_prefix_contents) Inspect a specific environment:",
+            "  - (check_prefix_contents) Inspect a specific environment for package(s):",
             "      conda list -p <prefix>",
-            "  - (check_target_prefix) See which environments were searched:",
+            "  - (check_system_envs) See which environments were searched:",
             "      conda info --envs",
             "  - (check_package_name) Double-check the spelling of the package name.",
             "",
@@ -1666,7 +1666,7 @@ def test_PackagesNotFoundError_guidance_without_channels() -> None:
     )
     assert exc.dump_map()["guidance"]["hint_codes"] == (
         "check_prefix_contents",
-        "check_target_prefix",
+        "check_system_envs",
         "check_package_name",
     )
 

@@ -926,7 +926,7 @@ class PackagesNotFoundError(CondaError):
                             "See which environments were searched:\n"
                             "      conda info --envs"
                         ),
-                        "hint_code": "check_target_prefix",
+                        "hint_code": "check_system_envs",
                     },
                     {
                         "text": "Double-check the spelling of the package name.",
