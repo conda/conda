@@ -2593,3 +2593,42 @@ def test_cep_empty_lists_only_for_list_fields(any_solver, key):
 def test_cep_shorthand_rejects_nested_lists_and_yaml_metadata(any_solver, key, value):
     with pytest.raises(InvalidMatchSpec):
         MatchSpec(f"pkg[{key}={value}]")
+
+
+@pytest.mark.parametrize(
+    "url,expected_url",
+    [
+        (
+            "https://user:password@example.test/linux-64/demo-1.0-0.conda",
+            "https://example.test/linux-64/demo-1.0-0.conda",
+        ),
+        (
+            "https://example.test/t/my-secret-token/linux-64/demo-1.0-0.conda",
+            "https://example.test/t/<TOKEN>/linux-64/demo-1.0-0.conda",
+        ),
+        (
+            "https://user:password@example.test/t/my-secret-token/linux-64/demo-1.0-0.conda",
+            "https://example.test/t/<TOKEN>/linux-64/demo-1.0-0.conda",
+        ),
+        (
+            "https://example.test/linux-64/demo-1.0-0.conda",
+            "https://example.test/linux-64/demo-1.0-0.conda",
+        ),
+    ],
+    ids=[
+        "userinfo",
+        "path-token",
+        "userinfo-and-token",
+        "clean-url",
+    ],
+)
+def test_match_spec_sanitized_str_matrix(url, expected_url):
+    digest = "a" * 64
+    spec = MatchSpec({"url": url}, sha256=digest)
+    assert spec.sanitized_str() == f"*[url={expected_url},sha256={digest}]"
+    assert spec.get("url") == url
+    assert spec.get("sha256") == digest
+
+
+def test_match_spec_sanitized_str_non_url():
+    assert MatchSpec("python=3.10").sanitized_str() == "python=3.10"

@@ -40,7 +40,7 @@ jobs:
       statuses: write # Required to publish the CLA commit status.
     steps:
       - name: Check CLA
-        uses: conda/actions/check-cla@08d912c833fae64489ad7a438b3c7b68e177a643 # v26.11.0
+        uses: conda/actions/check-cla@b7c0b60bd19b5f2b45d1c451cab97d3489f717eb # v26.12.1
         with:
           # [required]
           # A token with ability to comment, label, and modify the commit status

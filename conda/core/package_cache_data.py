@@ -23,6 +23,7 @@ from pathlib import Path
 from sys import platform
 from tarfile import ReadError
 from typing import TYPE_CHECKING
+from urllib.parse import urlsplit
 
 from .. import CondaError, CondaMultiError, conda_signal_handler
 from .._private.extract import extract_conda_package_archive
@@ -43,7 +44,8 @@ from ..common.path import expand, strip_pkg_extension, url_to_path
 from ..common.serialize import json
 from ..common.signals import signal_handler
 from ..common.terminal import is_tty, term_dumb
-from ..common.url import path_to_url
+from ..common.url import mask_anaconda_token, path_to_url
+from ..common.url import remove_auth as url_remove_auth
 from ..exceptions import NotWritableError, NoWritablePkgsDirError, PluginError
 from ..gateways.disk.create import (
     create_package_cache_directory,
@@ -146,11 +148,17 @@ class PackageCacheData(metaclass=PackageCacheType):
 
         self._urls_data = UrlsData(pkgs_dir)
 
-    def insert(self, package_cache_record):
+    def insert(self, package_cache_record, remove_auth: bool = True):
         meta = join(
             package_cache_record.extracted_package_dir, "info", "repodata_record.json"
         )
-        write_as_json_to_file(meta, PackageRecord.from_objects(package_cache_record))
+        package_record = PackageRecord.from_objects(package_cache_record)
+        if remove_auth and package_record.url:
+            package_record.url = url_remove_auth(
+                mask_anaconda_token(package_record.url)
+            )
+
+        write_as_json_to_file(meta, package_record)
 
         self._package_cache_records[package_cache_record] = package_cache_record
 
@@ -381,6 +389,14 @@ class PackageCacheData(metaclass=PackageCacheType):
 
     @property
     def is_writable(self):
+        """
+        Consult conda configuration and file system permissions to confirm
+        if the cache is writeable.
+        """
+        # check if the user has configured the cache to be read only
+        pkg_dir_config = context.pkg_dir(self.pkgs_dir)
+        if pkg_dir_config and pkg_dir_config.read_only:
+            return False
         # returns None if package cache directory does not exist / has not been created
         if self.__is_writable is NULL:
             return self._check_writable()
@@ -533,7 +549,8 @@ class PackageCacheData(metaclass=PackageCacheType):
                         package_tarball_full_path,
                         e,
                     )
-                    rm_rf(package_tarball_full_path)
+                    if self.is_writable:
+                        rm_rf(package_tarball_full_path)
                     return None
 
             # we were able to read info/index.json, so let's continue
@@ -555,12 +572,11 @@ class PackageCacheData(metaclass=PackageCacheType):
 
             # write the info/repodata_record.json file so we can short-circuit this next time
             if self.is_writable:
-                repodata_record = PackageRecord.from_objects(package_cache_record)
                 repodata_record_path = join(
                     extracted_package_dir, "info", "repodata_record.json"
                 )
                 try:
-                    write_as_json_to_file(repodata_record_path, repodata_record)
+                    self.insert(package_cache_record)
                 except OSError as e:
                     if e.errno in (EACCES, EPERM, EROFS) and isdir(
                         dirname(repodata_record_path)
@@ -621,6 +637,8 @@ class UrlsData:
         return iter(self._urls_data)
 
     def add_url(self, url):
+        if url:
+            url = url_remove_auth(mask_anaconda_token(url))
         with open(self.urls_txt_path, mode="a", encoding="utf-8") as fh:
             linefeed = "\r\n" if platform == "win32" else "\n"
             fh.write(url + linefeed)
@@ -806,7 +824,12 @@ class ProgressiveFetchExtract:
 
         log.debug(
             "instantiating ProgressiveFetchExtract with\n  %s\n",
-            "\n  ".join(pkg_rec.dist_str() for pkg_rec in link_prefs),
+            "\n  ".join(
+                pkg_rec.sanitized_str()
+                if isinstance(pkg_rec, MatchSpec)
+                else pkg_rec.dist_str()
+                for pkg_rec in link_prefs
+            ),
         )
 
         self.paired_actions = {}  # Map[pref, Tuple(CacheUrlAction, ExtractPackageAction)]
@@ -1074,6 +1097,8 @@ class ProgressiveFetchExtract:
             description = "{}-{}".format(
                 prec_or_spec.name or "", prec_or_spec.version or ""
             )
+        elif isinstance(prec_or_spec, MatchSpec) and (url := prec_or_spec.get("url")):
+            description = basename(urlsplit(url).path)
         size = getattr(prec_or_spec, "size", None)
         size_str = size and human_bytes(size) or ""
         if len(description) > 0:

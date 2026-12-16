@@ -61,7 +61,7 @@ repos:
           )$
         args: [--license-filepath, .github/disclaimer.txt, --no-extra-eol]
   - repo: https://github.com/adamchainz/blacken-docs
-    rev: dda8db18cfc68df532abf33b185ecd12d5b7b326 # frozen: 1.20.0
+    rev: a4325452c78e8296e792485f8d447ead5d9f8f09 # frozen: 1.21.0
     hooks:
       # auto format Python codes within docstrings
       - id: blacken-docs
@@ -101,7 +101,7 @@ repos:
       - id: pretty-format-toml
         args: [--autofix, --trailing-commas]
   - repo: https://github.com/conda-incubator/pre-commit-mirrors-prettier
-    rev: 3.9.6
+    rev: 24c47c999b0f35f38084bf4967a1f697f834bf16 # frozen: 3.9.6
     hooks:
       - id: prettier-conda
         types_or: [yaml]
@@ -124,7 +124,7 @@ repos:
             tests/
           )
   - repo: https://github.com/python-jsonschema/check-jsonschema
-    rev: a76b92851fc9eede9f9bc4073eb55202f34eb0df # frozen: 0.39.0
+    rev: 5cd68003238a7d47422b94d96a5fa492667cc92c # frozen: 0.40.0
     hooks:
       # verify github syntaxes
       - id: check-github-workflows

@@ -48,7 +48,6 @@ from ..gateways.disk.create import (
     create_python_entry_point,
     make_menu,
     mkdir_p,
-    write_as_json_to_file,
 )
 from ..gateways.disk.delete import rm_rf
 from ..gateways.disk.permissions import make_writable
@@ -1562,11 +1561,6 @@ class ExtractPackageAction(PathAction):
             repodata_record = PackageRecord.from_objects(
                 self.record_or_spec, raw_index_json
             )
-
-        repodata_record_path = join(
-            self.target_full_path, "info", "repodata_record.json"
-        )
-        write_as_json_to_file(repodata_record_path, repodata_record)
 
         target_package_cache = PackageCacheData(self.target_pkgs_dir)
         package_cache_record = PackageCacheRecord.from_objects(

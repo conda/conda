@@ -1,0 +1,41 @@
+### Title
+
+Update plugins interactively in a frozen base.
+
+### Why
+
+`conda plugins update -n base` should ask before overriding the freeze, like `conda plugins install`, instead of requiring `--override-frozen`.
+
+### Platforms
+
+- [ ] Windows
+- [ ] macOS
+- [ ] Linux
+
+### Prerequisites
+
+Use a disposable conda installation with a writable base.
+Install an older version of a plugin in base, with a newer version available from its channels.
+Replace `PACKAGE` below with that plugin.
+Leave `always_yes` unset or false.
+In base, write `{"message": "Frozen for maintenance"}` to `conda-meta/frozen`.
+
+### Steps
+
+1. Run `conda plugins update -n base PACKAGE --dry-run`. Check that it lists the planned update without a freeze prompt.
+2. Run `conda plugins update -n base --all --json > result.json`. It should exit with an error and no prompt. Check with `python -m json.tool result.json` that the output is valid JSON describing `EnvironmentIsFrozenError`.
+3. Run `conda plugins update -n base PACKAGE` and press Enter at the freeze prompt. The command should raise `EnvironmentIsFrozenError`.
+4. Run `conda plugins update -n base PACKAGE`, answer yes to the freeze prompt, and decline the package transaction.
+5. Run `conda plugins update -n base --all --yes` and answer yes to the freeze prompt. The plugin should update without a transaction confirmation prompt.
+6. Run the command from step 5 again. Check that conda asks about the freeze again, then press Enter.
+
+### Pass criteria
+
+Conda shows the maintenance message before each freeze prompt and declines on Enter.
+The dry run needs no freeze override, and JSON output contains no prompt.
+Steps 1 through 4 leave the installed plugin version unchanged. Step 5 updates it after an explicit answer to the freeze prompt, even with `--yes`.
+The freeze file and its contents remain unchanged throughout.
+
+### Out of scope / notes
+
+Frozen environments other than base still require `--override-frozen`. Automated coverage is in `tests/plugins/test_plugin_manager.py`.
