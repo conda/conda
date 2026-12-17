@@ -4,7 +4,7 @@
 Built-in value formatters and the ``format_value`` helper.
 
 Formatters are registered through the ``conda_formatters`` plugin hook.
-Built-ins shipped here: ``"size"``, ``"utc"``, ``"local"``.
+Built-ins shipped here: ``"size"``, ``"human_bytes"``, ``"utc"``, ``"local"``.
 
 Each formatter is a ``Callable[[object], str]`` registered as a
 :class:`~conda.plugins.types.CondaFormatter`.  The ``plugins`` list at the
@@ -18,6 +18,7 @@ from __future__ import annotations
 import datetime
 from typing import TYPE_CHECKING
 
+from ...utils import human_bytes as _human_bytes
 from .. import hookimpl
 from ..types import CondaFormatter
 
@@ -45,6 +46,10 @@ def _fmt_size(value: object) -> str:
     return f"{n:.1f} TiB"
 
 
+def _fmt_human_bytes(value: object) -> str:
+    return _human_bytes(int(value))  # type: ignore[arg-type]
+
+
 def _fmt_utc(value: object) -> str:
     dt = datetime.datetime.fromtimestamp(float(value), tz=datetime.UTC)  # type: ignore[arg-type]
     return dt.strftime("%Y-%m-%dT%H:%M:%SZ")
@@ -64,6 +69,7 @@ class _BuiltinFormatters:
     @hookimpl
     def conda_formatters(self):
         yield CondaFormatter(name="size", formatter=_fmt_size)
+        yield CondaFormatter(name="human_bytes", formatter=_fmt_human_bytes)
         yield CondaFormatter(name="utc", formatter=_fmt_utc)
         yield CondaFormatter(name="local", formatter=_fmt_local)
 

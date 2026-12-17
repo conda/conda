@@ -19,3 +19,8 @@ def test_size_formatter():
     assert format_value(2794192896, "size") == "2.6 GiB"
     assert format_value(1536, "size") == "1.5 KiB"
     assert format_value(512, "size") == "512 B"
+
+
+def test_human_bytes_formatter():
+    # human_bytes uses SI units (KB/MB/GB); delegate to the existing helper unchanged.
+    assert format_value(2794192896, "human_bytes") == "2.60 GB"
