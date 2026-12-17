@@ -241,6 +241,7 @@ as well as immediately halting program execution.
 ## Errors
 
 Do not print error messages. Raise an exception, and let the exception handler render it.
+See {doc}`/dev-guide/error_guidelines` for how to write the message, summary, cause, and hints.
 
 ```python
 from conda.exceptions import CondaValueError
