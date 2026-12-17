@@ -127,3 +127,21 @@ def test_send_dispatches_to_handle(mocker):
     ev = StructuredDataEvent(payload=[], fields=[], formats={})
     CondaReporter(renderer).send(ev)
     renderer.handle.assert_called_once_with(ev)
+
+
+def test_get_reporter_is_cached_until_reset():
+    from conda.reporters import get_reporter, reset_reporter
+
+    reset_reporter()
+    first = get_reporter()
+    assert get_reporter() is first
+    reset_reporter()
+    assert get_reporter() is not first
+
+
+def test_reset_context_resets_reporter():
+    from conda.reporters import get_reporter
+
+    first = get_reporter()
+    reset_context()
+    assert get_reporter() is not first

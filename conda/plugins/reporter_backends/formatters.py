@@ -51,13 +51,21 @@ def _fmt_human_bytes(value: object) -> str:
 
 
 def _fmt_utc(value: object) -> str:
-    dt = datetime.datetime.fromtimestamp(float(value), tz=datetime.UTC)  # type: ignore[arg-type]
-    return dt.strftime("%Y-%m-%dT%H:%M:%SZ")
+    # Accept ISO-8601 strings (as emitted in the envs payload) or epoch seconds.
+    if isinstance(value, str):
+        dt = datetime.datetime.fromisoformat(value)
+    else:
+        dt = datetime.datetime.fromtimestamp(float(value), tz=datetime.UTC)  # type: ignore[arg-type]
+    return dt.astimezone(datetime.UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
 def _fmt_local(value: object) -> str:
-    dt = datetime.datetime.fromtimestamp(float(value))  # type: ignore[arg-type]
-    return dt.strftime("%Y-%m-%d %H:%M:%S")
+    # Accept ISO-8601 strings (as emitted in the envs payload) or epoch seconds.
+    if isinstance(value, str):
+        dt = datetime.datetime.fromisoformat(value)
+    else:
+        dt = datetime.datetime.fromtimestamp(float(value), tz=datetime.UTC)  # type: ignore[arg-type]
+    return dt.astimezone().strftime("%Y-%m-%d %H:%M:%S")
 
 
 # ---------------------------------------------------------------------------
@@ -103,7 +111,7 @@ def format_value(value: Any, name: str | None) -> str:
     - Returns ``str(value)`` when *name* is ``None`` or not registered.
     - Otherwise delegates to the matching :class:`~conda.plugins.types.CondaFormatter`.
 
-    Lookup is case-insensitive: ``"GiB"`` finds the ``"gib"`` formatter,
+    Lookup is case-insensitive: ``"Size"`` finds the ``"size"`` formatter,
     consistent with how :class:`~conda.plugins.types.CondaPlugin` normalises
     names to lowercase on creation.
     """

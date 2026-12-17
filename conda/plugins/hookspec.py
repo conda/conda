@@ -376,8 +376,8 @@ class CondaSpecs:
             @plugins.hookimpl
             def conda_envs_list_fields():
                 yield plugins.types.CondaEnvsListField(
-                    name="size",
-                    action=lambda prefix, row: row.get("size", 0),
+                    name="sigstore",
+                    action=lambda prefix, row: "ok",
                 )
 
         Returns:

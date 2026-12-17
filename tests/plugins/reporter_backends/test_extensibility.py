@@ -12,8 +12,6 @@ import json
 
 import pytest
 
-from conda.plugins.reporter_backends.console import ConsoleReporterRenderer
-from conda.plugins.reporter_backends.events import StructuredDataEvent
 from conda.plugins.types import CondaEnvsListField, CondaFormatter
 
 
@@ -56,30 +54,20 @@ def test_two_plugins_each_add_a_column_without_replacing_the_reporter(
     from conda.base.context import context
     from conda.cli.main_info import InfoRenderer
 
-    # one reporter instance serves both plugins
-    renderer = ConsoleReporterRenderer()
-    rows = InfoRenderer(context)._info_dict_envs_details
-    event = StructuredDataEvent(
-        payload=list(rows.values()),
-        fields=["name", "active", "sigstore", "cve"],
-        formats={},
-    )
-    renderer.handle(event)
+    # real `conda env list` path: the default console reporter renders both columns
+    renderer = InfoRenderer(context)
+    prefixes = set(renderer._info_dict_envs)
+    renderer.render(["envs"])
     out = capsys.readouterr().out
 
-    # For each rendered data row (skip "#" header lines and blank lines),
-    # the trailing two tokens must be the sigstore value ("ok") and the
-    # cve value ("0") — proving both contributed fields rendered on every row.
     row_lines = [
         line for line in out.splitlines() if line.strip() and not line.startswith("#")
     ]
     assert row_lines, "expected at least one rendered row"
     for line in row_lines:
-        tokens = line.split()
-        assert tokens[-2:] == ["ok", "0"], (
-            f"expected row to end with ok 0, got: {line!r}"
-        )
-    # nothing was replaced to make both columns appear
+        # contributed fields render between the core markers and the prefix
+        _, sep, prefix = line.rpartition(" ok 0 ")
+        assert sep and prefix in prefixes, f"expected 'ok 0' before prefix: {line!r}"
 
 
 def test_both_fields_survive_json(two_plugins):

@@ -238,7 +238,9 @@ class ConsoleReporterRenderer(ReporterRendererBase):
                         )
                         parts.append(f"{size_str:>10}")
                     else:
-                        parts.append(str(row.get(field, "")))
+                        parts.append(
+                            format_value(row.get(field), data.formats.get(field))
+                        )
                 output.append(" ".join(parts))
         else:
             # Legacy path: iterable of prefix path strings or PrefixData instances.

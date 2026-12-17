@@ -105,3 +105,31 @@ def test_console_reporter_backend(
     output = getattr(renderer, method)(argument)
 
     assert output == expected
+
+
+def test_base_handle_falls_back_to_envs_list(capsys):
+    """
+    A backend that predates events (only implements the legacy ``envs_list``)
+    still prints the env list via the inherited ``handle``.
+    """
+    from conda.plugins.reporter_backends.events import StructuredDataEvent
+
+    class LegacyRenderer(ReporterRendererBase):
+        def envs_list(self, data, **kwargs) -> str:
+            return f"legacy:{','.join(data)}\n"
+
+        # remaining abstract methods are irrelevant to env list rendering
+        detail_view = progress_bar = spinner = prompt = None
+
+    LegacyRenderer.__abstractmethods__ = frozenset()
+
+    event = StructuredDataEvent(
+        payload=[
+            {"name": "a", "prefix": "/envs/a"},
+            {"name": "b", "prefix": "/envs/b"},
+        ],
+        fields=["name", "prefix"],
+        formats={},
+    )
+    LegacyRenderer().handle(event)
+    assert capsys.readouterr().out == "legacy:/envs/a,/envs/b\n"

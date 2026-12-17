@@ -487,7 +487,7 @@ class InfoRenderer:
         return list_all_known_prefixes()
 
     @cached_property
-    def _info_dict_envs_details(self) -> dict[str, dict[str, str | bool | None | int]]:
+    def _info_dict_envs_details(self) -> dict[str, dict[str, Any]]:
         from ..core.prefix_data import PrefixData
 
         fields = self._context.plugin_manager.get_envs_list_fields()
@@ -573,13 +573,17 @@ class InfoRenderer:
             entry["prefix"] = prefix
             payload.append(entry)
 
-        fields = ["name", "active", "frozen", "prefix"]
-        formats: dict[str, str] = {}
-        if self._show_size:
-            # Insert "size" column before "prefix"; use human_bytes to preserve
-            # the SI-unit format (KB/MB/GB) that existing tests expect.
-            fields = ["name", "active", "frozen", "size", "prefix"]
-            formats = {"size": "human_bytes"}
+        # "size" uses human_bytes to preserve the SI-unit format (KB/MB/GB);
+        # plugin-contributed fields render between the core markers and "prefix".
+        fields = [
+            "name",
+            "active",
+            "frozen",
+            *(["size"] if self._show_size else []),
+            *(f.name for f in self._context.plugin_manager.get_envs_list_fields()),
+            "prefix",
+        ]
+        formats = {"size": "human_bytes"} if self._show_size else {}
 
         get_reporter().send(
             StructuredDataEvent(payload=payload, fields=fields, formats=formats)

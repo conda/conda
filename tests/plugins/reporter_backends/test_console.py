@@ -381,6 +381,49 @@ def test_console_renders_envs_list_event_without_engine_calls(mocker, capsys):
     )
     renderer.handle(event)
     out = capsys.readouterr().out
-    assert "envs" in out
-    assert "*" in out
-    assert "2.60 GB" in out
+    (row,) = [line for line in out.splitlines() if line and not line.startswith("#")]
+    assert row.split() == ["envs", "*", "2.60", "GB", "/tmp/envs"]
+
+
+def test_console_renders_none_plugin_field_as_empty_cell(mocker, capsys):
+    """A plugin field whose action raised (stored as None) renders empty."""
+    from conda.plugins.reporter_backends.events import StructuredDataEvent
+
+    mocker.patch(
+        "conda.plugins.reporter_backends.console.context", new=SimpleNamespace()
+    )
+    event = StructuredDataEvent(
+        payload=[{"name": "envs", "prefix": "/tmp/envs", "cve": None}],
+        fields=["name", "cve", "prefix"],
+        formats={},
+    )
+    ConsoleReporterRenderer().handle(event)
+    out = capsys.readouterr().out
+    assert "None" not in out
+    (row,) = [line for line in out.splitlines() if line and not line.startswith("#")]
+    assert row.split() == ["envs", "/tmp/envs"]
+
+
+def test_console_applies_formatter_to_plugin_field(mocker, capsys):
+    """``formats`` applies to plugin-contributed fields, not just ``size``."""
+    from conda.plugins.reporter_backends import formatters
+    from conda.plugins.reporter_backends.events import StructuredDataEvent
+
+    mocker.patch(
+        "conda.plugins.reporter_backends.console.context", new=SimpleNamespace()
+    )
+    mocker.patch.object(
+        formatters, "get_formatters", return_value={"cve-tag": lambda v: f"CVE-{v}"}
+    )
+    event = StructuredDataEvent(
+        payload=[{"name": "envs", "prefix": "/tmp/envs", "cve": 3}],
+        fields=["name", "cve", "prefix"],
+        formats={"cve": "cve-tag"},
+    )
+    ConsoleReporterRenderer().handle(event)
+    (row,) = [
+        line
+        for line in capsys.readouterr().out.splitlines()
+        if line and not line.startswith("#")
+    ]
+    assert row.split() == ["envs", "CVE-3", "/tmp/envs"]

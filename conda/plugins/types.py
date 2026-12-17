@@ -430,7 +430,7 @@ class CondaFormatter(CondaPlugin):
     :meth:`~conda.plugins.hookspec.CondaSpecs.conda_formatters`.
 
     Args:
-        name: Formatter name (e.g., ``"GiB"``).  Used as the lookup key.
+        name: Formatter name (e.g., ``"size"``).  Used as the lookup key.
         formatter: Callable ``(value: object) -> str`` that renders the value.
     """
 
@@ -449,18 +449,21 @@ class CondaEnvsListField(CondaPlugin):
 
     Example:
 
+        from conda import plugins
+
+
         @plugins.hookimpl
         def conda_envs_list_fields():
             yield plugins.types.CondaEnvsListField(
-                name="size",
-                action=lambda prefix, row: row.get("size", 0),
+                name="sigstore",
+                action=lambda prefix, row: "ok",
             )
 
     For details on how this is used, see
     :meth:`~conda.plugins.hookspec.CondaSpecs.conda_envs_list_fields`.
 
     Args:
-        name: Field name (e.g., ``"size"``).  Used as the column key.
+        name: Field name (e.g., ``"sigstore"``).  Used as the column key.
         action: Callable ``(prefix: str, row: dict) -> Any`` that computes
             the field value for a single environment row.
     """
@@ -623,10 +626,20 @@ class ReporterRendererBase(ABC):
         """
         Handle a structured reporter event.
 
-        The default implementation ignores the event so existing renderers
-        keep working without modification.  Override in a subclass to act
-        on specific event types.
+        The default implementation renders a
+        :class:`~conda.plugins.reporter_backends.events.StructuredDataEvent`
+        through the legacy :meth:`envs_list` (prefixes only) so existing
+        backends keep printing the environment list; other events are ignored.
+        Override in a subclass to render the full payload.
         """
+        import sys
+
+        from .reporter_backends.events import StructuredDataEvent
+
+        if isinstance(event, StructuredDataEvent):
+            sys.stdout.write(
+                self.envs_list([row.get("prefix") for row in event.payload])
+            )
 
 
 @dataclass
