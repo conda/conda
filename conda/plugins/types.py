@@ -47,6 +47,8 @@ if TYPE_CHECKING:
         dict[str, PrefixRecord],
     ]
 
+    CondaFormatterCallable: TypeAlias = Callable[[object], str]
+
     PackageExtract: TypeAlias = Callable[
         [PathType, PathType],  # (source_path, destination_directory)
         None,
@@ -404,6 +406,36 @@ class CondaHealthCheck(CondaPlugin):
     fixer: Callable[[str, Namespace, ConfirmCallback], int] | None = None
     summary: str | None = None
     fix: str | None = None
+
+
+@dataclass
+class CondaFormatter(CondaPlugin):
+    """
+    Return type to use when defining a conda formatter plugin hook.
+
+    Formatters convert a raw value to a human-readable string for display.
+    They are collected via the ``conda_formatters`` hook and looked up by name
+    when rendering structured output.
+
+    Example:
+
+        @plugins.hookimpl
+        def conda_formatters():
+            yield plugins.types.CondaFormatter(
+                name="upper",
+                formatter=lambda v: str(v).upper(),
+            )
+
+    For details on how this is used, see
+    :meth:`~conda.plugins.hookspec.CondaSpecs.conda_formatters`.
+
+    Args:
+        name: Formatter name (e.g., ``"GiB"``).  Used as the lookup key.
+        formatter: Callable ``(value: object) -> str`` that renders the value.
+    """
+
+    name: str
+    formatter: CondaFormatterCallable
 
 
 @dataclass

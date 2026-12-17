@@ -26,6 +26,7 @@ if TYPE_CHECKING:
         CondaEnvironmentSpecifier,
         CondaErrorHint,
         CondaExceptionObserver,
+        CondaFormatter,
         CondaHealthCheck,
         CondaPackageExtractor,
         CondaPostCommand,
@@ -326,6 +327,33 @@ class CondaSpecs:
 
         Returns:
             An iterable of health check entries.
+        """
+        yield from ()
+
+    @_hookspec
+    def conda_formatters(self) -> Iterable[CondaFormatter]:
+        """
+        Register value formatters for structured output rendering.
+
+        Formatters convert raw values to human-readable strings.  They are
+        looked up by name when rendering a :class:`~conda.plugins.reporter_backends.events.StructuredDataEvent`.
+
+        Example:
+
+        .. code-block:: python
+
+            from conda import plugins
+
+
+            @plugins.hookimpl
+            def conda_formatters():
+                yield plugins.types.CondaFormatter(
+                    name="upper",
+                    formatter=lambda v: str(v).upper(),
+                )
+
+        Returns:
+            An iterable of formatter entries.
         """
         yield from ()
 

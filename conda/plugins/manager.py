@@ -56,6 +56,7 @@ from . import (
 )
 from .config import PluginConfig
 from .hookspec import CondaSpecs
+from .reporter_backends import formatters
 from .subcommands.doctor import health_checks
 from .types import CondaErrorHint, CondaExceptionEvent
 
@@ -80,6 +81,8 @@ if TYPE_CHECKING:
         CondaEnvironmentExporter,
         CondaEnvironmentSpecifier,
         CondaExceptionObserver,
+        CondaFormatter,
+        CondaFormatterCallable,
         CondaHealthCheck,
         CondaPackageExtractor,
         CondaPlugin,
@@ -508,6 +511,9 @@ class CondaPluginManager(pluggy.PluginManager):
     ) -> list[CondaHealthCheck]: ...
 
     @overload
+    def get_hook_results(self, name: Literal["formatters"]) -> list[CondaFormatter]: ...
+
+    @overload
     def get_hook_results(self, name: Literal["pre_solves"]) -> list[CondaPreSolve]: ...
 
     @overload
@@ -903,6 +909,10 @@ class CondaPluginManager(pluggy.PluginManager):
     def get_health_checks(self) -> dict[str, CondaHealthCheck]:
         """Return a mapping of health check name to health check."""
         return {check.name: check for check in self.get_hook_results("health_checks")}
+
+    def get_formatters(self) -> dict[str, CondaFormatterCallable]:
+        """Return a mapping of formatter name to formatter callable."""
+        return {f.name: f.formatter for f in self.get_hook_results("formatters")}
 
     def get_reporter_backends(self) -> tuple[CondaReporterBackend, ...]:
         return tuple(self.get_hook_results("reporter_backends"))
@@ -1587,6 +1597,7 @@ def get_plugin_manager() -> CondaPluginManager:
         *virtual_packages.plugins,
         *subcommands.plugins,
         *health_checks.plugins,
+        *formatters.plugins,
         *post_solves.plugins,
         *reporter_backends.plugins,
         *package_extractors.plugins,
