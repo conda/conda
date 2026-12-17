@@ -67,9 +67,18 @@ def test_two_plugins_each_add_a_column_without_replacing_the_reporter(
     renderer.handle(event)
     out = capsys.readouterr().out
 
-    assert "sigstore" not in out  # field names are not printed as headers
-    assert "ok" in out
-    assert "0" in out
+    # For each rendered data row (skip "#" header lines and blank lines),
+    # the trailing two tokens must be the sigstore value ("ok") and the
+    # cve value ("0") — proving both contributed fields rendered on every row.
+    row_lines = [
+        line for line in out.splitlines() if line.strip() and not line.startswith("#")
+    ]
+    assert row_lines, "expected at least one rendered row"
+    for line in row_lines:
+        tokens = line.split()
+        assert tokens[-2:] == ["ok", "0"], (
+            f"expected row to end with ok 0, got: {line!r}"
+        )
     # nothing was replaced to make both columns appear
 
 
