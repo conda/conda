@@ -192,6 +192,9 @@ class CondaPluginManager(pluggy.PluginManager):
     get_cached_request_headers: Callable[[str, str], dict[str, str]]
     """Cached version of the :meth:`~conda.plugins.manager.CondaPluginManager.get_request_headers` method."""
 
+    get_cached_formatters: Callable[[], dict[str, CondaFormatterCallable]]
+    """Cached version of the :meth:`~conda.plugins.manager.CondaPluginManager.get_formatters` method."""
+
     def __init__(self, *args, **kwargs):
         super().__init__(APP_NAME, *args, **kwargs)
         self.plugin_aliases: dict[str, set[str]] = {}
@@ -201,6 +204,7 @@ class CondaPluginManager(pluggy.PluginManager):
         self.get_cached_solver_backend = functools.cache(self.get_solver_backend)
         self.get_cached_session_headers = functools.cache(self.get_session_headers)
         self.get_cached_request_headers = functools.cache(self.get_request_headers)
+        self.get_cached_formatters = functools.cache(self.get_formatters)
 
     def get_canonical_name(self, plugin: object) -> str:
         def module_name(module, fallback: str | None = None) -> str:
@@ -917,7 +921,13 @@ class CondaPluginManager(pluggy.PluginManager):
         return {check.name: check for check in self.get_hook_results("health_checks")}
 
     def get_formatters(self) -> dict[str, CondaFormatterCallable]:
-        """Return a mapping of formatter name to formatter callable."""
+        """
+        Return a mapping of formatter name to formatter callable.
+
+        Please use the cached version of this method called
+        :meth:`get_cached_formatters` for high-throughput code paths
+        which is set up as a instance-specific LRU cache.
+        """
         return {f.name: f.formatter for f in self.get_hook_results("formatters")}
 
     def get_envs_list_fields(self) -> tuple[CondaEnvsListField, ...]:

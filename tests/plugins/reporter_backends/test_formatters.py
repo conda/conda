@@ -72,3 +72,28 @@ def test_tuple_spec_through_format_value():
 
 def test_empty_tuple_spec_falls_back_to_str():
     assert format_value(42, ()) == "42"
+
+
+def test_get_cached_formatters(plugin_manager, mocker):
+    from conda.plugins.manager import CondaPluginManager
+
+    mocked = mocker.patch(
+        "conda.plugins.manager.CondaPluginManager.get_formatters",
+        return_value={"a": str},
+    )
+    pm = CondaPluginManager()
+    pm.get_cached_formatters()
+    pm.get_cached_formatters()
+    assert mocked.call_count == 1  # real caching!
+
+    # a different instance collects afresh (caches are instance-local)
+    other = CondaPluginManager()
+    other.get_cached_formatters()
+    assert mocked.call_count == 2
+
+
+def test_get_formatters_delegates_to_cached_collection():
+    from conda.base.context import context
+    from conda.plugins.reporter_backends import formatters
+
+    assert formatters.get_formatters() == context.plugin_manager.get_formatters()

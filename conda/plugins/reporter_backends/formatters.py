@@ -28,6 +28,8 @@ from ..types import CondaFormatter
 if TYPE_CHECKING:
     from typing import Any
 
+    from ..types import CondaFormatterCallable
+
 
 # ---------------------------------------------------------------------------
 # Built-in formatter callables
@@ -83,17 +85,19 @@ plugins = [_BuiltinFormatters()]
 # ---------------------------------------------------------------------------
 
 
-def get_formatters() -> dict[str, Any]:
+def get_formatters() -> dict[str, CondaFormatterCallable]:
     """
     Return the mapping of formatter name → callable from the plugin manager.
 
-    This thin wrapper lets tests patch ``formatters.get_formatters`` without
-    touching the plugin manager.  A cache on the manager itself would be the
-    right home if profiling ever shows this lookup is a hot path.
+    Delegates to the manager's instance-specific cache
+    (:meth:`~conda.plugins.manager.CondaPluginManager.get_cached_formatters`);
+    ``format_value`` calls this for every rendered cell, so re-collecting each
+    time would be wastefully expensive.  Tests can still patch
+    ``formatters.get_formatters`` without touching the plugin manager.
     """
     from ...base.context import context
 
-    return context.plugin_manager.get_formatters()
+    return context.plugin_manager.get_cached_formatters()
 
 
 def format_value(value: Any, spec: str | tuple | None) -> str:
