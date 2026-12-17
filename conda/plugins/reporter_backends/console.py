@@ -234,7 +234,7 @@ class ConsoleReporterRenderer(ReporterRendererBase):
                         parts.append("+" if row.get("frozen") else " ")
                     elif field == "size":
                         size_str = format_value(
-                            row.get("size_bytes"), data.formats.get("size")
+                            row.get("size"), data.formats.get("size")
                         )
                         parts.append(f"{size_str:>10}")
                     else:

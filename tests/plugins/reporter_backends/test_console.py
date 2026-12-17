@@ -373,7 +373,7 @@ def test_console_renders_envs_list_event_without_engine_calls(mocker, capsys):
                 "prefix": "/tmp/envs",
                 "active": True,
                 "frozen": False,
-                "size_bytes": 2794192896,
+                "size": 2794192896,
             }
         ],
         fields=["name", "active", "size", "prefix"],

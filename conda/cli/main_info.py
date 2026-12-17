@@ -564,10 +564,6 @@ class InfoRenderer:
         for prefix, row in details.items():
             entry = dict(row)
             entry["prefix"] = prefix
-            if "size" in entry:
-                # Rename raw byte count to size_bytes; keeps "size" key out of
-                # the payload dict so the renderer's field-dispatch handles it.
-                entry["size_bytes"] = entry.pop("size")
             payload.append(entry)
 
         fields = ["name", "active", "frozen", "prefix"]
