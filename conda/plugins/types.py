@@ -583,9 +583,11 @@ class ReporterRendererBase(ABC):
         """
 
     @abstractmethod
-    def envs_list(self, data: Iterable[str], **kwargs) -> str:
+    def envs_list(
+        self, data: Iterable[str] | dict[str, dict[str, str | bool | None]], **kwargs
+    ) -> str:
         """
-        Render a list of environment prefix paths.
+        Render a list of environments
         """
 
     @abstractmethod
