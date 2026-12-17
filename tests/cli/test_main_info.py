@@ -408,6 +408,7 @@ def test_info_size_without_envs(conda_cli: CondaCLIFixture):
 def test_contributed_field_lands_in_env_list_event_payload(mocker):
     from conda.base.context import context
     from conda.cli.main_info import InfoRenderer
+    from conda.plugins.reporter_backends.events import StructuredDataEvent
     from conda.plugins.types import CondaEnvsListField
 
     field = CondaEnvsListField(name="sigstore", action=lambda prefix, row: "ok")
@@ -420,7 +421,8 @@ def test_contributed_field_lands_in_env_list_event_payload(mocker):
         return_value=mocker.Mock(send=captured.append),
     )
     InfoRenderer(context, show_size=False).render(["envs"])
-    assert captured and all("sigstore" in row for row in captured[0].payload.values())
+    sde = next(ev for ev in captured if isinstance(ev, StructuredDataEvent))
+    assert all("sigstore" in row for row in sde.payload.values())
 
 
 def test_contributed_field_raising_action_yields_none(mocker):

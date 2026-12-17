@@ -9,7 +9,7 @@ forwarded across process boundaries without carrying callables.
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 
 
 @dataclass(frozen=True)
@@ -24,8 +24,7 @@ class StructuredDataEvent(Event):
 
     ``payload`` is a mapping of row key → row attribute dict; ``fields``
     selects which keys to display and in what order; ``formats`` maps field
-    names to formatter specs (strings or picklable tuples, never callables);
-    ``header`` carries optional header lines printed above the data rows.
+    names to formatter specs (strings or picklable tuples, never callables).
 
     The reserved field name ``"key"`` renders the mapping key for each row
     (e.g. the environment prefix path) without requiring a matching key in
@@ -50,5 +49,9 @@ class StructuredDataEvent(Event):
     remains safe to forward across process boundaries.
     """
 
-    header: tuple[str, ...] = field(default_factory=tuple)
-    """Optional header lines printed above the data rows."""
+
+@dataclass(frozen=True)
+class TextEvent(Event):
+    """A plain-text event carrying a single string to be written verbatim."""
+
+    text: str

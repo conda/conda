@@ -20,8 +20,11 @@ from ...base.constants import (
 )
 from ...base.context import context
 from ...common.io import swallow_broken_pipe
+from ...common.path import paths_equal
 from ...common.terminal import is_tty, term_dumb
+from ...core.prefix_data import PrefixData
 from ...exceptions import CondaError
+from ...utils import human_bytes
 from .. import hookimpl
 from ..types import (
     CondaReporterBackend,
@@ -31,7 +34,10 @@ from ..types import (
 )
 
 if TYPE_CHECKING:
+    from collections.abc import Iterable
     from typing import Any
+
+    from ...common.path import PathType
 
 
 class QuietProgressBar(ProgressBarBase):
@@ -196,28 +202,24 @@ class ConsoleReporterRenderer(ReporterRendererBase):
         # leading and trailing newlines
         return "\n" + "\n".join(table_parts) + "\n\n"
 
-    def handle(self, event) -> None:
-        """Render a StructuredDataEvent to stdout without engine calls."""
-        from .events import StructuredDataEvent
-
-        if isinstance(event, StructuredDataEvent):
-            sys.stdout.write(self.structured_data(event))
-
     def structured_data(self, data) -> str:
-        """Generic tabular renderer driven entirely by the event's payload/fields/formats/header.
+        """Generic tabular renderer driven entirely by the event's payload/fields/formats.
 
         No field names are special-cased here: active/frozen/size/prefix are
         all rendered through :func:`~.formatters.format_value` using whatever
         spec ``data.formats`` provides.  The caller (e.g.
         :meth:`~conda.cli.main_info.InfoRenderer._envs_component`) is
-        responsible for supplying appropriate format specs.
+        responsible for supplying a preceding
+        :class:`~conda.plugins.reporter_backends.events.TextEvent` for any
+        header lines.
 
         Layout:
         - Each column is padded to the maximum cell width in that column
           (minimum width 1).  The first column has a minimum width of 20.
         - The last column is never padded (left-aligned, raw value).
-        - Columns are space-joined; ``data.header`` lines precede the rows.
-        - Output is wrapped in a leading ``"\\n"`` and a trailing ``"\\n\\n"``.
+        - Columns are space-joined.
+        - Output is ``"\\n" + rows + "\\n\\n"`` when rows are present, else
+          ``"\\n\\n"``.
         """
         from .formatters import format_value
 
@@ -230,7 +232,7 @@ class ConsoleReporterRenderer(ReporterRendererBase):
                 cells.append(format_value(value, data.formats.get(field_name)))
             rows_cells.append(cells)
 
-        lines = list(data.header)
+        row_lines: list[str] = []
 
         if rows_cells:
             n_cols = len(data.fields)
@@ -247,21 +249,13 @@ class ConsoleReporterRenderer(ReporterRendererBase):
                         padded.append(cell.ljust(col_widths[c]))
                     else:
                         padded.append(cell)
-                lines.append(" ".join(padded))
+                row_lines.append(" ".join(padded))
 
-        return "\n" + "\n".join(lines) + "\n\n"
+        return ("\n" + "\n".join(row_lines) if row_lines else "") + "\n\n"
 
     @staticmethod
-    def envs_list(data, **kwargs) -> str:
-        """Render an iterable of prefix path strings or PrefixData instances.
-
-        This is the legacy rendering path for callers that pass prefix paths
-        directly (e.g. ``conda info --envs`` tests) and for third-party
-        reporter backends that only implement ``envs_list``.  It does not
-        accept a :class:`~conda.plugins.reporter_backends.events.StructuredDataEvent`;
-        use :meth:`structured_data` for that.
-        """
-        from ...core.prefix_data import PrefixData
+    def envs_list(prefixes: Iterable[PathType | PrefixData], **kwargs) -> str:
+        show_size = kwargs.get("show_size", False)
 
         output = [
             "# conda environments:",
@@ -270,14 +264,24 @@ class ConsoleReporterRenderer(ReporterRendererBase):
             "# + -> frozen",
         ]
 
-        for env_prefix in data:
+        def disp_env(prefix: PrefixData) -> str:
+            active = (
+                "*"
+                if context.active_prefix
+                and paths_equal(prefix.prefix_path, context.active_prefix)
+                else " "
+            )
+            frozen = "+" if prefix.is_frozen() else " "
+            if show_size:
+                size_str = human_bytes(prefix.size())
+                return f"{prefix.name:20} {active} {frozen} {size_str:>10} {prefix.prefix_path}"
+            else:
+                return f"{prefix.name:20} {active} {frozen} {prefix.prefix_path}"
+
+        for env_prefix in prefixes:
             if not isinstance(env_prefix, PrefixData):
                 env_prefix = PrefixData(env_prefix)
-            active = "*" if env_prefix.is_active else " "
-            frozen = "+" if env_prefix.is_frozen() else " "
-            output.append(
-                f"{env_prefix.name:20} {active} {frozen} {env_prefix.prefix_path}"
-            )
+            output.append(disp_env(env_prefix))
 
         # leading and trailing newlines
         return "\n" + "\n".join(output) + "\n\n"

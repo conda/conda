@@ -19,7 +19,7 @@ from textwrap import wrap
 from typing import TYPE_CHECKING, Literal
 
 from ..exceptions import ArgumentError
-from ..plugins.reporter_backends.events import StructuredDataEvent
+from ..plugins.reporter_backends.events import StructuredDataEvent, TextEvent
 from ..reporters import get_reporter
 
 if TYPE_CHECKING:
@@ -588,19 +588,16 @@ class InfoRenderer:
         }
         if self._show_size:
             formats["size"] = "human_bytes"
-        header = (
-            "# conda environments:",
-            "#",
-            "# * -> active",
-            "# + -> frozen",
+        get_reporter().send(
+            TextEvent(
+                text="\n# conda environments:\n#\n# * -> active\n# + -> frozen",
+            )
         )
-
         get_reporter().send(
             StructuredDataEvent(
                 payload=self._info_dict_envs_details,
                 fields=fields,
                 formats=formats,
-                header=header,
             )
         )
         return None  # falsy: render() skips the render(data, style=…) call

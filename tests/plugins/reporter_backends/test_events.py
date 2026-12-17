@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: BSD-3-Clause
 import pickle
 
-from conda.plugins.reporter_backends.events import StructuredDataEvent
+from conda.plugins.reporter_backends.events import StructuredDataEvent, TextEvent
 
 
 def test_structured_data_event_is_picklable():
@@ -10,7 +10,6 @@ def test_structured_data_event_is_picklable():
         payload={"/opt/base": {"name": "base", "active": True}},
         fields=["name", "active", "key"],
         formats={"active": ("mapping", {True: "*"})},
-        header=("# conda environments:", "#"),
     )
     assert pickle.loads(pickle.dumps(ev)) == ev
 
@@ -37,11 +36,6 @@ def test_structured_data_event_is_frozen():
         raise AssertionError("expected frozen dataclass")
 
 
-def test_structured_data_event_header_defaults_to_empty():
-    ev = StructuredDataEvent(payload={}, fields=[], formats={})
-    assert ev.header == ()
-
-
 def test_structured_data_event_three_arg_construction_still_works():
     """The 3-argument positional construction must keep working (payload, fields, formats)."""
     ev = StructuredDataEvent(
@@ -49,5 +43,19 @@ def test_structured_data_event_three_arg_construction_still_works():
         fields=["name", "key"],
         formats={},
     )
-    assert ev.header == ()
     assert ev.payload == {"/envs/x": {"name": "x"}}
+
+
+def test_text_event_is_frozen():
+    ev = TextEvent(text="hello")
+    try:
+        ev.text = "changed"
+    except Exception as exc:
+        assert "frozen" in str(exc).lower() or "cannot assign" in str(exc).lower()
+    else:
+        raise AssertionError("expected frozen dataclass")
+
+
+def test_text_event_is_picklable():
+    ev = TextEvent(text="\n# conda environments:\n#\n# * -> active\n# + -> frozen")
+    assert pickle.loads(pickle.dumps(ev)) == ev

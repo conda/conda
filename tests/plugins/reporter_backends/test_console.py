@@ -459,3 +459,13 @@ def test_console_structured_data_mapping_formatter(mocker, capsys):
     assert "\u2744\ufe0f" in frozen_line
     # False is not in the mapping dict, so the cell is "" → padded to " "
     assert "\u2744\ufe0f" not in normal_line
+
+
+def test_handle_renders_text_event_to_stdout(capsys):
+    """handle() must write a TextEvent's text verbatim to stdout."""
+    from conda.plugins.reporter_backends.events import TextEvent
+
+    ev = TextEvent(text="\n# conda environments:\n#\n# * -> active\n# + -> frozen")
+    ConsoleReporterRenderer().handle(ev)
+    out = capsys.readouterr().out
+    assert out == "\n# conda environments:\n#\n# * -> active\n# + -> frozen"
