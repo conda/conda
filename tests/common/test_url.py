@@ -16,7 +16,6 @@ from conda.common.url import (
     is_ipv6_address,
     is_url,
     maybe_add_auth,
-    remove_credentials,
     split_conda_url_easy_parts,
     split_platform,
     split_scheme_auth_token,
@@ -320,42 +319,3 @@ def test_split_scheme_auth_token():
 def test_url_to_s3_info():
     answer = url_to_s3_info("s3://bucket-name.bucket/here/is/the/key")
     assert answer == ("bucket-name.bucket", "/here/is/the/key")
-
-
-@pytest.mark.parametrize(
-    "url,expected",
-    [
-        pytest.param(
-            "https://conda.anaconda.org/t/tk-123-456/chan/noarch/a-1.0-0.conda",
-            "https://conda.anaconda.org/chan/noarch/a-1.0-0.conda",
-            id="token",
-        ),
-        pytest.param(
-            "https://conda.anaconda.org/t/<TOKEN>/chan/noarch/a-1.0-0.conda",
-            "https://conda.anaconda.org/chan/noarch/a-1.0-0.conda",
-            id="masked-token",
-        ),
-        pytest.param(
-            "https://user:secret@example.com:8080/chan/noarch/a-1.0-0.conda",
-            "https://example.com:8080/chan/noarch/a-1.0-0.conda",
-            id="basic-auth",
-        ),
-        pytest.param(
-            "https://user:secret@example.com/t/tk-123-456/chan/noarch/a-1.0-0.conda",
-            "https://example.com/chan/noarch/a-1.0-0.conda",
-            id="basic-auth-and-token",
-        ),
-        pytest.param(
-            "https://example.com/chan/noarch/a-1.0-0.conda",
-            "https://example.com/chan/noarch/a-1.0-0.conda",
-            id="no-credentials",
-        ),
-        pytest.param(
-            "file:///tmp/local%20channel/noarch/a-1.0-0.conda",
-            "file:///tmp/local%20channel/noarch/a-1.0-0.conda",
-            id="file",
-        ),
-    ],
-)
-def test_remove_credentials(url: str, expected: str):
-    assert remove_credentials(url) == expected

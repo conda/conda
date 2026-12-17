@@ -326,22 +326,6 @@ def mask_anaconda_token(url: str) -> str:
     return url.replace(token, "<TOKEN>", 1) if token else url
 
 
-def remove_credentials(url: str) -> str:
-    """Remove the user, password and anaconda.org token from a URL.
-
-    The result still locates the same file. The ``<TOKEN>`` placeholder written
-    by :func:`mask_anaconda_token` is removed as well.
-
-    Examples:
-        >>> remove_credentials("https://u:p@1.2.3.4/t/tk-123/chan/noarch/a-1-0.conda")
-        'https://1.2.3.4/chan/noarch/a-1-0.conda'
-        >>> remove_credentials("https://1.2.3.4/t/<TOKEN>/chan/noarch/a-1-0.conda")
-        'https://1.2.3.4/chan/noarch/a-1-0.conda'
-    """
-    url = url.replace("/t/<TOKEN>", "", 1)
-    return remove_auth(split_anaconda_token(url)[0])
-
-
 def split_anaconda_token(url: str):
     """
     Examples:
