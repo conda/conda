@@ -28,13 +28,7 @@ from ..common.io import dashlist
 from ..common.iterators import groupby_to_dict as groupby
 from ..common.path import expand, strip_pkg_extension, url_to_path
 from ..common.serialize import yaml
-from ..common.url import (
-    is_url,
-    path_to_url,
-    remove_auth,
-    split_anaconda_token,
-    unquote,
-)
+from ..common.url import is_url, path_to_url, unquote
 from ..deprecations import deprecated
 from ..exceptions import InvalidMatchSpec, InvalidSpec
 from .channel import Channel
@@ -114,6 +108,8 @@ _CEP26_NAME_RE: re.Pattern[str] = re.compile(
 _CEP26_VIRTUAL_NAME_RE: re.Pattern[str] = re.compile(
     r"^__[a-z0-9][._-]?([a-z0-9]+(\.|-|_|$))*$"
 )
+# user:password@ after the scheme, or an anaconda.org /t/<token> path segment
+_URL_CREDENTIALS_RE: re.Pattern[str] = re.compile(r"(?<=://)[^/@]*@|/t/[^/]+(?=/)")
 _VERSION_BUILD_RE: re.Pattern[str] = re.compile(
     r"""
     ((?:.+?)[^><!,|]?)      # version (non-greedy, not ending in operator)
@@ -1486,21 +1482,15 @@ class UrlMatch(ExactStrMatch):
     """Match a package URL regardless of the credentials either side carries.
 
     The package cache stores URLs without credentials, while a spec such as an
-    ``@EXPLICIT`` line may still carry a token or a user and password. conda
-    26.11.0 wrote cache URLs with a ``<TOKEN>`` placeholder, which
-    ``split_anaconda_token`` does not recognize, so it is removed first.
+    ``@EXPLICIT`` line may still carry a token (or the ``<TOKEN>`` placeholder
+    written by conda 26.11.0) or a user and password.
     """
 
     __slots__ = ("_credential_free",)
 
     def __init__(self, value):
         super().__init__(value)
-        self._credential_free = self._strip(self._raw_value)
-
-    @staticmethod
-    def _strip(url):
-        url = url.replace("/t/<TOKEN>", "", 1)
-        return remove_auth(split_anaconda_token(url)[0])
+        self._credential_free = _URL_CREDENTIALS_RE.sub("", self._raw_value)
 
     def match(self, other):
         try:
@@ -1508,7 +1498,7 @@ class UrlMatch(ExactStrMatch):
         except AttributeError:
             _other_val = str(other)
         return self._raw_value == _other_val or (
-            self._credential_free == self._strip(_other_val)
+            self._credential_free == _URL_CREDENTIALS_RE.sub("", _other_val)
         )
 
 
