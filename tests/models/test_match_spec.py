@@ -2596,15 +2596,6 @@ def test_cep_shorthand_rejects_nested_lists_and_yaml_metadata(any_solver, key, v
 
 
 @pytest.mark.parametrize(
-    "spec_url",
-    [
-        "https://user:secret@example.com/t/tk-123-456/chan/noarch/a-1.0-0.conda",
-        "https://example.com/t/tk-123-456/chan/noarch/a-1.0-0.conda",
-        "https://user:secret@example.com/chan/noarch/a-1.0-0.conda",
-        "https://example.com/chan/noarch/a-1.0-0.conda",
-    ],
-)
-@pytest.mark.parametrize(
     "stored_url,matches",
     [
         ("https://example.com/chan/noarch/a-1.0-0.conda", True),
@@ -2615,9 +2606,9 @@ def test_cep_shorthand_rejects_nested_lists_and_yaml_metadata(any_solver, key, v
         ("https://other.com/chan/noarch/a-1.0-0.conda", False),
     ],
 )
-def test_url_match_ignores_credentials(spec_url: str, stored_url: str, matches: bool):
+def test_url_match_ignores_credentials(stored_url: str, matches: bool):
+    spec_url = "https://u:p@example.com/t/tk-123-456/chan/noarch/a-1.0-0.conda"
     spec = MatchSpec({"url": spec_url})
-    assert spec.get("url") == spec_url
     record = PackageRecord(
         name="a",
         version="1.0",

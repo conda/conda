@@ -43,7 +43,7 @@ from ..common.path import expand, strip_pkg_extension, url_to_path
 from ..common.serialize import json
 from ..common.signals import signal_handler
 from ..common.terminal import is_tty, term_dumb
-from ..common.url import path_to_url, split_anaconda_token
+from ..common.url import mask_anaconda_token, path_to_url
 from ..common.url import remove_auth as url_remove_auth
 from ..exceptions import NotWritableError, NoWritablePkgsDirError, PluginError
 from ..gateways.disk.create import (
@@ -154,7 +154,7 @@ class PackageCacheData(metaclass=PackageCacheType):
         package_record = PackageRecord.from_objects(package_cache_record)
         if remove_auth and package_record.url:
             package_record.url = url_remove_auth(
-                split_anaconda_token(package_record.url)[0]
+                mask_anaconda_token(package_record.url)
             )
 
         write_as_json_to_file(meta, package_record)
@@ -628,7 +628,7 @@ class UrlsData:
 
     def add_url(self, url):
         if url:
-            url = url_remove_auth(split_anaconda_token(url)[0])
+            url = url_remove_auth(mask_anaconda_token(url))
         with open(self.urls_txt_path, mode="a", encoding="utf-8") as fh:
             linefeed = "\r\n" if platform == "win32" else "\n"
             fh.write(url + linefeed)

@@ -1153,8 +1153,7 @@ def test_no_tokens_dumped(tmp_path: Path, remove_auth: bool):
 
     json_content = (extracted_package_info / "repodata_record.json").read_text()
     if remove_auth:
-        assert "/t/" not in json_content
-        assert "https://conda.anaconda.org/fake/noarch/a-1.0-0.tar.bz2" in json_content
+        assert "/t/<TOKEN>/" in json_content
     else:
         assert "/t/some-fake-token/" in json_content
 
