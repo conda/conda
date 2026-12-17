@@ -124,11 +124,11 @@ def test_base_handle_falls_back_to_envs_list(capsys):
     LegacyRenderer.__abstractmethods__ = frozenset()
 
     event = StructuredDataEvent(
-        payload=[
-            {"name": "a", "prefix": "/envs/a"},
-            {"name": "b", "prefix": "/envs/b"},
-        ],
-        fields=["name", "prefix"],
+        payload={
+            "/envs/a": {"name": "a"},
+            "/envs/b": {"name": "b"},
+        },
+        fields=["name", "key"],
         formats={},
     )
     LegacyRenderer().handle(event)

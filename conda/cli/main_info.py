@@ -566,27 +566,42 @@ class InfoRenderer:
         # Non-JSON: dispatch a StructuredDataEvent so the renderer owns formatting.
         # This path must not call PrefixData, context.active_prefix, paths_equal,
         # or prefix.size(); all data is already in _info_dict_envs_details.
-        details = self._info_dict_envs_details
-        payload = []
-        for prefix, row in details.items():
-            entry = dict(row)
-            entry["prefix"] = prefix
-            payload.append(entry)
-
-        # "size" uses human_bytes to preserve the SI-unit format (KB/MB/GB);
-        # plugin-contributed fields render between the core markers and "prefix".
+        #
+        # Payload is passed as-is (mapping of prefix -> row dict).  The
+        # reserved field name "key" tells the generic renderer to substitute
+        # the mapping key (the prefix path) for each row.
+        #
+        # active/frozen use the "mapping" formatter so the generic renderer
+        # needs no field-specific knowledge; "size" uses "human_bytes" to
+        # render SI-unit sizes (KB/MB/GB).
         fields = [
             "name",
             "active",
             "frozen",
             *(["size"] if self._show_size else []),
             *(f.name for f in self._context.plugin_manager.get_envs_list_fields()),
-            "prefix",
+            "key",
         ]
-        formats = {"size": "human_bytes"} if self._show_size else {}
+        formats: dict = {
+            "active": ("mapping", {True: "*"}),
+            "frozen": ("mapping", {True: "+"}),
+        }
+        if self._show_size:
+            formats["size"] = "human_bytes"
+        header = (
+            "# conda environments:",
+            "#",
+            "# * -> active",
+            "# + -> frozen",
+        )
 
         get_reporter().send(
-            StructuredDataEvent(payload=payload, fields=fields, formats=formats)
+            StructuredDataEvent(
+                payload=self._info_dict_envs_details,
+                fields=fields,
+                formats=formats,
+                header=header,
+            )
         )
         return None  # falsy: render() skips the render(data, style=…) call
 

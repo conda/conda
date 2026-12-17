@@ -124,7 +124,7 @@ def test_send_dispatches_to_handle(mocker):
     from conda.reporters import CondaReporter
 
     renderer = mocker.Mock()
-    ev = StructuredDataEvent(payload=[], fields=[], formats={})
+    ev = StructuredDataEvent(payload={}, fields=[], formats={})
     CondaReporter(renderer).send(ev)
     renderer.handle.assert_called_once_with(ev)
 

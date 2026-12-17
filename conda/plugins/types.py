@@ -47,7 +47,7 @@ if TYPE_CHECKING:
         dict[str, PrefixRecord],
     ]
 
-    CondaFormatterCallable: TypeAlias = Callable[[object], str]
+    CondaFormatterCallable: TypeAlias = Callable[..., str]
 
     PackageExtract: TypeAlias = Callable[
         [PathType, PathType],  # (source_path, destination_directory)
@@ -430,8 +430,11 @@ class CondaFormatter(CondaPlugin):
     :meth:`~conda.plugins.hookspec.CondaSpecs.conda_formatters`.
 
     Args:
-        name: Formatter name (e.g., ``"size"``).  Used as the lookup key.
-        formatter: Callable ``(value: object) -> str`` that renders the value.
+        name: Formatter name (e.g., ``"human_bytes"``).  Used as the lookup key.
+        formatter: Callable ``(value: object, *args) -> str`` that renders the
+            value.  Simple formatters take only *value*; formatters that accept
+            extra parameters (e.g. ``mapping``) receive additional positional
+            arguments from the format spec tuple.
     """
 
     name: str
@@ -580,11 +583,9 @@ class ReporterRendererBase(ABC):
         """
 
     @abstractmethod
-    def envs_list(
-        self, data: Iterable[str] | dict[str, dict[str, str | bool | None]], **kwargs
-    ) -> str:
+    def envs_list(self, data: Iterable[str], **kwargs) -> str:
         """
-        Render a list of environments
+        Render a list of environment prefix paths.
         """
 
     @abstractmethod
@@ -622,24 +623,34 @@ class ReporterRendererBase(ABC):
         Allows for defining an implementation of a "yes/no" confirmation function
         """
 
+    def structured_data(self, data: Event) -> str:
+        """
+        Render a :class:`~conda.plugins.reporter_backends.events.StructuredDataEvent`
+        to a string.
+
+        The default implementation falls back to :meth:`envs_list` with the
+        mapping keys (e.g. prefix paths) so that existing third-party backends
+        that only implement ``envs_list`` keep printing the environment list.
+        Override in a subclass for full structured-data rendering.
+        """
+        return self.envs_list(list(data.payload))  # type: ignore[attr-defined]
+
     def handle(self, event: Event) -> None:
         """
         Handle a structured reporter event.
 
-        The default implementation renders a
+        Dispatches a
         :class:`~conda.plugins.reporter_backends.events.StructuredDataEvent`
-        through the legacy :meth:`envs_list` (prefixes only) so existing
-        backends keep printing the environment list; other events are ignored.
-        Override in a subclass to render the full payload.
+        to :meth:`structured_data` and writes the result to stdout.  Other
+        event types are ignored.  Subclasses that need custom rendering
+        should override :meth:`structured_data` rather than ``handle``.
         """
         import sys
 
         from .reporter_backends.events import StructuredDataEvent
 
         if isinstance(event, StructuredDataEvent):
-            sys.stdout.write(
-                self.envs_list([row.get("prefix") for row in event.payload])
-            )
+            sys.stdout.write(self.structured_data(event))
 
 
 @dataclass

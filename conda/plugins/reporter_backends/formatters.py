@@ -4,11 +4,14 @@
 Built-in value formatters and the ``format_value`` helper.
 
 Formatters are registered through the ``conda_formatters`` plugin hook.
-Built-ins shipped here: ``"size"``, ``"human_bytes"``, ``"utc"``, ``"local"``.
+Built-ins shipped here: ``"human_bytes"``, ``"utc"``, ``"local"``,
+``"mapping"``.
 
-Each formatter is a ``Callable[[object], str]`` registered as a
-:class:`~conda.plugins.types.CondaFormatter`.  The ``plugins`` list at the
-bottom of this module is consumed by
+Each formatter is a callable registered as a
+:class:`~conda.plugins.types.CondaFormatter`.  Simple formatters take a
+single value argument; formatters that accept extra parameters (like
+``mapping``) take ``(value, *args)``.  The ``plugins`` list at the bottom
+of this module is consumed by
 :func:`~conda.plugins.manager.get_plugin_manager` just like
 ``health_checks.plugins``.
 """
@@ -29,21 +32,6 @@ if TYPE_CHECKING:
 # ---------------------------------------------------------------------------
 # Built-in formatter callables
 # ---------------------------------------------------------------------------
-
-_SIZE_UNITS = ("B", "KiB", "MiB", "GiB", "TiB")
-
-
-def _fmt_size(value: object) -> str:
-    """Auto-select the best binary unit for a byte count."""
-    n = int(value)  # type: ignore[arg-type]
-    for unit in _SIZE_UNITS[:-1]:
-        if abs(n) < 1024:
-            if unit == "B":
-                return f"{n} B"
-            return f"{n:.1f} {unit}"
-        n /= 1024
-    # TiB (largest unit)
-    return f"{n:.1f} TiB"
 
 
 def _fmt_human_bytes(value: object) -> str:
@@ -68,6 +56,11 @@ def _fmt_local(value: object) -> str:
     return dt.astimezone().strftime("%Y-%m-%d %H:%M:%S")
 
 
+def _fmt_mapping(value: object, mapping: dict) -> str:
+    """Return the mapped string for *value*, or ``""`` when not in *mapping*."""
+    return str(mapping.get(value, ""))
+
+
 # ---------------------------------------------------------------------------
 # Plugin registrations
 # ---------------------------------------------------------------------------
@@ -76,10 +69,10 @@ def _fmt_local(value: object) -> str:
 class _BuiltinFormatters:
     @hookimpl
     def conda_formatters(self):
-        yield CondaFormatter(name="size", formatter=_fmt_size)
         yield CondaFormatter(name="human_bytes", formatter=_fmt_human_bytes)
         yield CondaFormatter(name="utc", formatter=_fmt_utc)
         yield CondaFormatter(name="local", formatter=_fmt_local)
+        yield CondaFormatter(name="mapping", formatter=_fmt_mapping)
 
 
 plugins = [_BuiltinFormatters()]
@@ -94,32 +87,43 @@ def get_formatters() -> dict[str, Any]:
     """
     Return the mapping of formatter name → callable from the plugin manager.
 
-    This thin wrapper lets Task 6 patch ``formatters.get_formatters`` in tests
-    without touching the plugin manager.  A cache on the manager itself would
-    be the right home if profiling ever shows this lookup is a hot path.
+    This thin wrapper lets tests patch ``formatters.get_formatters`` without
+    touching the plugin manager.  A cache on the manager itself would be the
+    right home if profiling ever shows this lookup is a hot path.
     """
     from ...base.context import context
 
     return context.plugin_manager.get_formatters()
 
 
-def format_value(value: Any, name: str | None) -> str:
+def format_value(value: Any, spec: str | tuple | None) -> str:
     """
-    Format *value* using the named formatter, with safe fallbacks.
+    Format *value* using the given formatter spec, with safe fallbacks.
 
     - Returns ``""`` when *value* is ``None``.
-    - Returns ``str(value)`` when *name* is ``None`` or not registered.
-    - Otherwise delegates to the matching :class:`~conda.plugins.types.CondaFormatter`.
+    - Returns ``str(value)`` when *spec* is ``None`` or the named formatter
+      is not registered.
+    - When *spec* is a string, looks up the formatter by name and calls
+      ``fmt(value)``.
+    - When *spec* is a tuple ``(name, *args)``, looks up the formatter by
+      name and calls ``fmt(value, *args)``.
 
-    Lookup is case-insensitive: ``"Size"`` finds the ``"size"`` formatter,
+    Name lookup is case-insensitive: ``"HumanBytes"`` finds ``"human_bytes"``,
     consistent with how :class:`~conda.plugins.types.CondaPlugin` normalises
     names to lowercase on creation.
     """
     if value is None:
         return ""
-    if name is None:
+    if spec is None:
         return str(value)
+    if isinstance(spec, tuple):
+        if not spec:
+            return str(value)
+        name, *args = spec
+    else:
+        name = spec
+        args = []
     fmt = get_formatters().get(name.lower())
     if fmt is None:
         return str(value)
-    return fmt(value)
+    return fmt(value, *args)

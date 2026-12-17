@@ -201,17 +201,67 @@ class ConsoleReporterRenderer(ReporterRendererBase):
         from .events import StructuredDataEvent
 
         if isinstance(event, StructuredDataEvent):
-            sys.stdout.write(self.envs_list(event))
+            sys.stdout.write(self.structured_data(event))
+
+    def structured_data(self, data) -> str:
+        """Generic tabular renderer driven entirely by the event's payload/fields/formats/header.
+
+        No field names are special-cased here: active/frozen/size/prefix are
+        all rendered through :func:`~.formatters.format_value` using whatever
+        spec ``data.formats`` provides.  The caller (e.g.
+        :meth:`~conda.cli.main_info.InfoRenderer._envs_component`) is
+        responsible for supplying appropriate format specs.
+
+        Layout:
+        - Each column is padded to the maximum cell width in that column
+          (minimum width 1).  The first column has a minimum width of 20.
+        - The last column is never padded (left-aligned, raw value).
+        - Columns are space-joined; ``data.header`` lines precede the rows.
+        - Output is wrapped in a leading ``"\\n"`` and a trailing ``"\\n\\n"``.
+        """
+        from .formatters import format_value
+
+        # Build cell values for all rows
+        rows_cells: list[list[str]] = []
+        for key, row in data.payload.items():
+            cells = []
+            for field_name in data.fields:
+                value = key if field_name == "key" else row.get(field_name)
+                cells.append(format_value(value, data.formats.get(field_name)))
+            rows_cells.append(cells)
+
+        lines = list(data.header)
+
+        if rows_cells:
+            n_cols = len(data.fields)
+            col_widths = []
+            for c in range(n_cols):
+                min_w = 20 if c == 0 else 1
+                w = max(min_w, max(len(cells[c]) for cells in rows_cells))
+                col_widths.append(w)
+
+            for cells in rows_cells:
+                padded = []
+                for c, cell in enumerate(cells):
+                    if c < n_cols - 1:
+                        padded.append(cell.ljust(col_widths[c]))
+                    else:
+                        padded.append(cell)
+                lines.append(" ".join(padded))
+
+        return "\n" + "\n".join(lines) + "\n\n"
 
     @staticmethod
     def envs_list(data, **kwargs) -> str:
-        """Render the environments list.
+        """Render an iterable of prefix path strings or PrefixData instances.
 
-        Accepts either a :class:`~conda.plugins.reporter_backends.events.StructuredDataEvent`
-        (new path, engine-free) or an iterable of path strings (legacy path for callers
-        that have not migrated to the event-dispatch API).
+        This is the legacy rendering path for callers that pass prefix paths
+        directly (e.g. ``conda info --envs`` tests) and for third-party
+        reporter backends that only implement ``envs_list``.  It does not
+        accept a :class:`~conda.plugins.reporter_backends.events.StructuredDataEvent`;
+        use :meth:`structured_data` for that.
         """
-        from .events import StructuredDataEvent
+        from ...core.prefix_data import PrefixData
 
         output = [
             "# conda environments:",
@@ -220,43 +270,14 @@ class ConsoleReporterRenderer(ReporterRendererBase):
             "# + -> frozen",
         ]
 
-        if isinstance(data, StructuredDataEvent):
-            from .formatters import format_value
-
-            for row in data.payload:
-                parts = []
-                for field in data.fields:
-                    if field == "name":
-                        parts.append(f"{row.get('name', ''):20}")
-                    elif field == "active":
-                        parts.append("*" if row.get("active") else " ")
-                    elif field == "frozen":
-                        parts.append("+" if row.get("frozen") else " ")
-                    elif field == "size":
-                        size_str = format_value(
-                            row.get("size"), data.formats.get("size")
-                        )
-                        parts.append(f"{size_str:>10}")
-                    else:
-                        parts.append(
-                            format_value(row.get(field), data.formats.get(field))
-                        )
-                output.append(" ".join(parts))
-        else:
-            # Legacy path: iterable of prefix path strings or PrefixData instances.
-            # Uses PrefixData so that name, active, and frozen match the data that
-            # _info_dict_envs_details pre-computes for the event path; keeping both
-            # paths aligned means test_info_envs continues to pass unchanged.
-            from ...core.prefix_data import PrefixData
-
-            for env_prefix in data:
-                if not isinstance(env_prefix, PrefixData):
-                    env_prefix = PrefixData(env_prefix)
-                active = "*" if env_prefix.is_active else " "
-                frozen = "+" if env_prefix.is_frozen() else " "
-                output.append(
-                    f"{env_prefix.name:20} {active} {frozen} {env_prefix.prefix_path}"
-                )
+        for env_prefix in data:
+            if not isinstance(env_prefix, PrefixData):
+                env_prefix = PrefixData(env_prefix)
+            active = "*" if env_prefix.is_active else " "
+            frozen = "+" if env_prefix.is_frozen() else " "
+            output.append(
+                f"{env_prefix.name:20} {active} {frozen} {env_prefix.prefix_path}"
+            )
 
         # leading and trailing newlines
         return "\n" + "\n".join(output) + "\n\n"

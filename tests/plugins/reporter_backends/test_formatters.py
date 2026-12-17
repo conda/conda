@@ -10,17 +10,14 @@ def test_unknown_name_falls_back_to_str():
 
 
 def test_none_renders_empty():
-    assert format_value(None, "size") == ""
+    # None value always returns "" regardless of formatter
+    assert format_value(None, "human_bytes") == ""
+    assert format_value(None, None) == ""
+    assert format_value(None, ("mapping", {True: "*"})) == ""
 
 
 def test_none_name_returns_str():
     assert format_value(1234, None) == "1234"
-
-
-def test_size_formatter():
-    assert format_value(2794192896, "size") == "2.6 GiB"
-    assert format_value(1536, "size") == "1.5 KiB"
-    assert format_value(512, "size") == "512 B"
 
 
 def test_human_bytes_formatter():
@@ -43,3 +40,35 @@ def test_local_formatter_accepts_iso_and_epoch():
     )
     assert format_value("2026-12-17T06:52:37+00:00", "local") == expected
     assert format_value(1797490357, "local") == expected
+
+
+def test_mapping_formatter_hit():
+    """mapping formatter returns the mapped value when key is present."""
+    assert format_value(True, ("mapping", {True: "*"})) == "*"
+    assert format_value(True, ("mapping", {True: "+"})) == "+"
+
+
+def test_mapping_formatter_miss_returns_blank():
+    """mapping formatter returns '' when value is not in the mapping."""
+    assert format_value(False, ("mapping", {True: "*"})) == ""
+    assert format_value(0, ("mapping", {True: "*"})) == ""
+
+
+def test_mapping_formatter_via_string_name():
+    """The 'mapping' formatter is accessible by name with extra args via tuple spec."""
+    # Same as above but validates the name-based lookup path
+    assert format_value(True, ("mapping", {True: "active!"})) == "active!"
+
+
+def test_tuple_spec_through_format_value():
+    """Tuple spec unpacks to (name, *args) and calls fmt(value, *args)."""
+    # Use the mapping formatter as a concrete example
+    result = format_value("x", ("mapping", {"x": "found", "y": "other"}))
+    assert result == "found"
+
+    result = format_value("z", ("mapping", {"x": "found", "y": "other"}))
+    assert result == ""
+
+
+def test_empty_tuple_spec_falls_back_to_str():
+    assert format_value(42, ()) == "42"

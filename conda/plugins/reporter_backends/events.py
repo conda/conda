@@ -9,7 +9,7 @@ forwarded across process boundaries without carrying callables.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 
 @dataclass(frozen=True)
@@ -22,16 +22,33 @@ class StructuredDataEvent(Event):
     """
     A tabular-data event that any command producing rows can send.
 
-    ``payload`` carries the full data; ``fields`` selects which keys to
-    display and in what order; ``formats`` maps field names to formatter
-    names (strings, never callables, so the event stays picklable).
+    ``payload`` is a mapping of row key → row attribute dict; ``fields``
+    selects which keys to display and in what order; ``formats`` maps field
+    names to formatter specs (strings or picklable tuples, never callables);
+    ``header`` carries optional header lines printed above the data rows.
+
+    The reserved field name ``"key"`` renders the mapping key for each row
+    (e.g. the environment prefix path) without requiring a matching key in
+    the row dict.
     """
 
-    payload: list[dict]
-    """One dict per row; each dict maps field name to a plain value."""
+    payload: dict[str, dict]
+    """Mapping of row key (e.g. env prefix path) → row attribute dict."""
 
     fields: list[str]
-    """Which payload keys to display, in display order (may be a subset)."""
+    """Which fields to display, in display order.  ``"key"`` is a reserved
+    pseudo-field that renders the mapping key rather than a row attribute."""
 
-    formats: dict[str, str]
-    """Field name -> formatter name (representation hints for renderers)."""
+    formats: dict[str, str | tuple]
+    """Field name → formatter spec.
+
+    A plain string names a registered formatter (e.g. ``"human_bytes"``).
+    A tuple ``(formatter_name, *args)`` names a formatter with extra
+    positional arguments passed through on each call, e.g.
+    ``("mapping", {True: "*"})`` uses the built-in ``mapping`` formatter
+    with that dict.  Tuples and plain dicts are picklable, so the event
+    remains safe to forward across process boundaries.
+    """
+
+    header: tuple[str, ...] = field(default_factory=tuple)
+    """Optional header lines printed above the data rows."""

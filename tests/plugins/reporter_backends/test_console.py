@@ -367,17 +367,19 @@ def test_console_renders_envs_list_event_without_engine_calls(mocker, capsys):
     )
     renderer = ConsoleReporterRenderer()
     event = StructuredDataEvent(
-        payload=[
-            {
+        payload={
+            "/tmp/envs": {
                 "name": "envs",
-                "prefix": "/tmp/envs",
                 "active": True,
                 "frozen": False,
                 "size": 2794192896,
             }
-        ],
-        fields=["name", "active", "size", "prefix"],
-        formats={"size": "human_bytes"},
+        },
+        fields=["name", "active", "size", "key"],
+        formats={
+            "active": ("mapping", {True: "*"}),
+            "size": "human_bytes",
+        },
     )
     renderer.handle(event)
     out = capsys.readouterr().out
@@ -393,8 +395,8 @@ def test_console_renders_none_plugin_field_as_empty_cell(mocker, capsys):
         "conda.plugins.reporter_backends.console.context", new=SimpleNamespace()
     )
     event = StructuredDataEvent(
-        payload=[{"name": "envs", "prefix": "/tmp/envs", "cve": None}],
-        fields=["name", "cve", "prefix"],
+        payload={"/tmp/envs": {"name": "envs", "cve": None}},
+        fields=["name", "cve", "key"],
         formats={},
     )
     ConsoleReporterRenderer().handle(event)
@@ -416,8 +418,8 @@ def test_console_applies_formatter_to_plugin_field(mocker, capsys):
         formatters, "get_formatters", return_value={"cve-tag": lambda v: f"CVE-{v}"}
     )
     event = StructuredDataEvent(
-        payload=[{"name": "envs", "prefix": "/tmp/envs", "cve": 3}],
-        fields=["name", "cve", "prefix"],
+        payload={"/tmp/envs": {"name": "envs", "cve": 3}},
+        fields=["name", "cve", "key"],
         formats={"cve": "cve-tag"},
     )
     ConsoleReporterRenderer().handle(event)
@@ -427,3 +429,33 @@ def test_console_applies_formatter_to_plugin_field(mocker, capsys):
         if line and not line.startswith("#")
     ]
     assert row.split() == ["envs", "CVE-3", "/tmp/envs"]
+
+
+def test_console_structured_data_mapping_formatter(mocker, capsys):
+    """frozen field with tuple (mapping, ...) spec renders symbol or blank."""
+    from conda.plugins.reporter_backends.events import StructuredDataEvent
+
+    mocker.patch(
+        "conda.plugins.reporter_backends.console.context", new=SimpleNamespace()
+    )
+    event = StructuredDataEvent(
+        payload={
+            "/envs/frozen": {"name": "frozen", "frozen": True},
+            "/envs/normal": {"name": "normal", "frozen": False},
+        },
+        fields=["name", "frozen", "key"],
+        formats={"frozen": ("mapping", {True: "\u2744\ufe0f"})},
+    )
+    ConsoleReporterRenderer().handle(event)
+    out = capsys.readouterr().out
+    data_lines = [ln for ln in out.splitlines() if ln and not ln.startswith("#")]
+    assert len(data_lines) == 2
+    frozen_line = next(
+        ln for ln in data_lines if "frozen" in ln and "/envs/frozen" in ln
+    )
+    normal_line = next(
+        ln for ln in data_lines if "normal" in ln and "/envs/normal" in ln
+    )
+    assert "\u2744\ufe0f" in frozen_line
+    # False is not in the mapping dict, so the cell is "" → padded to " "
+    assert "\u2744\ufe0f" not in normal_line
