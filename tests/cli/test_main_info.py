@@ -403,3 +403,41 @@ def test_compute_prefix_size_empty_env(tmp_env: TmpEnvFixture):
 def test_info_size_without_envs(conda_cli: CondaCLIFixture):
     with pytest.raises(ArgumentError, match="--size can only be used with --envs"):
         conda_cli("info", "--size")
+
+
+def test_contributed_field_lands_in_env_list_event_payload(mocker):
+    from conda.base.context import context
+    from conda.cli.main_info import InfoRenderer
+    from conda.plugins.types import CondaEnvsListField
+
+    field = CondaEnvsListField(name="sigstore", action=lambda prefix, row: "ok")
+    mocker.patch.object(
+        context.plugin_manager, "get_envs_list_fields", return_value=(field,)
+    )
+    captured = []
+    mocker.patch(
+        "conda.cli.main_info.get_reporter",
+        return_value=mocker.Mock(send=captured.append),
+    )
+    InfoRenderer(context, show_size=False).render(["envs"])
+    assert captured and all("sigstore" in row for row in captured[0].payload)
+
+
+def test_contributed_field_raising_action_yields_none(mocker):
+    from conda.base.context import context
+    from conda.cli.main_info import InfoRenderer
+    from conda.plugins.types import CondaEnvsListField
+
+    def boom(prefix, row):
+        raise RuntimeError("fail")
+
+    field = CondaEnvsListField(name="cve", action=boom)
+    mocker.patch.object(
+        context.plugin_manager, "get_envs_list_fields", return_value=(field,)
+    )
+    renderer = InfoRenderer(context, show_size=False)
+    details = renderer._info_dict_envs_details
+    assert details
+    for row in details.values():
+        assert "cve" in row
+        assert row["cve"] is None

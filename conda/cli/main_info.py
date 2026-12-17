@@ -490,6 +490,7 @@ class InfoRenderer:
     def _info_dict_envs_details(self) -> dict[str, dict[str, str | bool | None | int]]:
         from ..core.prefix_data import PrefixData
 
+        fields = self._context.plugin_manager.get_envs_list_fields()
         result = {}
         for prefix in self._info_dict_envs:
             prefix_data = PrefixData(prefix)
@@ -499,7 +500,7 @@ class InfoRenderer:
                 last_modified = last_modified.isoformat()
             if last_activated := prefix_data.last_activated:
                 last_activated = last_activated.isoformat()
-            result[prefix] = {
+            row: dict[str, Any] = {
                 "name": prefix_data.name,
                 "created": created,
                 "last_modified": last_modified,
@@ -510,7 +511,13 @@ class InfoRenderer:
                 "writable": prefix_data.is_writable,
             }
             if self._show_size:
-                result[prefix]["size"] = prefix_data.size()
+                row["size"] = prefix_data.size()
+            for field in fields:
+                try:
+                    row[field.name] = field.action(prefix, row)
+                except Exception:
+                    row[field.name] = None
+            result[prefix] = row
         return result
 
     def render(self, components: Iterable[InfoComponents]):
