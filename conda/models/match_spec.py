@@ -1486,11 +1486,13 @@ class UrlMatch(ExactStrMatch):
     written by conda 26.11.0) or a user and password.
     """
 
-    __slots__ = ("_credential_free",)
+    __slots__ = ("_credential_free", "_basename")
 
     def __init__(self, value):
         super().__init__(value)
         self._credential_free = _URL_CREDENTIALS_RE.sub("", self._raw_value)
+        # credentials never appear in the filename, so skip the regex when it differs
+        self._basename = self._raw_value[self._raw_value.rfind("/") :]
 
     def match(self, other):
         try:
@@ -1498,7 +1500,8 @@ class UrlMatch(ExactStrMatch):
         except AttributeError:
             _other_val = str(other)
         return self._raw_value == _other_val or (
-            self._credential_free == _URL_CREDENTIALS_RE.sub("", _other_val)
+            _other_val.endswith(self._basename)
+            and self._credential_free == _URL_CREDENTIALS_RE.sub("", _other_val)
         )
 
 
