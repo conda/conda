@@ -108,8 +108,13 @@ _CEP26_NAME_RE: re.Pattern[str] = re.compile(
 _CEP26_VIRTUAL_NAME_RE: re.Pattern[str] = re.compile(
     r"^__[a-z0-9][._-]?([a-z0-9]+(\.|-|_|$))*$"
 )
-# user:password@ after the scheme, or an anaconda.org /t/<token> path segment
-_URL_CREDENTIALS_RE: re.Pattern[str] = re.compile(r"(?<=://)[^/@]*@|/t/[^/]+(?=/)")
+_URL_CREDENTIALS_RE: re.Pattern[str] = re.compile(
+    r"""
+    (?<=://)[^/@]*@     # user:password@ right after the scheme
+    | /t/[^/]+(?=/)     # anaconda.org /t/<token> path segment
+    """,
+    re.VERBOSE,
+)
 _VERSION_BUILD_RE: re.Pattern[str] = re.compile(
     r"""
     ((?:.+?)[^><!,|]?)      # version (non-greedy, not ending in operator)
