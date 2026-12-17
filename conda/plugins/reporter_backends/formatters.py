@@ -4,8 +4,7 @@
 Built-in value formatters and the ``format_value`` helper.
 
 Formatters are registered through the ``conda_formatters`` plugin hook.
-Built-ins shipped here: ``"B"``, ``"KiB"``, ``"MiB"``, ``"GiB"``,
-``"utc"``, ``"local"``.
+Built-ins shipped here: ``"size"``, ``"utc"``, ``"local"``.
 
 Each formatter is a ``Callable[[object], str]`` registered as a
 :class:`~conda.plugins.types.CondaFormatter`.  The ``plugins`` list at the
@@ -30,21 +29,20 @@ if TYPE_CHECKING:
 # Built-in formatter callables
 # ---------------------------------------------------------------------------
 
-
-def _fmt_bytes(value: object) -> str:
-    return f"{int(value)} B"  # type: ignore[arg-type]
+_SIZE_UNITS = ("B", "KiB", "MiB", "GiB", "TiB")
 
 
-def _fmt_kib(value: object) -> str:
-    return f"{int(value) / 1024:.1f} KiB"  # type: ignore[arg-type]
-
-
-def _fmt_mib(value: object) -> str:
-    return f"{int(value) / (1024**2):.1f} MiB"  # type: ignore[arg-type]
-
-
-def _fmt_gib(value: object) -> str:
-    return f"{int(value) / (1024**3):.1f} GiB"  # type: ignore[arg-type]
+def _fmt_size(value: object) -> str:
+    """Auto-select the best binary unit for a byte count."""
+    n = int(value)  # type: ignore[arg-type]
+    for unit in _SIZE_UNITS[:-1]:
+        if abs(n) < 1024:
+            if unit == "B":
+                return f"{n} B"
+            return f"{n:.1f} {unit}"
+        n /= 1024
+    # TiB (largest unit)
+    return f"{n:.1f} TiB"
 
 
 def _fmt_utc(value: object) -> str:
@@ -65,10 +63,7 @@ def _fmt_local(value: object) -> str:
 class _BuiltinFormatters:
     @hookimpl
     def conda_formatters(self):
-        yield CondaFormatter(name="B", formatter=_fmt_bytes)
-        yield CondaFormatter(name="KiB", formatter=_fmt_kib)
-        yield CondaFormatter(name="MiB", formatter=_fmt_mib)
-        yield CondaFormatter(name="GiB", formatter=_fmt_gib)
+        yield CondaFormatter(name="size", formatter=_fmt_size)
         yield CondaFormatter(name="utc", formatter=_fmt_utc)
         yield CondaFormatter(name="local", formatter=_fmt_local)
 
