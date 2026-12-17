@@ -28,7 +28,7 @@ from ..common.io import dashlist
 from ..common.iterators import groupby_to_dict as groupby
 from ..common.path import expand, strip_pkg_extension, url_to_path
 from ..common.serialize import yaml
-from ..common.url import is_url, path_to_url, unquote
+from ..common.url import is_url, path_to_url, remove_credentials, unquote
 from ..deprecations import deprecated
 from ..exceptions import InvalidMatchSpec, InvalidSpec
 from .channel import Channel
@@ -1476,6 +1476,29 @@ class ExactStrMatch(_StrMatchMixin, MatchInterface):
         return self._raw_value == _other_val
 
 
+class UrlMatch(ExactStrMatch):
+    """Match a package URL regardless of the credentials either side carries.
+
+    The package cache stores URLs without credentials, while a spec such as an
+    ``@EXPLICIT`` line may still carry a token or a user and password.
+    """
+
+    __slots__ = ("_credential_free",)
+
+    def __init__(self, value):
+        super().__init__(value)
+        self._credential_free = remove_credentials(self._raw_value)
+
+    def match(self, other):
+        try:
+            _other_val = other._raw_value
+        except AttributeError:
+            _other_val = str(other)
+        return self._raw_value == _other_val or (
+            self._credential_free == remove_credentials(_other_val)
+        )
+
+
 class ExactLowerStrMatch(ExactStrMatch):
     def __init__(self, value):
         super().__init__(value.lower())
@@ -1802,6 +1825,7 @@ _implementors = {
     "version": VersionSpec,
     "build": GlobStrMatch,
     "build_number": BuildNumberMatch,
+    "url": UrlMatch,
     "track_features": FeatureMatch,
     "features": FeatureMatch,
     "license": CaseInsensitiveStrMatch,
