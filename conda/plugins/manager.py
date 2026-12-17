@@ -80,6 +80,7 @@ if TYPE_CHECKING:
         CondaAuthHandler,
         CondaEnvironmentExporter,
         CondaEnvironmentSpecifier,
+        CondaEnvsListField,
         CondaExceptionObserver,
         CondaFormatter,
         CondaFormatterCallable,
@@ -514,6 +515,11 @@ class CondaPluginManager(pluggy.PluginManager):
     def get_hook_results(self, name: Literal["formatters"]) -> list[CondaFormatter]: ...
 
     @overload
+    def get_hook_results(
+        self, name: Literal["envs_list_fields"]
+    ) -> list[CondaEnvsListField]: ...
+
+    @overload
     def get_hook_results(self, name: Literal["pre_solves"]) -> list[CondaPreSolve]: ...
 
     @overload
@@ -913,6 +919,10 @@ class CondaPluginManager(pluggy.PluginManager):
     def get_formatters(self) -> dict[str, CondaFormatterCallable]:
         """Return a mapping of formatter name to formatter callable."""
         return {f.name: f.formatter for f in self.get_hook_results("formatters")}
+
+    def get_envs_list_fields(self) -> tuple[CondaEnvsListField, ...]:
+        """Return all registered envs list fields in sorted order."""
+        return tuple(self.get_hook_results("envs_list_fields"))
 
     def get_reporter_backends(self) -> tuple[CondaReporterBackend, ...]:
         return tuple(self.get_hook_results("reporter_backends"))

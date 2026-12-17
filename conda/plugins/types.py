@@ -439,6 +439,37 @@ class CondaFormatter(CondaPlugin):
 
 
 @dataclass
+class CondaEnvsListField(CondaPlugin):
+    """
+    Return type to use when defining a conda envs list field plugin hook.
+
+    Envs list fields extend the rows emitted by ``conda info --envs`` with
+    additional columns.  Each field's :attr:`action` is called once per
+    environment row and its return value is stored under :attr:`name`.
+
+    Example:
+
+        @plugins.hookimpl
+        def conda_envs_list_fields():
+            yield plugins.types.CondaEnvsListField(
+                name="size",
+                action=lambda prefix, row: row.get("size", 0),
+            )
+
+    For details on how this is used, see
+    :meth:`~conda.plugins.hookspec.CondaSpecs.conda_envs_list_fields`.
+
+    Args:
+        name: Field name (e.g., ``"size"``).  Used as the column key.
+        action: Callable ``(prefix: str, row: dict) -> Any`` that computes
+            the field value for a single environment row.
+    """
+
+    name: str
+    action: Callable[[str, dict], Any]
+
+
+@dataclass
 class CondaPreSolve(CondaPlugin):
     """
     Return type to use when defining a conda pre-solve plugin hook.

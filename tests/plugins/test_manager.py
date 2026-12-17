@@ -901,3 +901,25 @@ def test_formatters_hook_is_collected():
     pm.add_hookspecs(CondaSpecs)
     pm.register(_UpperPlugin())
     assert "upper" in pm.get_formatters()
+
+
+def test_envs_list_fields_hook_is_collected():
+    from conda import plugins
+    from conda.plugins.hookspec import CondaSpecs
+    from conda.plugins.manager import CondaPluginManager
+    from conda.plugins.types import CondaEnvsListField
+
+    class _SizeFieldPlugin:
+        @plugins.hookimpl
+        def conda_envs_list_fields(self):
+            yield CondaEnvsListField(
+                name="size",
+                action=lambda prefix, row: row.get("size", 0),
+            )
+
+    pm = CondaPluginManager()
+    pm.add_hookspecs(CondaSpecs)
+    pm.register(_SizeFieldPlugin())
+    fields = pm.get_envs_list_fields()
+    assert len(fields) == 1
+    assert fields[0].name == "size"

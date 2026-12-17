@@ -24,6 +24,7 @@ if TYPE_CHECKING:
         CondaAuthHandler,
         CondaEnvironmentExporter,
         CondaEnvironmentSpecifier,
+        CondaEnvsListField,
         CondaErrorHint,
         CondaExceptionObserver,
         CondaFormatter,
@@ -354,6 +355,33 @@ class CondaSpecs:
 
         Returns:
             An iterable of formatter entries.
+        """
+        yield from ()
+
+    @_hookspec
+    def conda_envs_list_fields(self) -> Iterable[CondaEnvsListField]:
+        """
+        Register additional fields for the ``conda info --envs`` environment list.
+
+        Each field's :attr:`~conda.plugins.types.CondaEnvsListField.action` is
+        called once per environment row to compute an extra column value.
+
+        Example:
+
+        .. code-block:: python
+
+            from conda import plugins
+
+
+            @plugins.hookimpl
+            def conda_envs_list_fields():
+                yield plugins.types.CondaEnvsListField(
+                    name="size",
+                    action=lambda prefix, row: row.get("size", 0),
+                )
+
+        Returns:
+            An iterable of envs list field entries.
         """
         yield from ()
 
