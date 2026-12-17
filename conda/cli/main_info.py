@@ -19,6 +19,8 @@ from textwrap import wrap
 from typing import TYPE_CHECKING, Literal
 
 from ..exceptions import ArgumentError
+from ..plugins.reporter_backends.events import StructuredDataEvent
+from ..reporters import get_reporter
 
 if TYPE_CHECKING:
     from argparse import ArgumentParser, Namespace, _SubParsersAction
@@ -554,7 +556,32 @@ class InfoRenderer:
                 "envs": self._info_dict_envs,
                 "envs_details": self._info_dict_envs_details,
             }
-        return self._info_dict_envs
+        # Non-JSON: dispatch a StructuredDataEvent so the renderer owns formatting.
+        # This path must not call PrefixData, context.active_prefix, paths_equal,
+        # or prefix.size(); all data is already in _info_dict_envs_details.
+        details = self._info_dict_envs_details
+        payload = []
+        for prefix, row in details.items():
+            entry = dict(row)
+            entry["prefix"] = prefix
+            if "size" in entry:
+                # Rename raw byte count to size_bytes; keeps "size" key out of
+                # the payload dict so the renderer's field-dispatch handles it.
+                entry["size_bytes"] = entry.pop("size")
+            payload.append(entry)
+
+        fields = ["name", "active", "frozen", "prefix"]
+        formats: dict[str, str] = {}
+        if self._show_size:
+            # Insert "size" column before "prefix"; use human_bytes to preserve
+            # the SI-unit format (KB/MB/GB) that existing tests expect.
+            fields = ["name", "active", "frozen", "size", "prefix"]
+            formats = {"size": "human_bytes"}
+
+        get_reporter().send(
+            StructuredDataEvent(payload=payload, fields=fields, formats=formats)
+        )
+        return None  # falsy: render() skips the render(data, style=…) call
 
     def _system_component(self) -> str:
 

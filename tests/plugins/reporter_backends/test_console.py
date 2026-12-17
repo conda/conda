@@ -350,3 +350,37 @@ def test_spinner_tty_returns_animated_spinner(monkeypatch):
     renderer = ConsoleReporterRenderer()
     spinner = renderer.spinner("test")
     assert isinstance(spinner, Spinner)
+
+
+def test_console_renders_envs_list_event_without_engine_calls(mocker, capsys):
+    """
+    ConsoleReporterRenderer.handle must render a StructuredDataEvent without
+    touching any engine attributes (active_prefix, envs_dirs, PrefixData, etc.).
+    Patching console.context with a bare SimpleNamespace ensures any accidental
+    attribute access raises AttributeError, proving the new path is engine-free.
+    """
+    from conda.plugins.reporter_backends.events import StructuredDataEvent
+
+    mocker.patch(
+        "conda.plugins.reporter_backends.console.context",
+        new=SimpleNamespace(),  # any engine lookup now fails
+    )
+    renderer = ConsoleReporterRenderer()
+    event = StructuredDataEvent(
+        payload=[
+            {
+                "name": "envs",
+                "prefix": "/tmp/envs",
+                "active": True,
+                "frozen": False,
+                "size_bytes": 2794192896,
+            }
+        ],
+        fields=["name", "active", "size", "prefix"],
+        formats={"size": "human_bytes"},
+    )
+    renderer.handle(event)
+    out = capsys.readouterr().out
+    assert "envs" in out
+    assert "*" in out
+    assert "2.60 GB" in out

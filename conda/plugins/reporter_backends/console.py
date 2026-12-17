@@ -20,11 +20,8 @@ from ...base.constants import (
 )
 from ...base.context import context
 from ...common.io import swallow_broken_pipe
-from ...common.path import paths_equal
 from ...common.terminal import is_tty, term_dumb
-from ...core.prefix_data import PrefixData
 from ...exceptions import CondaError
-from ...utils import human_bytes
 from .. import hookimpl
 from ..types import (
     CondaReporterBackend,
@@ -34,10 +31,7 @@ from ..types import (
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable
     from typing import Any
-
-    from ...common.path import PathType
 
 
 class QuietProgressBar(ProgressBarBase):
@@ -202,9 +196,22 @@ class ConsoleReporterRenderer(ReporterRendererBase):
         # leading and trailing newlines
         return "\n" + "\n".join(table_parts) + "\n\n"
 
+    def handle(self, event) -> None:
+        """Render a StructuredDataEvent to stdout without engine calls."""
+        from .events import StructuredDataEvent
+
+        if isinstance(event, StructuredDataEvent):
+            sys.stdout.write(self.envs_list(event))
+
     @staticmethod
-    def envs_list(prefixes: Iterable[PathType | PrefixData], **kwargs) -> str:
-        show_size = kwargs.get("show_size", False)
+    def envs_list(data, **kwargs) -> str:
+        """Render the environments list.
+
+        Accepts either a :class:`~conda.plugins.reporter_backends.events.StructuredDataEvent`
+        (new path, engine-free) or an iterable of path strings (legacy path for callers
+        that have not migrated to the event-dispatch API).
+        """
+        from .events import StructuredDataEvent
 
         output = [
             "# conda environments:",
@@ -213,24 +220,41 @@ class ConsoleReporterRenderer(ReporterRendererBase):
             "# + -> frozen",
         ]
 
-        def disp_env(prefix: PrefixData) -> str:
-            active = (
-                "*"
-                if context.active_prefix
-                and paths_equal(prefix.prefix_path, context.active_prefix)
-                else " "
-            )
-            frozen = "+" if prefix.is_frozen() else " "
-            if show_size:
-                size_str = human_bytes(prefix.size())
-                return f"{prefix.name:20} {active} {frozen} {size_str:>10} {prefix.prefix_path}"
-            else:
-                return f"{prefix.name:20} {active} {frozen} {prefix.prefix_path}"
+        if isinstance(data, StructuredDataEvent):
+            from .formatters import format_value
 
-        for env_prefix in prefixes:
-            if not isinstance(env_prefix, PrefixData):
-                env_prefix = PrefixData(env_prefix)
-            output.append(disp_env(env_prefix))
+            for row in data.payload:
+                parts = []
+                for field in data.fields:
+                    if field == "name":
+                        parts.append(f"{row.get('name', ''):20}")
+                    elif field == "active":
+                        parts.append("*" if row.get("active") else " ")
+                    elif field == "frozen":
+                        parts.append("+" if row.get("frozen") else " ")
+                    elif field == "size":
+                        size_str = format_value(
+                            row.get("size_bytes"), data.formats.get("size")
+                        )
+                        parts.append(f"{size_str:>10}")
+                    else:
+                        parts.append(str(row.get(field, "")))
+                output.append(" ".join(parts))
+        else:
+            # Legacy path: iterable of prefix path strings or PrefixData instances.
+            # Uses PrefixData so that name, active, and frozen match the data that
+            # _info_dict_envs_details pre-computes for the event path; keeping both
+            # paths aligned means test_info_envs continues to pass unchanged.
+            from ...core.prefix_data import PrefixData
+
+            for env_prefix in data:
+                if not isinstance(env_prefix, PrefixData):
+                    env_prefix = PrefixData(env_prefix)
+                active = "*" if env_prefix.is_active else " "
+                frozen = "+" if env_prefix.is_frozen() else " "
+                output.append(
+                    f"{env_prefix.name:20} {active} {frozen} {env_prefix.prefix_path}"
+                )
 
         # leading and trailing newlines
         return "\n" + "\n".join(output) + "\n\n"
