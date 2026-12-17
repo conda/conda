@@ -40,6 +40,7 @@ if TYPE_CHECKING:
     from ..models.environment import Environment
     from ..models.match_spec import MatchSpec
     from ..models.records import PrefixRecord
+    from .reporter_backends.events import Event
 
     CondaPrefixDataLoaderCallable: TypeAlias = Callable[
         [PathType, dict[str, PrefixRecord]],
@@ -553,6 +554,15 @@ class ReporterRendererBase(ABC):
     ) -> str:
         """
         Allows for defining an implementation of a "yes/no" confirmation function
+        """
+
+    def handle(self, event: Event) -> None:
+        """
+        Handle a structured reporter event.
+
+        The default implementation ignores the event so existing renderers
+        keep working without modification.  Override in a subclass to act
+        on specific event types.
         """
 
 
