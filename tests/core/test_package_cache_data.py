@@ -28,9 +28,11 @@ from conda.core.package_cache_data import (
 )
 from conda.core.path_actions import CacheUrlAction
 from conda.core.subdir_data import SubdirData
+from conda.gateways.connection.session import CondaSession, get_session
 from conda.gateways.disk.create import copy
 from conda.gateways.disk.permissions import make_read_only
 from conda.gateways.disk.read import isfile, listdir, yield_lines
+from conda.misc import get_package_records_from_explicit
 from conda.models.channel import Channel
 from conda.models.enums import LinkType
 from conda.models.match_spec import MatchSpec
@@ -1175,3 +1177,36 @@ def test_no_auth_dumped(tmp_path: Path, remove_auth: bool):
         assert "user:password@conda.anaconda.org" not in json_content
     else:
         assert "user:password@conda.anaconda.org" in json_content
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize(
+    "credentials",
+    [
+        pytest.param(f"{AUTH_USER}:{AUTH_PASSWORD}@", id="basic-auth"),
+        pytest.param(f"t/{AUTH_TOKEN}/", id="token"),
+    ],
+)
+@pytest.mark.usefixtures("clear_cache", "clear_conda_session_cache")
+def test_explicit_url_with_credentials_uses_cache_offline(
+    tmp_pkgs_dir: Path,
+    auth_channel_server: str,
+    credentials: str,
+    monkeypatch: MonkeyPatch,
+):
+    """An @EXPLICIT URL with credentials finds its cached package offline (#17105)."""
+    if credentials.startswith("t/"):
+        channel_url = f"http://{auth_channel_server}/{credentials}{subdir}"
+    else:
+        channel_url = f"http://{credentials}{auth_channel_server}/{subdir}"
+    explicit_url = f"{channel_url}/{zlib_conda_fn}"
+    get_package_records_from_explicit([explicit_url])
+
+    monkeypatch.setenv("CONDA_OFFLINE", "true")
+    reset_context()
+    # drop the online session cached by the first fetch
+    get_session.cache_clear()
+    CondaSession.cache_clear()
+    PackageCacheData._cache_.clear()
+    (record,) = get_package_records_from_explicit([explicit_url])
+    assert record.fn == zlib_conda_fn
