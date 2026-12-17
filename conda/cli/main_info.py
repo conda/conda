@@ -582,12 +582,11 @@ class InfoRenderer:
             *(f.name for f in self._context.plugin_manager.get_envs_list_fields()),
             "key",
         ]
-        formats: dict = {
+        formats = {
             "active": ("mapping", {True: "*"}),
             "frozen": ("mapping", {True: "+"}),
+            "size": "human_bytes",
         }
-        if self._show_size:
-            formats["size"] = "human_bytes"
         get_reporter().send(
             TextEvent(
                 text="\n# conda environments:\n#\n# * -> active\n# + -> frozen",
