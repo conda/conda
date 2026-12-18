@@ -713,7 +713,10 @@ def execute(args: Namespace, parser: ArgumentParser) -> int:
 
     from ..base.context import context
 
-    all_fields = bool(getattr(args, "all", False))
+    # `conda info --all` shows all sections and all fields; the
+    # `conda env list` alias maps its own `--all` to `all_fields` only, so
+    # it renders just the environments listing with every registered field.
+    all_fields = bool(getattr(args, "all", False) or getattr(args, "all_fields", False))
     requested = set(getattr(args, "fields", None) or ())
     if requested and not args.envs and not all_fields:
         raise ArgumentError(f"--{sorted(requested)[0]} can only be used with --envs")

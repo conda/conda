@@ -37,8 +37,9 @@ def configure_parser(sub_parsers: _SubParsersAction, **kwargs) -> ArgumentParser
     p.add_argument(
         "-a",
         "--all",
+        dest="all_fields",
         action="store_true",
-        help="Show all information.",
+        help="Include every registered field in the environments list.",
     )
 
     from ..base.context import context

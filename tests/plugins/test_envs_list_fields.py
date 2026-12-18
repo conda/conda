@@ -97,6 +97,20 @@ def test_lifecycle(conda_cli: CondaCLIFixture):
     assert all("size" in row for row in parsed["envs_details"].values())
 
 
+def test_env_list_alias_all_fields(conda_cli: CondaCLIFixture):
+    """
+    `conda env list --all` renders only the environments listing with every
+    registered field — no detail or system sections (unlike
+    `conda info --all`).  In a clean environment the only registered field
+    is `size`, so the output matches `conda env list --size`.
+    """
+    stdout_size, _, _ = conda_cli("env", "list", "--size")
+    stdout_all, stderr, err = conda_cli("env", "list", "--all")
+    assert not stderr
+    assert not err
+    assert stdout_all == stdout_size
+
+
 def test_parser_has_size_flag():
     """configure_parser generates --size from the always-registered size field."""
     import argparse
