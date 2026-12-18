@@ -884,3 +884,41 @@ def test_get_request_headers(plugin_manager: CondaPluginManager):
     """
     url = urlparse("https://example.com")
     assert plugin_manager.get_request_headers(host=url.netloc, path=url.path) == {}
+
+
+def test_formatters_hook_is_collected():
+    from conda import plugins
+    from conda.plugins.hookspec import CondaSpecs
+    from conda.plugins.manager import CondaPluginManager
+    from conda.plugins.types import CondaFormatter
+
+    class _UpperPlugin:
+        @plugins.hookimpl
+        def conda_formatters(self):
+            yield CondaFormatter(name="upper", formatter=lambda v: str(v).upper())
+
+    pm = CondaPluginManager()
+    pm.add_hookspecs(CondaSpecs)
+    pm.register(_UpperPlugin())
+    assert "upper" in pm.get_formatters()
+
+
+def test_envs_list_fields_hook_is_collected():
+    from conda import plugins
+    from conda.plugins.hookspec import CondaSpecs
+    from conda.plugins.manager import CondaPluginManager
+    from conda.plugins.types import CondaEnvsListField
+
+    class _SizeFieldPlugin:
+        @plugins.hookimpl
+        def conda_envs_list_fields(self):
+            yield CondaEnvsListField(
+                name="size",
+                action=lambda prefix, row: row.get("size", 0),
+            )
+
+    pm = CondaPluginManager()
+    pm.add_hookspecs(CondaSpecs)
+    pm.register(_SizeFieldPlugin())
+    fields = pm.get_envs_list_fields(True)
+    assert set(fields) == {"size"}

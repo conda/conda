@@ -24,8 +24,10 @@ if TYPE_CHECKING:
         CondaAuthHandler,
         CondaEnvironmentExporter,
         CondaEnvironmentSpecifier,
+        CondaEnvsListField,
         CondaErrorHint,
         CondaExceptionObserver,
+        CondaFormatter,
         CondaHealthCheck,
         CondaPackageExtractor,
         CondaPostCommand,
@@ -326,6 +328,60 @@ class CondaSpecs:
 
         Returns:
             An iterable of health check entries.
+        """
+        yield from ()
+
+    @_hookspec
+    def conda_formatters(self) -> Iterable[CondaFormatter]:
+        """
+        Register value formatters for structured output rendering.
+
+        Formatters convert raw values to human-readable strings.  They are
+        looked up by name when rendering a :class:`~conda.plugins.reporter_backends.events.StructuredDataEvent`.
+
+        Example:
+
+        .. code-block:: python
+
+            from conda import plugins
+
+
+            @plugins.hookimpl
+            def conda_formatters():
+                yield plugins.types.CondaFormatter(
+                    name="upper",
+                    formatter=lambda v: str(v).upper(),
+                )
+
+        Returns:
+            An iterable of formatter entries.
+        """
+        yield from ()
+
+    @_hookspec
+    def conda_envs_list_fields(self) -> Iterable[CondaEnvsListField]:
+        """
+        Register additional fields for the ``conda info --envs`` environment list.
+
+        Each field's :attr:`~conda.plugins.types.CondaEnvsListField.action` is
+        called once per environment row to compute an extra column value.
+
+        Example:
+
+        .. code-block:: python
+
+            from conda import plugins
+
+
+            @plugins.hookimpl
+            def conda_envs_list_fields():
+                yield plugins.types.CondaEnvsListField(
+                    name="sigstore",
+                    action=lambda prefix, row: "ok",
+                )
+
+        Returns:
+            An iterable of envs list field entries.
         """
         yield from ()
 

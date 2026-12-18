@@ -350,3 +350,122 @@ def test_spinner_tty_returns_animated_spinner(monkeypatch):
     renderer = ConsoleReporterRenderer()
     spinner = renderer.spinner("test")
     assert isinstance(spinner, Spinner)
+
+
+def test_console_renders_envs_list_event_without_engine_calls(mocker, capsys):
+    """
+    ConsoleReporterRenderer.handle must render a StructuredDataEvent without
+    touching any engine attributes (active_prefix, envs_dirs, PrefixData, etc.).
+    Patching console.context with a bare SimpleNamespace ensures any accidental
+    attribute access raises AttributeError, proving the new path is engine-free.
+    """
+    from conda.plugins.reporter_backends.events import StructuredDataEvent
+
+    mocker.patch(
+        "conda.plugins.reporter_backends.console.context",
+        new=SimpleNamespace(),  # any engine lookup now fails
+    )
+    renderer = ConsoleReporterRenderer()
+    event = StructuredDataEvent(
+        payload={
+            "/tmp/envs": {
+                "name": "envs",
+                "active": True,
+                "frozen": False,
+                "size": 2794192896,
+            }
+        },
+        fields=["name", "active", "size", "key"],
+        formats={
+            "active": ("mapping", {True: "*"}),
+            "size": "human_bytes",
+        },
+    )
+    renderer.handle(event)
+    out = capsys.readouterr().out
+    (row,) = [line for line in out.splitlines() if line and not line.startswith("#")]
+    assert row.split() == ["envs", "*", "2.60", "GB", "/tmp/envs"]
+
+
+def test_console_renders_none_plugin_field_as_empty_cell(mocker, capsys):
+    """A plugin field whose action raised (stored as None) renders empty."""
+    from conda.plugins.reporter_backends.events import StructuredDataEvent
+
+    mocker.patch(
+        "conda.plugins.reporter_backends.console.context", new=SimpleNamespace()
+    )
+    event = StructuredDataEvent(
+        payload={"/tmp/envs": {"name": "envs", "cve": None}},
+        fields=["name", "cve", "key"],
+        formats={},
+    )
+    ConsoleReporterRenderer().handle(event)
+    out = capsys.readouterr().out
+    assert "None" not in out
+    (row,) = [line for line in out.splitlines() if line and not line.startswith("#")]
+    assert row.split() == ["envs", "/tmp/envs"]
+
+
+def test_console_applies_formatter_to_plugin_field(mocker, capsys):
+    """``formats`` applies to plugin-contributed fields, not just ``size``."""
+    from conda.plugins.reporter_backends import formatters
+    from conda.plugins.reporter_backends.events import StructuredDataEvent
+
+    mocker.patch(
+        "conda.plugins.reporter_backends.console.context", new=SimpleNamespace()
+    )
+    mocker.patch.object(
+        formatters, "get_formatters", return_value={"cve-tag": lambda v: f"CVE-{v}"}
+    )
+    event = StructuredDataEvent(
+        payload={"/tmp/envs": {"name": "envs", "cve": 3}},
+        fields=["name", "cve", "key"],
+        formats={"cve": "cve-tag"},
+    )
+    ConsoleReporterRenderer().handle(event)
+    (row,) = [
+        line
+        for line in capsys.readouterr().out.splitlines()
+        if line and not line.startswith("#")
+    ]
+    assert row.split() == ["envs", "CVE-3", "/tmp/envs"]
+
+
+def test_console_structured_data_mapping_formatter(mocker, capsys):
+    """frozen field with tuple (mapping, ...) spec renders symbol or blank."""
+    from conda.plugins.reporter_backends.events import StructuredDataEvent
+
+    mocker.patch(
+        "conda.plugins.reporter_backends.console.context", new=SimpleNamespace()
+    )
+    event = StructuredDataEvent(
+        payload={
+            "/envs/frozen": {"name": "frozen", "frozen": True},
+            "/envs/normal": {"name": "normal", "frozen": False},
+        },
+        fields=["name", "frozen", "key"],
+        formats={"frozen": ("mapping", {True: "\u2744\ufe0f"})},
+    )
+    ConsoleReporterRenderer().handle(event)
+    out = capsys.readouterr().out
+    data_lines = [ln for ln in out.splitlines() if ln and not ln.startswith("#")]
+    assert len(data_lines) == 2
+    frozen_line = next(
+        ln for ln in data_lines if "frozen" in ln and "/envs/frozen" in ln
+    )
+    normal_line = next(
+        ln for ln in data_lines if "normal" in ln and "/envs/normal" in ln
+    )
+    assert "\u2744\ufe0f" in frozen_line
+    # False is not in the mapping dict, so the cell is "" → padded to " "
+    assert "\u2744\ufe0f" not in normal_line
+
+
+def test_handle_renders_text_event_to_stdout(capsys):
+    """handle() must write a TextEvent's text verbatim to stdout."""
+    from conda.plugins.reporter_backends.events import TextEvent
+
+    ev = TextEvent(text="\n# conda environments:\n#\n# * -> active\n# + -> frozen")
+    ConsoleReporterRenderer().handle(ev)
+    out = capsys.readouterr().out
+    assert out == "\n# conda environments:\n#\n# * -> active\n# + -> frozen"
