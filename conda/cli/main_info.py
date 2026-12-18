@@ -19,6 +19,7 @@ from textwrap import wrap
 from typing import TYPE_CHECKING, Literal
 
 from ..exceptions import ArgumentError
+from ..plugins import envs_list_fields
 from ..plugins.reporter_backends.events import StructuredDataEvent, TextEvent
 from ..reporters import get_reporter
 
@@ -461,9 +462,8 @@ class InfoRenderer:
     Provides a ``render`` method for rendering ``InfoComponents``
     """
 
-    def __init__(self, context: Context, show_size: bool = False):
+    def __init__(self, context: Context):
         self._context = context
-        self._show_size = show_size
         self._component_style_map = {
             "base": None,
             "channels": None,
@@ -510,8 +510,6 @@ class InfoRenderer:
                 "frozen": prefix_data.is_frozen(),
                 "writable": prefix_data.is_writable,
             }
-            if self._show_size:
-                row["size"] = prefix_data.size()
             for field in fields:
                 try:
                     row[field.name] = field.action(prefix, row)
@@ -537,10 +535,7 @@ class InfoRenderer:
             data = data_func()
 
             if data:
-                kwargs = {}
-                if component == "envs" and self._show_size:
-                    kwargs["show_size"] = True
-                render(data, style=style, **kwargs)
+                render(data, style=style)
 
     def _base_component(self) -> str | dict:
         if self._context.json:
@@ -573,12 +568,14 @@ class InfoRenderer:
         #
         # active/frozen use the "mapping" formatter so the generic renderer
         # needs no field-specific knowledge; "size" uses "human_bytes" to
-        # render SI-unit sizes (KB/MB/GB).
+        # render SI-unit sizes (KB/MB/GB) when the size plugin is registered.
+        # With no plugins registered the field list is exactly ["name",
+        # "active", "frozen", "key"]; --size contributes "size" as an ordinary
+        # (sorted-by-name) plugin field.
         fields = [
             "name",
             "active",
             "frozen",
-            *(["size"] if self._show_size else []),
             *(f.name for f in self._context.plugin_manager.get_envs_list_fields()),
             "key",
         ]
@@ -695,8 +692,16 @@ def execute(args: Namespace, parser: ArgumentParser) -> int:
         raise ArgumentError("--size can only be used with --envs")
 
     components = iter_info_components(args, context)
-    show_size = getattr(args, "size", False)
-    renderer = InfoRenderer(context, show_size=show_size)
-    renderer.render(components)
+
+    if getattr(args, "size", False):
+        for plugin in envs_list_fields.plugins:
+            context.plugin_manager.register(plugin)
+    try:
+        renderer = InfoRenderer(context)
+        renderer.render(components)
+    finally:
+        if getattr(args, "size", False):
+            for plugin in envs_list_fields.plugins:
+                context.plugin_manager.unregister(plugin)
 
     return 0

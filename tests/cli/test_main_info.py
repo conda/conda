@@ -420,7 +420,7 @@ def test_contributed_field_lands_in_env_list_event_payload(mocker):
         "conda.cli.main_info.get_reporter",
         return_value=mocker.Mock(send=captured.append),
     )
-    InfoRenderer(context, show_size=False).render(["envs"])
+    InfoRenderer(context).render(["envs"])
     sde = next(ev for ev in captured if isinstance(ev, StructuredDataEvent))
     assert all("sigstore" in row for row in sde.payload.values())
 
@@ -437,7 +437,7 @@ def test_contributed_field_raising_action_yields_none(mocker):
     mocker.patch.object(
         context.plugin_manager, "get_envs_list_fields", return_value=(field,)
     )
-    renderer = InfoRenderer(context, show_size=False)
+    renderer = InfoRenderer(context)
     details = renderer._info_dict_envs_details
     assert details
     for row in details.values():
