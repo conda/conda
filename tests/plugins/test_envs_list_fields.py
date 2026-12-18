@@ -50,13 +50,16 @@ def test_action(tmp_env: TmpEnvFixture):
 
 def test_lifecycle(conda_cli: CondaCLIFixture):
     """
-    `--size` renders sizes and the size field is no longer registered on the
-    global plugin manager afterwards. JSON `envs_details` gains `size` only
-    when `--size` is passed.
+    ``--size`` renders sizes. The size field is always registered (never torn down).
+    JSON ``envs_details`` gains ``size`` only when ``--size`` is passed.
     """
     import json
 
     from conda.base.context import context
+
+    # size field is always registered before the command
+    registered_names = {f.name for f in context.plugin_manager.get_envs_list_fields()}
+    assert "size" in registered_names
 
     stdout, stderr, err = conda_cli("info", "--envs", "--size")
     assert not err
@@ -70,9 +73,9 @@ def test_lifecycle(conda_cli: CondaCLIFixture):
     for line in non_comment:
         assert SIZE_PATTERN.search(line), f"Expected size in line: {line!r}"
 
-    # After execute() returns, the size field must be gone from the manager.
+    # size field is still registered after the command (always-on plugin)
     registered_names = {f.name for f in context.plugin_manager.get_envs_list_fields()}
-    assert "size" not in registered_names
+    assert "size" in registered_names
 
     # JSON: no size key without --size, size key with --size.
     stdout, stderr, err = conda_cli("info", "--envs", "--json")
@@ -85,3 +88,46 @@ def test_lifecycle(conda_cli: CondaCLIFixture):
     parsed = json.loads(stdout.strip())
     assert parsed["envs_details"]
     assert all("size" in row for row in parsed["envs_details"].values())
+
+
+def test_parser_has_size_flag():
+    """configure_parser generates --size from the always-registered size field."""
+    import argparse
+
+    from conda.cli.main_info import configure_parser
+
+    root = argparse.ArgumentParser()
+    sub = root.add_subparsers()
+    p = configure_parser(sub)
+    assert "--size" in p._option_string_actions
+
+
+def test_parser_generates_flags_for_dash_named_fields(mocker):
+    """
+    Fields with dashes in their names produce ``--<name>`` flags and are
+    requestable via argparse dest mangling (``-`` → ``_``).
+    """
+    import argparse
+
+    from conda.base.context import context
+    from conda.cli.main_info import configure_parser
+    from conda.plugins.types import CondaEnvsListField
+
+    mocker.patch.object(
+        context.plugin_manager,
+        "get_envs_list_fields",
+        return_value=(
+            CondaEnvsListField(name="size", action=lambda p, r: 0),
+            CondaEnvsListField(name="cve-tag", action=lambda p, r: None),
+        ),
+    )
+    root = argparse.ArgumentParser()
+    sub = root.add_subparsers()
+    p = configure_parser(sub)
+
+    assert "--size" in p._option_string_actions
+    assert "--cve-tag" in p._option_string_actions
+
+    # dest mangling: dashes become underscores
+    args = p.parse_args(["--cve-tag"])
+    assert getattr(args, "cve_tag", False) is True

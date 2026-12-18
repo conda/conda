@@ -46,6 +46,7 @@ from ..exceptions import (
 from . import (
     environment_exporters,
     environment_specifiers,
+    envs_list_fields,
     package_extractors,
     post_solves,
     prefix_data_loaders,
@@ -1618,6 +1619,7 @@ def get_plugin_manager() -> CondaPluginManager:
         *subcommands.plugins,
         *health_checks.plugins,
         *formatters.plugins,
+        *envs_list_fields.plugins,
         *post_solves.plugins,
         *reporter_backends.plugins,
         *package_extractors.plugins,

@@ -19,7 +19,6 @@ from textwrap import wrap
 from typing import TYPE_CHECKING, Literal
 
 from ..exceptions import ArgumentError
-from ..plugins import envs_list_fields
 from ..plugins.reporter_backends.events import StructuredDataEvent, TextEvent
 from ..reporters import get_reporter
 
@@ -76,16 +75,19 @@ def configure_parser(sub_parsers: _SubParsersAction, **kwargs) -> ArgumentParser
         action="store_true",
         help="List all known conda environments. Combine with `--json` to obtain more details.",
     )
+    from ..base.context import context
+
+    for field in context.plugin_manager.get_envs_list_fields():
+        p.add_argument(
+            f"--{field.name}",
+            action="store_true",
+            help=f"Include the {field.name} field in the environments list.",
+        )
     p.add_argument(
         "-s",
         "--system",
         action="store_true",
         help="List environment variables.",
-    )
-    p.add_argument(
-        "--size",
-        action="store_true",
-        help="Show conda-managed disk usage for each environment (excludes untracked files created after installation).",
     )
     p.add_argument(
         "--unsafe-channels",
@@ -462,8 +464,18 @@ class InfoRenderer:
     Provides a ``render`` method for rendering ``InfoComponents``
     """
 
-    def __init__(self, context: Context):
+    def __init__(self, context: Context, requested_fields: Iterable[str] | None = None):
+        """
+        Args:
+            context: The conda context.
+            requested_fields: When ``None`` (programmatic default) every registered
+                envs-list field is applied.  When an explicit set is passed (e.g. from
+                the CLI) only those fields are computed and displayed.
+        """
         self._context = context
+        self._requested_fields = (
+            None if requested_fields is None else set(requested_fields)
+        )
         self._component_style_map = {
             "base": None,
             "channels": None,
@@ -491,6 +503,8 @@ class InfoRenderer:
         from ..core.prefix_data import PrefixData
 
         fields = self._context.plugin_manager.get_envs_list_fields()
+        if self._requested_fields is not None:
+            fields = [f for f in fields if f.name in self._requested_fields]
         result = {}
         for prefix in self._info_dict_envs:
             prefix_data = PrefixData(prefix)
@@ -568,15 +582,18 @@ class InfoRenderer:
         #
         # active/frozen use the "mapping" formatter so the generic renderer
         # needs no field-specific knowledge; "size" uses "human_bytes" to
-        # render SI-unit sizes (KB/MB/GB) when the size plugin is registered.
-        # With no plugins registered the field list is exactly ["name",
-        # "active", "frozen", "key"]; --size contributes "size" as an ordinary
-        # (sorted-by-name) plugin field.
+        # render SI-unit sizes (KB/MB/GB) when --size is requested.
+        # Only requested fields are included; with no --<field> flags the list
+        # is exactly ["name", "active", "frozen", "key"].
         fields = [
             "name",
             "active",
             "frozen",
-            *(f.name for f in self._context.plugin_manager.get_envs_list_fields()),
+            *(
+                f.name
+                for f in self._context.plugin_manager.get_envs_list_fields()
+                if self._requested_fields is None or f.name in self._requested_fields
+            ),
             "key",
         ]
         formats = {
@@ -688,23 +705,15 @@ def execute(args: Namespace, parser: ArgumentParser) -> int:
 
     from ..base.context import context
 
-    if args.size and not args.envs:
-        raise ArgumentError("--size can only be used with --envs")
+    requested = {
+        field.name
+        for field in context.plugin_manager.get_envs_list_fields()
+        if getattr(args, field.name.replace("-", "_"), False)
+    }
+    if requested and not args.envs:
+        raise ArgumentError(f"--{sorted(requested)[0]} can only be used with --envs")
 
     components = iter_info_components(args, context)
-
-    registered = []
-    if getattr(args, "size", False):
-        for plugin in envs_list_fields.plugins:
-            # register() returns None if the plugin was already registered;
-            # only unregister what this call actually registered
-            if context.plugin_manager.register(plugin):
-                registered.append(plugin)
-    try:
-        renderer = InfoRenderer(context)
-        renderer.render(components)
-    finally:
-        for plugin in registered:
-            context.plugin_manager.unregister(plugin)
-
+    renderer = InfoRenderer(context, requested_fields=requested)
+    renderer.render(components)
     return 0

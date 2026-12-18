@@ -3,15 +3,12 @@
 """
 Built-in envs list field plugin contributing the ``size`` field.
 
-The ``size`` field is registered only when ``--size`` is passed to
-``conda info --envs``; registration happens in
-:func:`~conda.cli.main_info.execute`.  This keeps the expensive
-per-environment size walk opt-in.
-
-The ``plugins`` list at the bottom of this module is consumed by
-:func:`~conda.cli.main_info.execute` just like ``formatters.plugins``,
-but is **not** loaded by :func:`~conda.plugins.manager.get_plugin_manager` —
-registration is explicit and scoped to the command.
+The plugin is always registered by
+:func:`~conda.plugins.manager.get_plugin_manager` alongside other built-in
+plugins.  Computation and display of the ``size`` field are opt-in: they only
+occur when ``--size`` is passed to ``conda info --envs``.  Without that flag
+the field is neither computed (no size walk) nor present in JSON
+``envs_details`` output.
 """
 
 from __future__ import annotations
