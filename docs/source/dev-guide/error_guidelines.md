@@ -2,11 +2,11 @@
 
 Remember these are guidelines not strict rules.
 
-Tone should always aim to be direct, neutral and technical.
+Tone should always aim to be direct, neutral, and technical.
 
-When writing or evaluating an error message, ask: can a user act on this? Acting includes fixing the problem, retrying, or any action that might achieve their intention.  If yes, add hints.  If no, omit hints and include diagnostic details for developers and others to fix the problem.
+When writing or evaluating an error message, ask: can a user act on this? Acting includes fixing the problem, retrying, or any action that might achieve their intention. If yes, add hints. If no, omit hints and include diagnostic details for developers and others to fix the problem.
 
-When new errors are introduced, start with a message.  Only add summary, cause and hints if required and especially if it can help the user.
+When new errors are introduced, start with an explanatory message. Only add summary, cause, or hints if required and especially if it can help the user.
 
 ## Error Messaging Fields
 
@@ -20,16 +20,17 @@ Headline Guidelines (for message and summary):
 :class: note
 
 The length and shape rules below are the target for new and rewritten headlines.
-Many existing messages are longer, multi-line, or mechanism-first; see the
+Many existing messages are longer, multi-line, or mechanism-first and the
+existence of these rules does not mandate that they have to change immediately. See the
 outliers below.
 ```
 
 `message`:
 
-**Purpose:** The original exception text. It is the headline when no `summary` is set, and it remains what `str(exc)` returns for tests and downstream code.
+**Purpose:** The original exception text. `message` is the headline when no `summary` is set. `message` remains what `str(exc)` returns for tests and downstream code.
 
 - Carries full details especially if summary is set.
-- It's ok to break headline rules if a summary is given.
+- Breaking headline rules is acceptable if a summary is given.
 - If changing an error message, remember to check if tests rely on message text.
 
 `summary`:
@@ -57,11 +58,11 @@ Hints are for users to get them back on track. The hint `text` field contains th
 - Explain the effect of any override or configuration change.
 - Use user's actual values where possible.
 
-`hint_code`s are attached to hints as a shorthand for developers, automation and documentation.  They should be stable, unique, and snake_case.
+`hint_code`s are attached to hints as a shorthand for developers, automation and documentation. They should be stable, unique, and snake_case.
 
 ## Error Messaging Antipatterns
 
-- Don't blame the user in `message`, `summary`, or `cause`. Describe the mechanism. (e.g. "You entered an invalid option." → "Unrecognized option `--foo`.") Imperative hints ("Run …") are fine.
+- Don't blame the user in `message`, `summary`, or `cause`. Describe the mechanism. (For example, don't use "You entered an invalid option." Instead, use "Unrecognized option `--foo`.") Imperative hints ("Run …") are fine.
 - Don't repeat `message` in `summary` or `cause`. Each field adds new information.
 
 ## Good Examples That Match The Guidelines
