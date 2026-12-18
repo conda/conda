@@ -237,16 +237,16 @@ class _Activator(metaclass=abc.ABCMeta):
         # return value meant to be written to stdout
         self._parse_and_set_args()
 
-        # Avoid loading plugins solely to run activation hooks. If another
-        # code path has already initialized the plugin manager, preserve the
-        # existing pre/post hook behavior.
-        from .plugins.manager import get_plugin_manager
+        # Only run activation hooks if another code path initialized the manager.
+        plugins_loaded = False
+        if "conda.plugins.manager" in sys.modules:
+            from .plugins.manager import get_plugin_manager
 
-        try:
-            plugins_loaded = get_plugin_manager.cache_info().currsize > 0
-        except (AttributeError, TypeError):
-            # Keep hooks enabled when tests patch the cached factory.
-            plugins_loaded = True
+            try:
+                plugins_loaded = get_plugin_manager.cache_info().currsize > 0
+            except (AttributeError, TypeError):
+                # Keep hooks enabled when tests patch the cached factory.
+                plugins_loaded = True
 
         if plugins_loaded:
             context.plugin_manager.invoke_pre_commands(self.command)
