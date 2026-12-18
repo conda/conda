@@ -933,20 +933,19 @@ class CondaPluginManager(pluggy.PluginManager):
 
     def get_envs_list_fields(
         self,
-        requested: Iterable[str] | None = None,
-        all: bool = False,
+        requested: Iterable[str] | bool = True,
     ) -> tuple[CondaEnvsListField, ...]:
         """
         Return the requested envs list fields in sorted order.
 
-        Fields are strictly opt-in: ``all=True`` returns every registered field;
-        otherwise only the fields named in ``requested``; with no request at all
-        no fields are returned — nothing is implicitly included.
+        ``requested`` is ``True`` for every registered field, an iterable of
+        field names for just those fields, or falsy for no fields at all —
+        nothing is implicitly included.
         """
         fields = self.get_hook_results("envs_list_fields")
-        if all:
+        if requested is True:
             return tuple(fields)
-        if requested is None:
+        if not requested:
             return ()
         names = set(requested)
         return tuple(field for field in fields if field.name in names)

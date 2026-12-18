@@ -44,7 +44,7 @@ def configure_parser(sub_parsers: _SubParsersAction, **kwargs) -> ArgumentParser
 
     from ..base.context import context
 
-    for field in context.plugin_manager.get_envs_list_fields(all=True):
+    for field in context.plugin_manager.get_envs_list_fields():
         p.add_argument(
             f"--{field.name}",
             dest="fields",

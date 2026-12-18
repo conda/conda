@@ -77,7 +77,7 @@ def configure_parser(sub_parsers: _SubParsersAction, **kwargs) -> ArgumentParser
     )
     from ..base.context import context
 
-    for field in context.plugin_manager.get_envs_list_fields(all=True):
+    for field in context.plugin_manager.get_envs_list_fields():
         p.add_argument(
             f"--{field.name}",
             dest="fields",
@@ -510,7 +510,7 @@ class InfoRenderer:
         from ..core.prefix_data import PrefixData
 
         fields = self._context.plugin_manager.get_envs_list_fields(
-            requested=self._requested_fields, all=self._all_fields
+            self._all_fields or self._requested_fields
         )
         result = {}
         for prefix in self._info_dict_envs:
@@ -599,7 +599,7 @@ class InfoRenderer:
             *(
                 f.name
                 for f in self._context.plugin_manager.get_envs_list_fields(
-                    requested=self._requested_fields, all=self._all_fields
+                    self._all_fields or self._requested_fields
                 )
             ),
             "key",

@@ -22,12 +22,15 @@ def test_collection():
     pm.add_hookspecs(CondaSpecs)
     pm.register(size_plugins[0])
 
-    fields = pm.get_envs_list_fields(all=True)
+    # default request (True) is every registered field
+    fields = pm.get_envs_list_fields()
     assert len(fields) == 1
     assert fields[0].name == "size"
 
-    # Fields are strictly opt-in: no request → nothing returned, even with plugin registered
-    assert pm.get_envs_list_fields() == ()
+    # Fields are strictly opt-in: a falsy request → nothing returned,
+    # even with the plugin registered
+    assert pm.get_envs_list_fields(False) == ()
+    assert pm.get_envs_list_fields(set()) == ()
 
 
 def test_action(tmp_env: TmpEnvFixture):
@@ -43,7 +46,7 @@ def test_action(tmp_env: TmpEnvFixture):
     pm = CondaPluginManager()
     pm.add_hookspecs(CondaSpecs)
     pm.register(fields_cls)
-    field = pm.get_envs_list_fields(all=True)[0]
+    field = pm.get_envs_list_fields(True)[0]
 
     with tmp_env() as prefix:
         result = field.action(str(prefix), {})
@@ -62,7 +65,7 @@ def test_lifecycle(conda_cli: CondaCLIFixture):
 
     # size field is always registered before the command
     registered_names = {
-        f.name for f in context.plugin_manager.get_envs_list_fields(all=True)
+        f.name for f in context.plugin_manager.get_envs_list_fields(True)
     }
     assert "size" in registered_names
 
@@ -80,7 +83,7 @@ def test_lifecycle(conda_cli: CondaCLIFixture):
 
     # size field is still registered after the command (always-on plugin)
     registered_names = {
-        f.name for f in context.plugin_manager.get_envs_list_fields(all=True)
+        f.name for f in context.plugin_manager.get_envs_list_fields(True)
     }
     assert "size" in registered_names
 
