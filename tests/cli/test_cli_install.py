@@ -12,6 +12,7 @@ from conda.base.context import context, reset_context
 from conda.cli.install import install as install_command
 from conda.cli.install import reinstall_packages
 from conda.core.prefix_data import PrefixData
+from conda.core.solve import Solver
 from conda.exceptions import (
     CondaExitZero,
     DryRunExit,
@@ -35,6 +36,19 @@ if TYPE_CHECKING:
 
 
 pytestmark = pytest.mark.usefixtures("parametrized_solver_fixture")
+
+
+@pytest.mark.parametrize("command", ["update", "upgrade"])
+def test_update_solver_command(
+    command: str,
+    conda_cli: CondaCLIFixture,
+    empty_env: Path,
+    test_recipes_channel: Path,
+    mocker: MockerFixture,
+):
+    solver_init = mocker.spy(Solver, "__init__")
+    conda_cli(command, "--all", "--prefix", empty_env)
+    assert solver_init.call_args.kwargs["command"] == "update"
 
 
 @pytest.mark.integration
