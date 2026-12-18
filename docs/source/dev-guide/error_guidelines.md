@@ -69,4 +69,3 @@ Hints are for users to get them back on track. The hint `text` field contains th
 - `conda/cli/main_list.py`: ``No packages match '{regex}'.`` names the failing input and stops.
 - `conda/exceptions.py`: "Cannot mix environment file formats." states the mechanism without blaming the user.
 - `conda/exceptions.py`: a hint that starts with the action ("Check for pinned packages") and puts the command on its own line.
-
