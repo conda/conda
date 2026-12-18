@@ -144,8 +144,8 @@ def test_all_fields_requests_every_field(mocker):
 
 def test_parser_generates_flags_for_dash_named_fields(mocker):
     """
-    Fields with dashes in their names produce ``--<name>`` flags and are
-    requestable via argparse dest mangling (``-`` → ``_``).
+    Fields with dashes in their names produce ``--<name>`` flags that append
+    the field name to the shared ``fields`` dest.
     """
     import argparse
 
@@ -168,6 +168,10 @@ def test_parser_generates_flags_for_dash_named_fields(mocker):
     assert "--size" in p._option_string_actions
     assert "--cve-tag" in p._option_string_actions
 
-    # dest mangling: dashes become underscores
+    # every field flag appends its name to the shared "fields" dest
     args = p.parse_args(["--cve-tag"])
-    assert getattr(args, "cve_tag", False) is True
+    assert args.fields == ["cve-tag"]
+    args = p.parse_args(["--size", "--cve-tag"])
+    assert args.fields == ["size", "cve-tag"]
+    args = p.parse_args([])
+    assert args.fields is None

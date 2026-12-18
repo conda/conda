@@ -80,7 +80,9 @@ def configure_parser(sub_parsers: _SubParsersAction, **kwargs) -> ArgumentParser
     for field in context.plugin_manager.get_envs_list_fields(all=True):
         p.add_argument(
             f"--{field.name}",
-            action="store_true",
+            dest="fields",
+            action="append_const",
+            const=field.name,
             help=f"Include the {field.name} field in the environments list.",
         )
     p.add_argument(
@@ -712,12 +714,8 @@ def execute(args: Namespace, parser: ArgumentParser) -> int:
     from ..base.context import context
 
     all_fields = bool(getattr(args, "all", False))
-    requested = {
-        field.name
-        for field in context.plugin_manager.get_envs_list_fields(all=True)
-        if getattr(args, field.name.replace("-", "_"), False)
-    }
-    if requested and not args.envs:
+    requested = set(getattr(args, "fields", None) or ())
+    if requested and not args.envs and not all_fields:
         raise ArgumentError(f"--{sorted(requested)[0]} can only be used with --envs")
 
     components = iter_info_components(args, context)
