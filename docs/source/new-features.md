@@ -84,7 +84,7 @@ named `python-<VERSION>`.
 {bdg-light}`Available in conda 26.11 or later` &nbsp; {bdg-success}`Stable`
 
 Updating conda has historically meant running regular package commands against
-`base`, such as `conda update --name base conda`. These commands treat conda 
+`base`, such as `conda update --name base conda`. These commands treat conda
 like any other package.
 
 `conda self` provides dedicated commands for managing conda installations. It's now the recommended way to update conda and its plugins, and it works whether or not `base` is protected.
