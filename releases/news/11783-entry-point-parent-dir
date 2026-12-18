@@ -1,0 +1,3 @@
+### Bug fixes
+
+* Create missing parent directories when creating Python entry point scripts, so noarch Python packages with entry points can be installed when their target directory (for example `Scripts` on Windows) does not exist yet. (#11783 via #17080)
