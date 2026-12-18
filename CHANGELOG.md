@@ -1,5 +1,18 @@
 [//]: # (current developments)
 
+## 26.11.1 (2026-12-18)
+
+### Bug fixes
+
+* Show the CEP 22 freeze reason and offer a one-time override when updating plugins in frozen base interactively, as `conda plugins install` already does. Allow dry runs and cache-only downloads without a freeze override. (#17101 via #17102)
+* Fix package cache lookups for `@EXPLICIT` URLs with credentials, which broke offline installs from private channels in 26.11.0. URL matching now ignores credentials. (#17105 via #17109)
+* Read an anaconda.org token in a URL up to the next `/`, `?` or `#`.`@EXPLICIT` lines that carry the `<TOKEN>` placeholder now get the right channel, `conda list --explicit` no longer prints URLs like `https://host<TOKEN>/channel/...`, and a token with characters such as `_` or `.` is masked in full when conda writes the URL to disk. (#17105 via #17109)
+
+### Contributors
+
+* @jezdez
+
+
 ## 26.11.0 (2026-12-04)
 
 ### Enhancements
