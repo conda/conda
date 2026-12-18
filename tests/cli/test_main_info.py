@@ -226,7 +226,9 @@ def test_get_installer_info_invalid(tmp_path: Path, contents: str) -> None:
 # conda info --all [--json]
 def test_info_all(conda_cli: CondaCLIFixture):
     stdout_detail, _, _ = conda_cli("info")
-    stdout_envs, _, _ = conda_cli("info", "--envs")
+    # --all requests every registered field for the envs listing; size is the only
+    # built-in field, so the envs section matches --envs --size output.
+    stdout_envs, _, _ = conda_cli("info", "--envs", "--size")
     stdout_system, _, _ = conda_cli("info", "--system")
 
     stdout, stderr, err = conda_cli("info", "--all")
@@ -420,7 +422,7 @@ def test_contributed_field_lands_in_env_list_event_payload(mocker):
         "conda.cli.main_info.get_reporter",
         return_value=mocker.Mock(send=captured.append),
     )
-    InfoRenderer(context).render(["envs"])
+    InfoRenderer(context, requested_fields=("sigstore",)).render(["envs"])
     sde = next(ev for ev in captured if isinstance(ev, StructuredDataEvent))
     assert all("sigstore" in row for row in sde.payload.values())
 
@@ -437,7 +439,7 @@ def test_contributed_field_raising_action_yields_none(mocker):
     mocker.patch.object(
         context.plugin_manager, "get_envs_list_fields", return_value=(field,)
     )
-    renderer = InfoRenderer(context)
+    renderer = InfoRenderer(context, requested_fields=("cve",))
     details = renderer._info_dict_envs_details
     assert details
     for row in details.values():

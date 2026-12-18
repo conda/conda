@@ -920,6 +920,6 @@ def test_envs_list_fields_hook_is_collected():
     pm = CondaPluginManager()
     pm.add_hookspecs(CondaSpecs)
     pm.register(_SizeFieldPlugin())
-    fields = pm.get_envs_list_fields()
+    fields = pm.get_envs_list_fields(all=True)
     assert len(fields) == 1
     assert fields[0].name == "size"

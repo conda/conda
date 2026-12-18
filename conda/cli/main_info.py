@@ -77,7 +77,7 @@ def configure_parser(sub_parsers: _SubParsersAction, **kwargs) -> ArgumentParser
     )
     from ..base.context import context
 
-    for field in context.plugin_manager.get_envs_list_fields():
+    for field in context.plugin_manager.get_envs_list_fields(all=True):
         p.add_argument(
             f"--{field.name}",
             action="store_true",
@@ -464,18 +464,23 @@ class InfoRenderer:
     Provides a ``render`` method for rendering ``InfoComponents``
     """
 
-    def __init__(self, context: Context, requested_fields: Iterable[str] | None = None):
+    def __init__(
+        self,
+        context: Context,
+        requested_fields: Iterable[str] = (),
+        all_fields: bool = False,
+    ):
         """
         Args:
             context: The conda context.
-            requested_fields: When ``None`` (programmatic default) every registered
-                envs-list field is applied.  When an explicit set is passed (e.g. from
-                the CLI) only those fields are computed and displayed.
+            requested_fields: Named fields to include; fields are strictly opt-in.
+                An empty sequence (the default) means no fields are displayed.
+            all_fields: When ``True``, every registered envs-list field is included,
+                overriding ``requested_fields``.
         """
         self._context = context
-        self._requested_fields = (
-            None if requested_fields is None else set(requested_fields)
-        )
+        self._requested_fields = set(requested_fields)
+        self._all_fields = all_fields
         self._component_style_map = {
             "base": None,
             "channels": None,
@@ -502,9 +507,9 @@ class InfoRenderer:
     def _info_dict_envs_details(self) -> dict[str, dict[str, Any]]:
         from ..core.prefix_data import PrefixData
 
-        fields = self._context.plugin_manager.get_envs_list_fields()
-        if self._requested_fields is not None:
-            fields = [f for f in fields if f.name in self._requested_fields]
+        fields = self._context.plugin_manager.get_envs_list_fields(
+            requested=self._requested_fields, all=self._all_fields
+        )
         result = {}
         for prefix in self._info_dict_envs:
             prefix_data = PrefixData(prefix)
@@ -583,16 +588,17 @@ class InfoRenderer:
         # active/frozen use the "mapping" formatter so the generic renderer
         # needs no field-specific knowledge; "size" uses "human_bytes" to
         # render SI-unit sizes (KB/MB/GB) when --size is requested.
-        # Only requested fields are included; with no --<field> flags the list
-        # is exactly ["name", "active", "frozen", "key"].
+        # Fields are strictly opt-in: with no --<field> flags (and no --all)
+        # the list is exactly ["name", "active", "frozen", "key"].
         fields = [
             "name",
             "active",
             "frozen",
             *(
                 f.name
-                for f in self._context.plugin_manager.get_envs_list_fields()
-                if self._requested_fields is None or f.name in self._requested_fields
+                for f in self._context.plugin_manager.get_envs_list_fields(
+                    requested=self._requested_fields, all=self._all_fields
+                )
             ),
             "key",
         ]
@@ -705,15 +711,16 @@ def execute(args: Namespace, parser: ArgumentParser) -> int:
 
     from ..base.context import context
 
+    all_fields = bool(getattr(args, "all", False))
     requested = {
         field.name
-        for field in context.plugin_manager.get_envs_list_fields()
+        for field in context.plugin_manager.get_envs_list_fields(all=True)
         if getattr(args, field.name.replace("-", "_"), False)
     }
     if requested and not args.envs:
         raise ArgumentError(f"--{sorted(requested)[0]} can only be used with --envs")
 
     components = iter_info_components(args, context)
-    renderer = InfoRenderer(context, requested_fields=requested)
+    renderer = InfoRenderer(context, requested_fields=requested, all_fields=all_fields)
     renderer.render(components)
     return 0

@@ -22,9 +22,12 @@ def test_collection():
     pm.add_hookspecs(CondaSpecs)
     pm.register(size_plugins[0])
 
-    fields = pm.get_envs_list_fields()
+    fields = pm.get_envs_list_fields(all=True)
     assert len(fields) == 1
     assert fields[0].name == "size"
+
+    # Fields are strictly opt-in: no request → nothing returned, even with plugin registered
+    assert pm.get_envs_list_fields() == ()
 
 
 def test_action(tmp_env: TmpEnvFixture):
@@ -40,7 +43,7 @@ def test_action(tmp_env: TmpEnvFixture):
     pm = CondaPluginManager()
     pm.add_hookspecs(CondaSpecs)
     pm.register(fields_cls)
-    field = pm.get_envs_list_fields()[0]
+    field = pm.get_envs_list_fields(all=True)[0]
 
     with tmp_env() as prefix:
         result = field.action(str(prefix), {})
@@ -58,7 +61,9 @@ def test_lifecycle(conda_cli: CondaCLIFixture):
     from conda.base.context import context
 
     # size field is always registered before the command
-    registered_names = {f.name for f in context.plugin_manager.get_envs_list_fields()}
+    registered_names = {
+        f.name for f in context.plugin_manager.get_envs_list_fields(all=True)
+    }
     assert "size" in registered_names
 
     stdout, stderr, err = conda_cli("info", "--envs", "--size")
@@ -74,7 +79,9 @@ def test_lifecycle(conda_cli: CondaCLIFixture):
         assert SIZE_PATTERN.search(line), f"Expected size in line: {line!r}"
 
     # size field is still registered after the command (always-on plugin)
-    registered_names = {f.name for f in context.plugin_manager.get_envs_list_fields()}
+    registered_names = {
+        f.name for f in context.plugin_manager.get_envs_list_fields(all=True)
+    }
     assert "size" in registered_names
 
     # JSON: no size key without --size, size key with --size.
@@ -100,6 +107,39 @@ def test_parser_has_size_flag():
     sub = root.add_subparsers()
     p = configure_parser(sub)
     assert "--size" in p._option_string_actions
+
+
+def test_no_flags_means_no_fields(mocker):
+    """InfoRenderer with no flags dispatches a StructuredDataEvent with no plugin fields."""
+    from conda.base.context import context
+    from conda.cli.main_info import InfoRenderer
+    from conda.plugins.reporter_backends.events import StructuredDataEvent
+
+    captured = []
+    mocker.patch(
+        "conda.cli.main_info.get_reporter",
+        return_value=mocker.Mock(send=captured.append),
+    )
+    InfoRenderer(context).render(["envs"])
+    sde = next(ev for ev in captured if isinstance(ev, StructuredDataEvent))
+    assert sde.fields == ["name", "active", "frozen", "key"]
+
+
+def test_all_fields_requests_every_field(mocker):
+    """InfoRenderer with all_fields=True includes size (and any other registered fields)."""
+    from conda.base.context import context
+    from conda.cli.main_info import InfoRenderer
+    from conda.plugins.reporter_backends.events import StructuredDataEvent
+
+    captured = []
+    mocker.patch(
+        "conda.cli.main_info.get_reporter",
+        return_value=mocker.Mock(send=captured.append),
+    )
+    InfoRenderer(context, all_fields=True).render(["envs"])
+    sde = next(ev for ev in captured if isinstance(ev, StructuredDataEvent))
+    assert "size" in sde.fields
+    assert all(isinstance(row.get("size"), int) for row in sde.payload.values())
 
 
 def test_parser_generates_flags_for_dash_named_fields(mocker):

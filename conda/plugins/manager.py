@@ -931,9 +931,25 @@ class CondaPluginManager(pluggy.PluginManager):
         """
         return {f.name: f.formatter for f in self.get_hook_results("formatters")}
 
-    def get_envs_list_fields(self) -> tuple[CondaEnvsListField, ...]:
-        """Return all registered envs list fields in sorted order."""
-        return tuple(self.get_hook_results("envs_list_fields"))
+    def get_envs_list_fields(
+        self,
+        requested: Iterable[str] | None = None,
+        all: bool = False,
+    ) -> tuple[CondaEnvsListField, ...]:
+        """
+        Return the requested envs list fields in sorted order.
+
+        Fields are strictly opt-in: ``all=True`` returns every registered field;
+        otherwise only the fields named in ``requested``; with no request at all
+        no fields are returned — nothing is implicitly included.
+        """
+        fields = self.get_hook_results("envs_list_fields")
+        if all:
+            return tuple(fields)
+        if requested is None:
+            return ()
+        names = set(requested)
+        return tuple(field for field in fields if field.name in names)
 
     def get_reporter_backends(self) -> tuple[CondaReporterBackend, ...]:
         return tuple(self.get_hook_results("reporter_backends"))

@@ -55,7 +55,7 @@ def test_two_plugins_each_add_a_column_without_replacing_the_reporter(
     from conda.cli.main_info import InfoRenderer
 
     # real `conda env list` path: the default console reporter renders both columns
-    renderer = InfoRenderer(context)
+    renderer = InfoRenderer(context, requested_fields={"sigstore", "cve"})
     prefixes = set(renderer._info_dict_envs)
     renderer.render(["envs"])
     out = capsys.readouterr().out
@@ -74,7 +74,9 @@ def test_both_fields_survive_json(two_plugins):
     from conda.base.context import context
     from conda.cli.main_info import InfoRenderer
 
-    rows = InfoRenderer(context)._info_dict_envs_details
+    rows = InfoRenderer(
+        context, requested_fields={"sigstore", "cve"}
+    )._info_dict_envs_details
     first = next(iter(rows.values()))
     assert first["sigstore"] == "ok"
     assert first["cve"] == 0
