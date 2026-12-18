@@ -34,6 +34,13 @@ def configure_parser(sub_parsers: _SubParsersAction, **kwargs) -> ArgumentParser
 
     add_parser_json(p)
 
+    p.add_argument(
+        "-a",
+        "--all",
+        action="store_true",
+        help="Show all information.",
+    )
+
     from ..base.context import context
 
     for field in context.plugin_manager.get_envs_list_fields(all=True):
