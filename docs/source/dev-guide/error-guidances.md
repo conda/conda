@@ -1,6 +1,6 @@
-# Writing Guidelines
+# Writing error guidelines
 
-Remember these are guidelines not strict rules.
+Remember these are guidelines not strict rules for writing out error messages and hints for users.
 
 Tone should always aim to be direct, neutral, and technical.
 
@@ -8,11 +8,29 @@ When writing or evaluating an error message, ask: can a user act on this? Acting
 
 When new errors are introduced, start with an explanatory message. Only add summary, cause, or hints if required and especially if it can help the user.
 
-## Error Messaging Fields
+## Error messaging fields
 
 A `CondaError` takes its headline text as its first argument (`message`). The
 optional `summary`, `cause`, and `hints` fields are passed through the
 `guidance` keyword argument:
+
+```python
+from conda.exceptions import CondaValueError
+
+raise CondaValueError(
+    "Could not find environment file: env.yml",
+    guidance={
+        "summary": "Could not find environment file env.yml.",
+        "cause": "No file exists at that path.",
+        "hints": [
+            {
+                "text": "Check the path and try again.",
+                "hint_code": "check_env_file_path",
+            },
+        ],
+    },
+)
+```
 
 Headline Guidelines (for message and summary):
 
@@ -63,12 +81,12 @@ Hints are for users to get them back on track. The dataclass `GuidanceHint` hold
 
 `hint_code`s are attached to hints as a shorthand for developers, automation and documentation. They should be stable, unique, and snake_case.
 
-## Error Messaging Antipatterns
+## Error messaging antipatterns
 
 - Don't blame the user in `message`, `summary`, or `cause`. Describe the mechanism. (For example, don't use "You entered an invalid option." Instead, use "Unrecognized option `--foo`.") Imperative hints ("Run …") are fine.
 - Don't repeat `message` in `summary` or `cause`. Each field adds new information.
 
-## Good Examples That Match The Guidelines
+## Good examples matching these guidelines
 
 - `conda/cli/main_list.py`: ``No packages match '{regex}'.`` names the failing input and stops.
 - `conda/exceptions.py`: "Cannot mix environment file formats." states the mechanism without blaming the user.
