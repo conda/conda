@@ -17,8 +17,8 @@ project with another dependency version, then remove it when you are done.
 Conda creates a ``base`` environment when it is installed. Creating separate
 environments for your projects helps keep their dependencies organized.
 
-Conda directory structure
-=========================
+Where environments live
+=======================
 
 Conda environments are directories that contain the packages installed for
 each environment. Their contents depend on the packages and operating system,
@@ -39,8 +39,8 @@ Create an environment named ``myproject`` with Python and NumPy:
 
    conda create --name myproject python numpy
 
-Conda installs the requested packages and their dependencies into the new
-environment. To use it, activate it:
+Conda shows the packages it plans to install and asks you to confirm. Type
+``y`` to proceed. To use the new environment, activate it:
 
 .. code-block:: shell
 
@@ -66,7 +66,7 @@ then run:
 Sharing environments
 ====================
 
-An ``environment.yaml`` file describes an environment's name, channels, and
+An ``environment.yml`` file describes an environment's name, channels, and
 dependencies. You can share the file with someone who needs a similar setup,
 or keep it with a project so that you can recreate the environment later.
 For example:
@@ -84,7 +84,7 @@ Create an environment from the file with:
 
 .. code-block:: shell
 
-   conda create --file environment.yaml
+   conda create --file environment.yml
 
 The packages available and selected may differ across platforms. See
 :doc:`../tasks/manage-environments` for more about creating, sharing, and
@@ -113,13 +113,15 @@ and other software. A conda environment does not need to contain Python.
      - Can install a chosen Python version as a package.
    * - **Packages**
      - Commonly uses pip to install Python packages.
-     - Uses conda to install packages from channels. Pip can also be used.
+     - Uses conda to install packages from channels.
    * - **Other software**
-     - Python packages can depend on external libraries.
+     - Wheels may bundle external libraries. Other dependencies may need to be
+       installed separately, for example with an operating system package manager.
      - Can manage libraries, command-line tools, and other languages such as R.
 
-See :doc:`../tasks/manage-environments` for guidance on using pip in a conda
-environment.
+Conda can also install supported pure Python wheels from PyPI through the
+``conda-pypi`` channel. See :doc:`../tasks/install-packages-from-pypi` for
+requirements and setup.
 
 Workflow considerations
 =======================
