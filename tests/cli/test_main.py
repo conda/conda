@@ -331,10 +331,13 @@ def test_main_sourced_unix_shells_no_line_ending_fix(
 
 
 @pytest.mark.parametrize("flag", ["-V", "--version"])
-def test_version_fast_path(flag: str, capsys: CaptureFixture[str]) -> None:
+def test_version_fast_path(
+    flag: str, capsys: CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
     """``conda -V`` and ``conda --version`` use the fast path in main()."""
     from conda import __version__
 
+    monkeypatch.setitem(sys.modules, "conda.exception_handler", None)
     rc = main(flag)
     stdout, stderr = capsys.readouterr()
 
