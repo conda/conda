@@ -10,6 +10,10 @@ When new errors are introduced, start with an explanatory message. Only add summ
 
 ## Error Messaging Fields
 
+A `CondaError` takes its headline text as its first argument (`message`). The
+optional `summary`, `cause`, and `hints` fields are passed through the
+`guidance` keyword argument:
+
 Headline Guidelines (for message and summary):
 
 - One sentence, ≤ ~120 chars, stating what failed and naming the affected object.
@@ -19,7 +23,7 @@ Headline Guidelines (for message and summary):
 ```{admonition} Reminder
 :class: note
 
-The length and shape rules below are the target for new and rewritten headlines.
+The length and shape rules above are the target for new and rewritten headlines.
 Many existing messages are longer, multi-line, or mechanism-first and the
 existence of these rules does not mandate that they have to change immediately.
 ```
@@ -48,7 +52,7 @@ exposing internals).
 
 `hints`:
 
-Hints are for users to get them back on track. The dataclass `GuidanceHint` holds the infromation for the hints with `text` and `hint_code` fields.  The `text` field should follow the following guidelines.
+Hints are for users to get them back on track. The dataclass `GuidanceHint` holds the information for the hints with `text` and `hint_code` fields. The `text` field should follow the following guidelines.
 
 - One hint per action.
 - Start with the action, in imperative form.
