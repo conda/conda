@@ -39,9 +39,11 @@ class _CvePlugin:
 def two_plugins(mocker):
     from conda.base.context import context
 
-    fields = tuple(_SigstorePlugin.conda_envs_list_fields()) + tuple(
-        _CvePlugin.conda_envs_list_fields()
-    )
+    fields = {
+        field.name: field
+        for plugin in (_SigstorePlugin, _CvePlugin)
+        for field in plugin.conda_envs_list_fields()
+    }
     mocker.patch.object(
         context.plugin_manager, "get_envs_list_fields", return_value=fields
     )

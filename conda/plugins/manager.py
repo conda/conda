@@ -934,9 +934,9 @@ class CondaPluginManager(pluggy.PluginManager):
     def get_envs_list_fields(
         self,
         requested: Iterable[str] | bool = True,
-    ) -> tuple[CondaEnvsListField, ...]:
+    ) -> dict[str, CondaEnvsListField]:
         """
-        Return the requested envs list fields in sorted order.
+        Return a mapping of requested envs list field name to field.
 
         ``requested`` is ``True`` for every registered field, an iterable of
         field names for just those fields, or falsy for no fields at all —
@@ -944,11 +944,11 @@ class CondaPluginManager(pluggy.PluginManager):
         """
         fields = self.get_hook_results("envs_list_fields")
         if requested is True:
-            return tuple(fields)
+            return {field.name: field for field in fields}
         if not requested:
-            return ()
+            return {}
         names = set(requested)
-        return tuple(field for field in fields if field.name in names)
+        return {field.name: field for field in fields if field.name in names}
 
     def get_reporter_backends(self) -> tuple[CondaReporterBackend, ...]:
         return tuple(self.get_hook_results("reporter_backends"))

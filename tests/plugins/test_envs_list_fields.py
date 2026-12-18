@@ -22,15 +22,14 @@ def test_collection():
     pm.add_hookspecs(CondaSpecs)
     pm.register(size_plugins[0])
 
-    # default request (True) is every registered field
+    # default request (True) is every registered field, as a {name: field} mapping
     fields = pm.get_envs_list_fields()
-    assert len(fields) == 1
-    assert fields[0].name == "size"
+    assert set(fields) == {"size"}
 
     # Fields are strictly opt-in: a falsy request → nothing returned,
     # even with the plugin registered
-    assert pm.get_envs_list_fields(False) == ()
-    assert pm.get_envs_list_fields(set()) == ()
+    assert pm.get_envs_list_fields(False) == {}
+    assert pm.get_envs_list_fields(set()) == {}
 
 
 def test_action(tmp_env: TmpEnvFixture):
@@ -46,7 +45,7 @@ def test_action(tmp_env: TmpEnvFixture):
     pm = CondaPluginManager()
     pm.add_hookspecs(CondaSpecs)
     pm.register(fields_cls)
-    field = pm.get_envs_list_fields(True)[0]
+    field = pm.get_envs_list_fields(True)["size"]
 
     with tmp_env() as prefix:
         result = field.action(str(prefix), {})
@@ -64,9 +63,7 @@ def test_lifecycle(conda_cli: CondaCLIFixture):
     from conda.base.context import context
 
     # size field is always registered before the command
-    registered_names = {
-        f.name for f in context.plugin_manager.get_envs_list_fields(True)
-    }
+    registered_names = set(context.plugin_manager.get_envs_list_fields(True))
     assert "size" in registered_names
 
     stdout, stderr, err = conda_cli("info", "--envs", "--size")
@@ -82,9 +79,7 @@ def test_lifecycle(conda_cli: CondaCLIFixture):
         assert SIZE_PATTERN.search(line), f"Expected size in line: {line!r}"
 
     # size field is still registered after the command (always-on plugin)
-    registered_names = {
-        f.name for f in context.plugin_manager.get_envs_list_fields(True)
-    }
+    registered_names = set(context.plugin_manager.get_envs_list_fields(True))
     assert "size" in registered_names
 
     # JSON: no size key without --size, size key with --size.
@@ -173,10 +168,10 @@ def test_parser_generates_flags_for_dash_named_fields(mocker):
     mocker.patch.object(
         context.plugin_manager,
         "get_envs_list_fields",
-        return_value=(
-            CondaEnvsListField(name="size", action=lambda p, r: 0),
-            CondaEnvsListField(name="cve-tag", action=lambda p, r: None),
-        ),
+        return_value={
+            "size": CondaEnvsListField(name="size", action=lambda p, r: 0),
+            "cve-tag": CondaEnvsListField(name="cve-tag", action=lambda p, r: None),
+        },
     )
     root = argparse.ArgumentParser()
     sub = root.add_subparsers()

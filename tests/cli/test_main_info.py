@@ -415,7 +415,9 @@ def test_contributed_field_lands_in_env_list_event_payload(mocker):
 
     field = CondaEnvsListField(name="sigstore", action=lambda prefix, row: "ok")
     mocker.patch.object(
-        context.plugin_manager, "get_envs_list_fields", return_value=(field,)
+        context.plugin_manager,
+        "get_envs_list_fields",
+        return_value={"sigstore": field},
     )
     captured = []
     mocker.patch(
@@ -437,7 +439,9 @@ def test_contributed_field_raising_action_yields_none(mocker):
 
     field = CondaEnvsListField(name="cve", action=boom)
     mocker.patch.object(
-        context.plugin_manager, "get_envs_list_fields", return_value=(field,)
+        context.plugin_manager,
+        "get_envs_list_fields",
+        return_value={"cve": field},
     )
     renderer = InfoRenderer(context, requested_fields=("cve",))
     details = renderer._info_dict_envs_details

@@ -77,13 +77,13 @@ def configure_parser(sub_parsers: _SubParsersAction, **kwargs) -> ArgumentParser
     )
     from ..base.context import context
 
-    for field in context.plugin_manager.get_envs_list_fields():
+    for field_name in context.plugin_manager.get_envs_list_fields():
         p.add_argument(
-            f"--{field.name}",
+            f"--{field_name}",
             dest="fields",
             action="append_const",
-            const=field.name,
-            help=f"Include the {field.name} field in the environments list.",
+            const=field_name,
+            help=f"Include the {field_name} field in the environments list.",
         )
     p.add_argument(
         "-s",
@@ -531,7 +531,7 @@ class InfoRenderer:
                 "frozen": prefix_data.is_frozen(),
                 "writable": prefix_data.is_writable,
             }
-            for field in fields:
+            for field in fields.values():
                 try:
                     row[field.name] = field.action(prefix, row)
                 except Exception:
@@ -596,11 +596,8 @@ class InfoRenderer:
             "name",
             "active",
             "frozen",
-            *(
-                f.name
-                for f in self._context.plugin_manager.get_envs_list_fields(
-                    self._all_fields or self._requested_fields
-                )
+            *self._context.plugin_manager.get_envs_list_fields(
+                self._all_fields or self._requested_fields
             ),
             "key",
         ]
