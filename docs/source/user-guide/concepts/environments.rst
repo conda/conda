@@ -17,6 +17,19 @@ project with another dependency version, then remove it when you are done.
 Conda creates a ``base`` environment when it is installed. Creating separate
 environments for your projects helps keep their dependencies organized.
 
+Conda directory structure
+=========================
+
+Conda environments are directories that contain the packages installed for
+each environment. Their contents depend on the packages and operating system,
+but can include directories for executables, libraries, and shared files.
+By default, named environments are stored in an ``envs`` directory, although
+you can configure other locations or create an environment at a specific path.
+
+Conda also keeps a package cache, commonly in a ``pkgs`` directory. It stores
+downloaded and extracted packages that conda can use when creating or updating
+environments. See :doc:`../tasks/manage-pkgs` for more about the package cache.
+
 Working with environments
 =========================
 
@@ -85,9 +98,35 @@ Both conda environments and Python virtual environments created with
 Python installation and provides a place to install Python packages, commonly
 with pip.
 
-Conda can install Python itself into an environment, along with Python
-packages and other software such as R, command-line tools, and libraries. A
-conda environment does not need to contain Python. Conda manages packages from
-conda channels, and pip can also be used to install Python packages in a conda
-environment. See :doc:`../tasks/manage-environments` for guidance on using
-pip in an environment.
+Conda can install Python itself into an environment, along with Python packages
+and other software. A conda environment does not need to contain Python.
+
+.. list-table::
+   :widths: 25 37 38
+   :header-rows: 1
+
+   * -
+     - Python virtual environment
+     - Conda environment
+   * - **Python**
+     - Uses an existing Python installation.
+     - Can install a chosen Python version as a package.
+   * - **Packages**
+     - Commonly uses pip to install Python packages.
+     - Uses conda to install packages from channels. Pip can also be used.
+   * - **Other software**
+     - Python packages can depend on external libraries.
+     - Can manage libraries, command-line tools, and other languages such as R.
+
+See :doc:`../tasks/manage-environments` for guidance on using pip in a conda
+environment.
+
+Workflow considerations
+=======================
+
+When deciding how to organize your environments, consider these questions:
+
+- Will an environment be shared across multiple projects, or used for one?
+- Should it live alongside your project or in a separate location?
+- Does your project need libraries or tools beyond Python packages?
+- Do you need to share an environment definition with others?
