@@ -132,6 +132,31 @@ def installed_plugin_prefix(
         yield prefix
 
 
+@pytest.fixture
+def plugin_base(
+    plugin_manager_with_plugins_command: CondaPluginManager,
+    installed_plugin_prefix: Path,
+    monkeypatch: MonkeyPatch,
+    mocker: MockerFixture,
+) -> Path:
+    """Use a base environment with a plugin that has an update available."""
+    is_conda_plugin_package = (
+        plugin_manager_with_plugins_command.is_conda_plugin_package
+    )
+    mocker.patch.object(
+        plugin_manager_with_plugins_command,
+        "is_conda_plugin_package",
+        # Accept the downloaded replacement and keep detection of installed plugins.
+        side_effect=lambda package, prefix=None: (
+            prefix is None or is_conda_plugin_package(package, prefix=prefix)
+        ),
+    )
+    mocker.patch("conda.cli.install.is_interactive_tty", return_value=True)
+    monkeypatch.setenv("CONDA_ROOT_PREFIX", str(installed_plugin_prefix))
+    monkeypatch.setenv("CONDA_ALWAYS_YES", "false")
+    return installed_plugin_prefix
+
+
 @pytest.mark.parametrize("command", ("plugins", "plugin"))
 def test_plugins_help(
     command: str,
@@ -547,12 +572,13 @@ def test_plugins_install_rejects_implicit_frozen_override(
     ("command", "is_base"),
     (
         (("plugins", "install"), False),
+        (("plugins", "update"), False),
         (("install",), True),
         (("update",), True),
         (("remove",), True),
     ),
 )
-def test_freeze_prompt_is_limited_to_base_plugin_installs(
+def test_freeze_prompt_is_limited_to_base_plugin_commands(
     conda_cli: CondaCLIFixture,
     frozen_base: Path,
     tmp_path: Path,
@@ -630,6 +656,89 @@ def test_plugins_install_checks_environment_file_after_freeze_confirmation(
     )
     assert "(y/[n])?" in stdout
     assert message in str(exc.value)
+
+
+@pytest.mark.parametrize("package_args", (("dependent",), ("--all",)))
+def test_plugins_update_confirms_frozen_base(
+    conda_cli: CondaCLIFixture,
+    plugin_base: Path,
+    monkeypatch: MonkeyPatch,
+    package_args: tuple[str, ...],
+):
+    from conda.core.prefix_data import PrefixData
+
+    marker = plugin_base / "conda-meta" / "frozen"
+    marker.write_text('{"message": "Frozen by admin"}')
+    monkeypatch.setattr("sys.stdin", StringIO("y\n"))
+    stdout, stderr, code = conda_cli(
+        "plugins",
+        "update",
+        "-n",
+        "base",
+        "--yes",
+        "--solver=classic",
+        *package_args,
+    )
+
+    assert code == 0, stderr
+    assert "Frozen by admin" in stdout + stderr
+    assert "Override the freeze for this plugin update (y/[n])?" in stdout
+    assert PrefixData(plugin_base).get("dependent").version == "2.0"
+    assert marker.read_text() == '{"message": "Frozen by admin"}'
+
+
+@pytest.mark.parametrize("package_args", (("dependent",), ("--all",)))
+def test_plugins_update_declines_frozen_base(
+    conda_cli: CondaCLIFixture,
+    plugin_base: Path,
+    monkeypatch: MonkeyPatch,
+    package_args: tuple[str, ...],
+):
+    from conda.core.prefix_data import PrefixData
+
+    (plugin_base / "conda-meta" / "frozen").write_text('{"message": "Frozen by admin"}')
+    monkeypatch.setattr("sys.stdin", StringIO("\n"))
+    stdout, _, exc = conda_cli(
+        "plugins",
+        "update",
+        "-n",
+        "base",
+        "--yes",
+        "--solver=classic",
+        *package_args,
+        raises=EnvironmentIsFrozenError,
+    )
+
+    assert "Frozen by admin" in str(exc.value)
+    assert "Override the freeze for this plugin update (y/[n])?" in stdout
+    assert "Package Plan" not in stdout
+    assert PrefixData(plugin_base).get("dependent").version == "1.0"
+
+
+@pytest.mark.parametrize("package_args", (("dependent",), ("--all",)))
+def test_plugins_update_does_not_prompt_in_unfrozen_base(
+    conda_cli: CondaCLIFixture,
+    plugin_base: Path,
+    mocker: MockerFixture,
+    package_args: tuple[str, ...],
+):
+    from conda.core.prefix_data import PrefixData
+
+    prompt = mocker.spy(import_module("conda.cli.install"), "prompt")
+    stdout, stderr, code = conda_cli(
+        "plugins",
+        "update",
+        "-n",
+        "base",
+        "--yes",
+        "--solver=classic",
+        *package_args,
+    )
+
+    assert code == 0, stderr
+    assert "Override the freeze" not in stdout + stderr
+    prompt.assert_not_called()
+    assert PrefixData(plugin_base).get("dependent").version == "2.0"
 
 
 @pytest.mark.parametrize(
