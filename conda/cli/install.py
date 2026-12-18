@@ -397,7 +397,7 @@ def install(args, parser, command="install"):
                 context.subdirs,
                 specs_to_add=env.requested_packages,
                 repodata_fn=repodata,
-                command=args.cmd,
+                command=command,
             )
             try:
                 unlink_link_transaction = solver.solve_for_transaction(
