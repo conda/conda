@@ -693,15 +693,18 @@ def execute(args: Namespace, parser: ArgumentParser) -> int:
 
     components = iter_info_components(args, context)
 
+    registered = []
     if getattr(args, "size", False):
         for plugin in envs_list_fields.plugins:
-            context.plugin_manager.register(plugin)
+            # register() returns None if the plugin was already registered;
+            # only unregister what this call actually registered
+            if context.plugin_manager.register(plugin):
+                registered.append(plugin)
     try:
         renderer = InfoRenderer(context)
         renderer.render(components)
     finally:
-        if getattr(args, "size", False):
-            for plugin in envs_list_fields.plugins:
-                context.plugin_manager.unregister(plugin)
+        for plugin in registered:
+            context.plugin_manager.unregister(plugin)
 
     return 0

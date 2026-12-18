@@ -3,10 +3,13 @@
 
 from __future__ import annotations
 
+import re
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
     from conda.testing.fixtures import CondaCLIFixture, TmpEnvFixture
+
+SIZE_PATTERN = re.compile(r"\d+(\.\d+)?\s+(B|KB|MB|GB)")
 
 
 def test_collection():
@@ -47,9 +50,12 @@ def test_action(tmp_env: TmpEnvFixture):
 
 def test_lifecycle(conda_cli: CondaCLIFixture):
     """
-    After `conda info --envs --size` returns, the size field is no longer
-    registered on the global plugin manager.
+    `--size` renders sizes and the size field is no longer registered on the
+    global plugin manager afterwards. JSON `envs_details` gains `size` only
+    when `--size` is passed.
     """
+    import json
+
     from conda.base.context import context
 
     stdout, stderr, err = conda_cli("info", "--envs", "--size")
@@ -61,12 +67,21 @@ def test_lifecycle(conda_cli: CondaCLIFixture):
         for line in stdout.strip().splitlines()
         if line and not line.startswith("#")
     ]
-    import re
-
-    pattern = re.compile(r"\d+(\.\d+)?\s+(B|KB|MB|GB)")
     for line in non_comment:
-        assert pattern.search(line), f"Expected size in line: {line!r}"
+        assert SIZE_PATTERN.search(line), f"Expected size in line: {line!r}"
 
     # After execute() returns, the size field must be gone from the manager.
     registered_names = {f.name for f in context.plugin_manager.get_envs_list_fields()}
     assert "size" not in registered_names
+
+    # JSON: no size key without --size, size key with --size.
+    stdout, stderr, err = conda_cli("info", "--envs", "--json")
+    assert not err
+    parsed = json.loads(stdout.strip())
+    assert all("size" not in row for row in parsed["envs_details"].values())
+
+    stdout, stderr, err = conda_cli("info", "--envs", "--size", "--json")
+    assert not err
+    parsed = json.loads(stdout.strip())
+    assert parsed["envs_details"]
+    assert all("size" in row for row in parsed["envs_details"].values())
