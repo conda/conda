@@ -16,13 +16,12 @@ Headline Guidelines (for message and summary):
 - Be specific.
 - Remember to use a direct and neutral tone.
 
-```{admonition} Target, not a reform mandate
+```{admonition} Reminder
 :class: note
 
 The length and shape rules below are the target for new and rewritten headlines.
 Many existing messages are longer, multi-line, or mechanism-first and the
-existence of these rules does not mandate that they have to change immediately. See the
-outliers below.
+existence of these rules does not mandate that they have to change immediately.
 ```
 
 `message`:
@@ -49,7 +48,7 @@ exposing internals).
 
 `hints`:
 
-Hints are for users to get them back on track. The hint `text` field contains this guidance.
+Hints are for users to get them back on track. The dataclass `GuidanceHint` holds the infromation for the hints with `text` and `hint_code` fields.  The `text` field should follow the following guidelines.
 
 - One hint per action.
 - Start with the action, in imperative form.
