@@ -15,7 +15,9 @@ from conda.common.url import (
     is_ip_address,
     is_ipv6_address,
     is_url,
+    mask_anaconda_token,
     maybe_add_auth,
+    split_anaconda_token,
     split_conda_url_easy_parts,
     split_platform,
     split_scheme_auth_token,
@@ -314,6 +316,17 @@ def test_url_obj_unparse(test_url_obj, expected_url):
 def test_split_scheme_auth_token():
     answer = split_scheme_auth_token("https://u:p@conda.io/t/x1029384756/more/path")
     assert answer == ("conda.io/more/path", "https", "u:p", "x1029384756")
+
+
+def test_anaconda_token_is_a_whole_path_segment():
+    url = "https://conda.io/t/tk_123.456/chan/noarch/a-1.0-0.conda"
+    assert split_anaconda_token(url) == (
+        "https://conda.io/chan/noarch/a-1.0-0.conda",
+        "tk_123.456",
+    )
+    assert mask_anaconda_token(url) == (
+        "https://conda.io/t/<TOKEN>/chan/noarch/a-1.0-0.conda"
+    )
 
 
 def test_url_to_s3_info():
