@@ -345,8 +345,10 @@ def split_anaconda_token(url: str):
         (u'https://1.2.3.4/path', u'<TOKEN>')
         >>> split_anaconda_token("https://1.2.3.4/t/tk_123.456/path")
         (u'https://1.2.3.4/path', u'tk_123.456')
+        >>> split_anaconda_token("https://1.2.3.4/t/tk_123.456?x=1")
+        (u'https://1.2.3.4?x=1', u'tk_123.456')
     """
-    _token_match = re.search(r"/t/([^/]*)", url)
+    _token_match = re.search(r"/t/([^/?#]*)", url)
     token = _token_match.groups()[0] if _token_match else None
     cleaned_url = url.replace("/t/" + token, "", 1) if token is not None else url
     return cleaned_url.rstrip("/"), token

@@ -1494,7 +1494,12 @@ class UrlMatch(ExactStrMatch):
 
     def __init__(self, value):
         super().__init__(value)
-        self._credential_free = remove_auth(split_anaconda_token(self._raw_value)[0])
+        try:
+            self._credential_free = remove_auth(
+                split_anaconda_token(self._raw_value)[0]
+            )
+        except ValueError:
+            self._credential_free = self._raw_value
 
     def match(self, other):
         try:

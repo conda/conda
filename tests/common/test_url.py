@@ -329,6 +329,30 @@ def test_anaconda_token_is_a_whole_path_segment():
     )
 
 
+@pytest.mark.parametrize(
+    "url,cleaned_url,token,masked_url",
+    [
+        (
+            "https://conda.io/t/tk_123.456?download=1",
+            "https://conda.io?download=1",
+            "tk_123.456",
+            "https://conda.io/t/<TOKEN>?download=1",
+        ),
+        (
+            "https://conda.io/t/tk_123.456#fragment",
+            "https://conda.io#fragment",
+            "tk_123.456",
+            "https://conda.io/t/<TOKEN>#fragment",
+        ),
+    ],
+)
+def test_anaconda_token_stops_at_query_and_fragment(
+    url, cleaned_url, token, masked_url
+):
+    assert split_anaconda_token(url) == (cleaned_url, token)
+    assert mask_anaconda_token(url) == masked_url
+
+
 def test_url_to_s3_info():
     answer = url_to_s3_info("s3://bucket-name.bucket/here/is/the/key")
     assert answer == ("bucket-name.bucket", "/here/is/the/key")
