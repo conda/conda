@@ -7,9 +7,11 @@ from typing import TYPE_CHECKING
 
 import pytest
 
+from conda.base.context import reset_context
 from conda.common.compat import on_win
 from conda.exceptions import ResolvePackageNotFound, UnsatisfiableError
 from conda.models.match_spec import MatchSpec
+from conda.models.records import PackageRecord
 from conda.testing import helpers
 
 with helpers.deprecated_import("conda.resolve"):
@@ -90,3 +92,13 @@ def test_solve_missing_package_raises_resolve_package_not_found(
         resolve.solve([spec])
 
     assert exc_info.value.bad_deps == (spec,)
+
+
+def test_classic_order_ignores_date_without_timestamp(monkeypatch):
+    monkeypatch.setenv("CONDA_SOLVER_IGNORE_TIMESTAMPS", "false")
+    reset_context()
+    kwargs = dict(name="pkg", version="1", build_number=0, channel="@", subdir="noarch")
+    date_only = PackageRecord(**kwargs, build="z", date="1970-01-02T00:00:00")
+    timestamped = PackageRecord(**kwargs, build="a", timestamp=1)
+    resolver = Resolve({record: record for record in (date_only, timestamped)})
+    assert resolver.groups["pkg"] == [timestamped, date_only]
