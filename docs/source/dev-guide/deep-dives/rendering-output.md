@@ -211,6 +211,49 @@ confirm_yn("Remove these files", default="no")
 
 Because "no" is signalled by an exception, code after the call can assume the user agreed.
 
+(rendering_output_colors)=
+
+### Accessible colors
+
+The {ref}`accessible_colors <accessible-colors>` setting limits output to the standard 4-bit
+(16-color) ANSI palette, regardless of what the terminal reports. It helps users with color vision
+differences, low-contrast terminal themes, or color-limited terminals. It is a cross-cutting
+setting like `quiet` and `json`: it applies to all output paths and is independent of the
+configured reporter backend, including output produced outside renderer methods.
+
+Any code that emits color, including plugin reporter backends, must:
+
+1. Check {func}`~conda.common.terminal.should_use_color` to decide *whether* to use color.
+2. Check `context.accessible_colors` to decide *how many colors* to use. When it is true, do not
+   use extended-palette (256-color or truecolor) styles; restrict styles to the 16 standard ANSI
+   colors:
+
+```python
+from conda.base.context import context
+from conda.common.terminal import should_use_color
+
+if should_use_color():
+    if context.accessible_colors:
+        ...  # restrict styles to the 16 standard ANSI colors
+    else:
+        ...  # let the renderer detect the terminal's capabilities
+```
+
+Pick colors that remain distinguishable in the 16-color palette, and never use color as the only
+carrier of meaning: also print text or symbols.
+
+To test this behavior, set the environment variable and refresh the context:
+
+```python
+from conda.base.context import reset_context
+
+
+def test_accessible(monkeypatch):
+    monkeypatch.setenv("CONDA_ACCESSIBLE_COLORS", "true")
+    reset_context()
+    ...
+```
+
 ## Loggers
 
 {ref}`deep_dive_logging` covers creating a logger with `getLogger(__name__)`, choosing a level,
@@ -357,3 +400,5 @@ def test_warning_is_logged(caplog):
 * Report failures by raising a {class}`~conda.CondaError`; the exception handler renders it.
 * Do not add new uses of the `conda.stdout*`/`conda.stderr*` loggers, or of
   `conda.gateways.streams.stdoutlog`/`stderrlog`.
+* When emitting color, honor {func}`~conda.common.terminal.should_use_color` and
+  `context.accessible_colors`. See {ref}`rendering_output_colors`.
