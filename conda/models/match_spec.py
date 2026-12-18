@@ -28,7 +28,13 @@ from ..common.io import dashlist
 from ..common.iterators import groupby_to_dict as groupby
 from ..common.path import expand, strip_pkg_extension, url_to_path
 from ..common.serialize import yaml
-from ..common.url import is_url, path_to_url, unquote
+from ..common.url import (
+    is_url,
+    path_to_url,
+    remove_auth,
+    split_anaconda_token,
+    unquote,
+)
 from ..deprecations import deprecated
 from ..exceptions import InvalidMatchSpec, InvalidSpec
 from .channel import Channel
@@ -107,13 +113,6 @@ _CEP26_NAME_RE: re.Pattern[str] = re.compile(
 )
 _CEP26_VIRTUAL_NAME_RE: re.Pattern[str] = re.compile(
     r"^__[a-z0-9][._-]?([a-z0-9]+(\.|-|_|$))*$"
-)
-_URL_CREDENTIALS_RE: re.Pattern[str] = re.compile(
-    r"""
-    (?<=://)[^/@]*@     # user:password@ right after the scheme
-    | /t/[^/]+(?=/)     # anaconda.org /t/<token> path segment
-    """,
-    re.VERBOSE,
 )
 _VERSION_BUILD_RE: re.Pattern[str] = re.compile(
     r"""
@@ -1491,23 +1490,26 @@ class UrlMatch(ExactStrMatch):
     written by conda 26.11.0) or a user and password.
     """
 
-    __slots__ = ("_credential_free", "_basename")
+    __slots__ = ("_credential_free",)
 
     def __init__(self, value):
         super().__init__(value)
-        self._credential_free = _URL_CREDENTIALS_RE.sub("", self._raw_value)
-        # credentials never appear in the filename, so skip the regex when it differs
-        self._basename = self._raw_value[self._raw_value.rfind("/") :]
+        self._credential_free = remove_auth(split_anaconda_token(self._raw_value)[0])
 
     def match(self, other):
         try:
             _other_val = other._raw_value
         except AttributeError:
             _other_val = str(other)
-        return self._raw_value == _other_val or (
-            _other_val.endswith(self._basename)
-            and self._credential_free == _URL_CREDENTIALS_RE.sub("", _other_val)
-        )
+        # local paths carry no credentials, so a /t/ folder there is not a token
+        if self._raw_value == _other_val or _other_val.startswith("file:"):
+            return self._raw_value == _other_val
+        try:
+            other_free = remove_auth(split_anaconda_token(_other_val)[0])
+        except ValueError:
+            # the cache holds cleaned URLs urlparse rejects, e.g. unbracketed IPv6
+            other_free = _other_val
+        return self._credential_free == other_free
 
 
 class ExactLowerStrMatch(ExactStrMatch):

@@ -2595,20 +2595,38 @@ def test_cep_shorthand_rejects_nested_lists_and_yaml_metadata(any_solver, key, v
         MatchSpec(f"pkg[{key}={value}]")
 
 
+_SPEC_URL = "https://u:p@example.com/t/tk-123-456/chan/noarch/a-1.0-0.conda"
+
+
 @pytest.mark.parametrize(
-    "stored_url,matches",
+    "spec_url,stored_url,matches",
     [
-        ("https://example.com/chan/noarch/a-1.0-0.conda", True),
-        ("https://example.com/t/<TOKEN>/chan/noarch/a-1.0-0.conda", True),
-        ("https://example.com/t/tk-123-456/chan/noarch/a-1.0-0.conda", True),
-        ("https://example.com/chan/noarch/a-1.0-1.conda", False),
-        ("https://example.com/other/noarch/a-1.0-0.conda", False),
-        ("https://other.com/chan/noarch/a-1.0-0.conda", False),
+        (_SPEC_URL, "https://example.com/chan/noarch/a-1.0-0.conda", True),
+        (_SPEC_URL, "https://example.com/t/<TOKEN>/chan/noarch/a-1.0-0.conda", True),
+        (_SPEC_URL, "https://example.com/t/tk-123-456/chan/noarch/a-1.0-0.conda", True),
+        (_SPEC_URL, "https://example.com/chan/noarch/a-1.0-1.conda", False),
+        (_SPEC_URL, "https://example.com/other/noarch/a-1.0-0.conda", False),
+        (_SPEC_URL, "https://other.com/chan/noarch/a-1.0-0.conda", False),
+        (
+            "https://example.com/t/<TOKEN>/chan/noarch/a-1.0-0.conda",
+            "https://example.com/chan/noarch/a-1.0-0.conda",
+            True,
+        ),
+        (
+            "https://me@corp.com:pw@Example.COM/chan/noarch/a-1.0-0.conda",
+            "https://example.com/chan/noarch/a-1.0-0.conda",
+            True,
+        ),
+        (
+            "file:///home/me/t/build2/a-1.0-0.conda",
+            "file:///home/me/t/build1/a-1.0-0.conda",
+            False,
+        ),
     ],
 )
-def test_url_match_ignores_credentials(stored_url: str, matches: bool):
-    spec_url = "https://u:p@example.com/t/tk-123-456/chan/noarch/a-1.0-0.conda"
-    spec = MatchSpec({"url": spec_url})
+def test_url_match_ignores_credentials(spec_url: str, stored_url: str, matches: bool):
+    # parse the URL string like an @EXPLICIT line, so the channel is checked too
+    spec = MatchSpec(spec_url)
     record = PackageRecord(
         name="a",
         version="1.0",
