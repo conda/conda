@@ -337,6 +337,7 @@ class PrefixData(metaclass=PrefixDataType):
         - Make sure the path does not contain `:` or `;` (OS-dependent).
         - Disallow immediately nested environments (e.g. `$CONDA_ROOT` and `$CONDA_ROOT/my-env`).
         - Warn if there are spaces in the path.
+        - Warn if the environment directory is named `.venv` (reserved by PEP 832).
 
         Args:
             expand_path: Whether to process `~` and environment variables in the string.
@@ -358,6 +359,17 @@ class PrefixData(metaclass=PrefixDataType):
         if " " in prefix_str:
             log.warning(
                 "Environment paths should not contain spaces. Prefix: '%s'",
+                prefix_str,
+            )
+        # environments in envs_dirs are never in a project root
+        if self.prefix_path.name == ".venv" and not self.name:
+            log.warning(
+                "Environment directories should not be named '.venv'. Prefix: '%s'\n"
+                "PEP 832 reserves a project-root '.venv' for Python virtual "
+                "environments, which tools detect through '.venv/pyvenv.cfg'. "
+                "Conda environments don't have that file, so tools that implement "
+                "PEP 832 may report this environment as invalid. Use a different "
+                "directory name or a named environment (-n NAME) instead.",
                 prefix_str,
             )
         parent = self.__class__(self.prefix_path.parent)
