@@ -96,6 +96,10 @@ persistent `<target>.lock` file beside the resolved target must not be removed
 while writers may exist. The index-cache `no_lock` setting does not disable these
 locks.
 
+On POSIX, writing an existing file also locks the file itself before the lock
+file. If permissions prevent opening the lock file, the write continues with only
+this file lock. In-place writes always hold it.
+
 Use trusted directories. Source and staging checks are separate from replacement,
 so writers that ignore these locks can still race with an operation. The API does
 not provide race-free protection against arbitrary writers or hostile directory
