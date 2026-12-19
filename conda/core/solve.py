@@ -785,7 +785,7 @@ class Solver(BaseSolver):
             )
             if unmatched_specs_to_remove:
                 raise PackagesNotFoundInPrefixError(
-                    tuple(sorted(str(s) for s in unmatched_specs_to_remove)),
+                    tuple(sorted(unmatched_specs_to_remove, key=str)),
                     prefix=self.prefix,
                 )
 
