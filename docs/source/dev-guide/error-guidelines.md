@@ -10,9 +10,7 @@ When new errors are introduced, start with an explanatory message. Only add summ
 
 ## Error messaging fields
 
-A `CondaError` takes its headline text as its first argument (`message`). The
-optional `summary`, `cause`, and `hints` fields are passed through the
-`guidance` keyword argument:
+A `CondaError` takes its headline text as its first argument (`message`). The optional `summary`, `cause`, and `hints` fields are passed through the `guidance` keyword argument:
 
 ```python
 from conda.exceptions import CondaValueError
@@ -63,9 +61,7 @@ existence of these rules does not mandate that they have to change immediately.
 
 `summary`:
 
-**Purpose:** A replacement headline for when `message` can't meet the headline
-rules and can't safely be rewritten (long, multi-line, mechanism-first, or
-exposing internals).
+**Purpose:** A replacement headline for when `message` can't meet the headline rules and can't safely be rewritten (long, multi-line, mechanism-first, or exposing internals).
 
 - Setting `summary` hides `message` from terminal output (both appear in
   `--json`). Move any detail the user needs into `cause` or hints.
@@ -121,4 +117,6 @@ Hints are for users to get them back on track. The dataclass `GuidanceHint` hold
 
 - `conda/cli/main_list.py`: ``No packages match '{regex}'.`` names the failing input and stops.
 - `conda/exceptions.py`: "Cannot mix environment file formats." states the mechanism without blaming the user.
-- `conda/exceptions.py`: a hint that starts with the action ("Check for pinned packages") and puts the command on its own line.
+- `conda/core/launchers.py`: "Could not find {short_path!r} in the conda-launchers package. Install conda-launchers with support for {subdir!r}." names both the missing file and the concrete action.
+- `conda/core/link.py`: `RemoveError` pairs the summary "Conda cannot remove itself." with the cause "The planned transaction would uninstall the conda package without linking a replacement." and actionable hints.
+- `conda/plugins/subcommands/plugins/package_validation.py`: `` `conda plugins update` cannot set environment variables from environment files. `` names the command and the unsupported operation without blame.
