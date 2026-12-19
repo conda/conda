@@ -1,0 +1,8 @@
+### Enhancements
+
+* Add `--no-compile-pyc` to `conda create`, `conda install`, and `conda update`, and a `compile_pyc` setting, to skip Python bytecode compilation during installation. (#15969 via #16352)
+* Use `default_threads`, when set, as the number of worker processes for Python bytecode compilation during installation. (#15969 via #16352)
+
+### Bug fixes
+
+* Remove bytecode that Python cached after installation when removing the package that owns the source files. (#15969 via #16352)
