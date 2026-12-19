@@ -58,7 +58,9 @@ Someone else can create an environment from the file:
 
    conda create --file environment.yaml
 
-The export records requested packages rather than every resolved dependency.
-For other ways to share an environment, including options for recording exact
-packages, see :doc:`../tasks/manage-environments`. For guidance on choosing
+The export records requested packages rather than every resolved dependency,
+so the other computer may get newer versions. For an analysis you need to
+reproduce exactly, keep :ref:`a lockfile <multi-platform-lockfiles>` with the
+project as well. For other ways to share an environment, see
+:doc:`../tasks/manage-environments`. For guidance on choosing
 package sources, see :doc:`channels`.
