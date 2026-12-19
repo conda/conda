@@ -66,10 +66,18 @@ then run:
 Sharing environments
 ====================
 
+There are two kinds of files for sharing an environment:
+
+- An environment file, such as ``environment.yml``, lists the packages you
+  asked for. Conda solves it again each time you use it, so it adapts to
+  other platforms, but package versions can change over time.
+- A lockfile records the exact packages of a solved environment, for one or
+  more platforms. Conda installs them without solving again, so keeping a
+  lockfile with your project lets anyone recreate the same environment later.
+  See :ref:`multi-platform-lockfiles`.
+
 An ``environment.yml`` file describes an environment's name, channels, and
-dependencies. You can share the file with someone who needs a similar setup,
-or keep it with a project so that you can recreate the environment later.
-For example:
+dependencies. For example:
 
 .. code-block:: yaml
 
