@@ -31,6 +31,7 @@ from ..test_package_cache_policies import load_condarc
 if TYPE_CHECKING:
     from pathlib import Path
 
+    from pytest import CaptureFixture, MonkeyPatch
     from pytest_mock import MockerFixture
 
 
@@ -759,3 +760,128 @@ def test_determine_link_type_cli_copy_overrides_cache_policy(
     )
 
     assert link_type == LinkType.copy
+
+
+def _prelink_action_group(
+    pkg_dir: Path, files: dict[str, str] | None
+) -> SimpleNamespace:
+    if files is not None:
+        msg_dir = pkg_dir / "info" / "prelink_messages"
+        msg_dir.mkdir(parents=True)
+        for name, content in files.items():
+            path = msg_dir / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(content)
+    return SimpleNamespace(pkg_data=SimpleNamespace(extracted_package_dir=str(pkg_dir)))
+
+
+@pytest.mark.parametrize("json_output", [False, True])
+def test_verify_pre_link_message_stdout_vs_stderr(
+    json_output: bool,
+    tmp_path: Path,
+    capsys: CaptureFixture[str],
+    mocker: MockerFixture,
+    monkeypatch: MonkeyPatch,
+):
+    monkeypatch.setenv("CONDA_JSON", "yes" if json_output else "no")
+    reset_context()
+    assert context.json is json_output
+    confirm = mocker.patch("conda.core.link.confirm_yn", return_value=True)
+
+    group = _prelink_action_group(
+        tmp_path / "pkg", {"LICENSE.txt": "Read the license.\n"}
+    )
+    UnlinkLinkTransaction()._verify_pre_link_message([group])
+
+    stdout, stderr = capsys.readouterr()
+    printed = stderr if json_output else stdout
+    other = stdout if json_output else stderr
+    assert "The following PRELINK MESSAGES are INCLUDED:" in printed
+    assert "File LICENSE.txt:" in printed
+    assert "Read the license." in printed
+    assert "PRELINK MESSAGES" not in other
+    assert "Read the license." not in other
+    confirm.assert_called_once_with()
+
+
+@pytest.mark.parametrize(
+    "files",
+    [None, {}],
+    ids=["missing-dir", "empty-dir"],
+)
+def test_verify_pre_link_message_skips_without_files(
+    files: dict[str, str] | None,
+    tmp_path: Path,
+    capsys: CaptureFixture[str],
+    mocker: MockerFixture,
+):
+    confirm = mocker.patch("conda.core.link.confirm_yn", return_value=True)
+
+    group = _prelink_action_group(tmp_path / "pkg", files)
+    UnlinkLinkTransaction()._verify_pre_link_message([group])
+
+    stdout, stderr = capsys.readouterr()
+    assert "PRELINK MESSAGES" not in stdout
+    assert "PRELINK MESSAGES" not in stderr
+    confirm.assert_not_called()
+
+
+def test_verify_pre_link_message_multiple_packages_and_files(
+    tmp_path: Path,
+    capsys: CaptureFixture[str],
+    mocker: MockerFixture,
+    monkeypatch: MonkeyPatch,
+):
+    monkeypatch.setenv("CONDA_JSON", "yes")
+    reset_context()
+    assert context.json
+    confirm = mocker.patch("conda.core.link.confirm_yn", return_value=True)
+
+    groups = [
+        _prelink_action_group(
+            tmp_path / "pkg1",
+            {
+                "LICENSE.txt": "License text.\n",
+                "subdir/NOTICE.txt": "Notice text.\n",
+            },
+        ),
+        _prelink_action_group(tmp_path / "pkg2", {"README.txt": "Readme text.\n"}),
+        _prelink_action_group(tmp_path / "pkg3", None),
+        _prelink_action_group(tmp_path / "pkg4", {}),
+    ]
+    UnlinkLinkTransaction()._verify_pre_link_message(groups)
+
+    stdout, stderr = capsys.readouterr()
+    assert not stdout
+    assert "License text." in stderr
+    assert "Notice text." in stderr
+    assert "Readme text." in stderr
+    assert "LICENSE.txt" in stderr
+    assert "NOTICE.txt" in stderr
+    assert "README.txt" in stderr
+    confirm.assert_called_once_with()
+
+
+def test_verify_pre_link_message_quiet_still_prints_to_stdout(
+    tmp_path: Path,
+    capsys: CaptureFixture[str],
+    mocker: MockerFixture,
+    monkeypatch: MonkeyPatch,
+):
+    monkeypatch.setenv("CONDA_JSON", "no")
+    monkeypatch.setenv("CONDA_QUIET", "yes")
+    reset_context()
+    assert not context.json
+    assert context.quiet
+    confirm = mocker.patch("conda.core.link.confirm_yn", return_value=True)
+
+    group = _prelink_action_group(
+        tmp_path / "pkg", {"LICENSE.txt": "Read the license.\n"}
+    )
+    UnlinkLinkTransaction()._verify_pre_link_message([group])
+
+    stdout, stderr = capsys.readouterr()
+    assert "The following PRELINK MESSAGES are INCLUDED:" in stdout
+    assert "Read the license." in stdout
+    assert "PRELINK MESSAGES" not in stderr
+    confirm.assert_called_once_with()

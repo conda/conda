@@ -345,6 +345,8 @@ class UnlinkLinkTransaction:
 
     def _verify_pre_link_message(self, all_link_groups):
         flag_pre_link = False
+        # Match post-link messages(): keep --json stdout as a single JSON document.
+        stream = sys.stderr if context.json else sys.stdout
         for act in all_link_groups:
             prelink_msg_dir = (
                 Path(act.pkg_data.extracted_package_dir) / "info" / "prelink_messages"
@@ -353,13 +355,16 @@ class UnlinkLinkTransaction:
                 item for item in prelink_msg_dir.glob("**/*") if item.is_file()
             )
             if prelink_msg_dir.is_dir() and all_msg_subdir:
-                print("\n\nThe following PRELINK MESSAGES are INCLUDED:\n\n")
+                print(
+                    "\n\nThe following PRELINK MESSAGES are INCLUDED:\n\n",
+                    file=stream,
+                )
                 flag_pre_link = True
 
                 for msg_file in all_msg_subdir:
-                    print(f"  File {msg_file.name}:\n")
-                    print(indent(msg_file.read_text(), "  "))
-                    print()
+                    print(f"  File {msg_file.name}:\n", file=stream)
+                    print(indent(msg_file.read_text(), "  "), file=stream)
+                    print(file=stream)
         if flag_pre_link:
             confirm_yn()
 

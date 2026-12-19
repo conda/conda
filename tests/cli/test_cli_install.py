@@ -11,6 +11,8 @@ import pytest
 from conda.base.context import context, reset_context
 from conda.cli.install import install as install_command
 from conda.cli.install import reinstall_packages
+from conda.common.serialize import json
+from conda.core import link
 from conda.core.prefix_data import PrefixData
 from conda.core.solve import Solver
 from conda.exceptions import (
@@ -58,14 +60,54 @@ def test_pre_link_message(
     tmp_env: TmpEnvFixture,
     conda_cli: CondaCLIFixture,
 ):
+    confirm = mocker.spy(link, "confirm_yn")
     with tmp_env() as prefix:
-        stdout, _, _ = conda_cli(
+        stdout, stderr, code = conda_cli(
             "install",
             *("--prefix", prefix),
             "pre_link_messages_package",
             "--yes",
         )
+        assert code == 0, f"conda install failed ({code}): {stderr}"
+        assert "The following PRELINK MESSAGES are INCLUDED:" in stdout
         assert "Lorem ipsum dolor sit amet" in stdout
+        assert "Spam spam spam" in stdout
+        assert "PRELINK MESSAGES" not in stderr
+        confirm.assert_called()
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize("command", ("install", "create"))
+@pytest.mark.parametrize("yes", (True, False), ids=("yes", "no-yes"))
+def test_pre_link_message_json(
+    command: str,
+    yes: bool,
+    test_recipes_channel: Path,
+    mocker: MockerFixture,
+    tmp_env: TmpEnvFixture,
+    path_factory: PathFactoryFixture,
+    conda_cli: CondaCLIFixture,
+):
+    confirm = mocker.spy(link, "confirm_yn")
+    extra = ("--yes",) if yes else ()
+    with tmp_env() if command == "install" else nullcontext(path_factory()) as prefix:
+        stdout, stderr, code = conda_cli(
+            command,
+            "--prefix",
+            prefix,
+            "pre_link_messages_package",
+            "--json",
+            *extra,
+        )
+        assert code == 0, f"conda {command} --json failed ({code}): {stderr}"
+        parsed = json.loads(stdout)
+        assert parsed["success"] is True
+        assert "PRELINK MESSAGES" not in stdout
+        assert "Lorem ipsum dolor sit amet" not in stdout
+        assert "The following PRELINK MESSAGES are INCLUDED:" in stderr
+        assert "Lorem ipsum dolor sit amet" in stderr
+        assert "Spam spam spam" in stderr
+        confirm.assert_called()
 
 
 @pytest.mark.integration
