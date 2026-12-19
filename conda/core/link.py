@@ -353,13 +353,15 @@ class UnlinkLinkTransaction:
                 item for item in prelink_msg_dir.glob("**/*") if item.is_file()
             )
             if prelink_msg_dir.is_dir() and all_msg_subdir:
-                print("\n\nThe following PRELINK MESSAGES are INCLUDED:\n\n")
+                # keep stdout parseable when it carries the --json result
+                out = sys.stderr if context.json else sys.stdout
+                print("\n\nThe following PRELINK MESSAGES are INCLUDED:\n\n", file=out)
                 flag_pre_link = True
 
                 for msg_file in all_msg_subdir:
-                    print(f"  File {msg_file.name}:\n")
-                    print(indent(msg_file.read_text(), "  "))
-                    print()
+                    print(f"  File {msg_file.name}:\n", file=out)
+                    print(indent(msg_file.read_text(), "  "), file=out)
+                    print(file=out)
         if flag_pre_link:
             confirm_yn()
 

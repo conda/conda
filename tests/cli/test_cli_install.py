@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: BSD-3-Clause
 from __future__ import annotations
 
+import json
 from argparse import Namespace
 from contextlib import nullcontext
 from typing import TYPE_CHECKING
@@ -66,6 +67,24 @@ def test_pre_link_message(
             "--yes",
         )
         assert "Lorem ipsum dolor sit amet" in stdout
+
+
+@pytest.mark.integration
+def test_pre_link_message_json(
+    test_recipes_channel: Path,
+    tmp_env: TmpEnvFixture,
+    conda_cli: CondaCLIFixture,
+):
+    with tmp_env() as prefix:
+        stdout, stderr, _ = conda_cli(
+            "install",
+            *("--prefix", prefix),
+            "pre_link_messages_package",
+            "--yes",
+            "--json",
+        )
+        assert json.loads(stdout)["success"]
+        assert "Lorem ipsum dolor sit amet" in stderr
 
 
 @pytest.mark.integration
