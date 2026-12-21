@@ -12,76 +12,153 @@ This page contains recent additions to `conda` worth your attention, including f
 
 :::
 ---
-## Manage conda plugins
+## Protected base for a more stable conda installation
 
-:::::::{card}
+::::{card}
 :class-card: sd-rounded-3 conda-feature-card conda-feature-stable
 
-{bdg-light}`Available in conda 26.11.0 or later` &nbsp; {bdg-success}`Stable`
+{bdg-light}`Available in conda 26.11 or later` &nbsp; {bdg-success}`Stable`
 
-Use `conda plugins list` to see installed plugins and `conda plugins info NAME`
-to inspect their metadata and registered hooks. Conda 26.11.0 adds
-`conda plugins install`, `conda plugins update`, and `conda plugins remove`
-to manage their packages. Conda checks requested packages
-for conda entry points before confirming installation or updates. This identifies
-plugin packages, but does not verify that their code is safe.
+When you work in `base`, your packages accumulate alongside those conda needs to
+run, and over time dependency conflicts can block updates or break conda
+altogether.
 
-::::::{dropdown} How to manage a plugin
+Conda can mark `base` as
+[frozen (CEP 22)](https://conda.org/learn/ceps/cep-0022/), so ordinary conda
+commands refuse to install, update, or remove packages there.
+
+The conda-self migration below adds conda's frozen marker. It does not add
+the PEP 668 `EXTERNALLY-MANAGED` marker that makes pip refuse changes to the
+environment by default. Conda-pypi
+[stopped adding that marker](https://github.com/conda/conda-pypi/pull/352)
+because it broke existing pip workflows.
+
+:::{dropdown} Getting started
 :animate: fade-in-slide-down
 
-Choose the example for your distribution. Do not install conda-forge packages
-into an Anaconda Distribution or Miniconda `base` environment using `defaults`.
+Check whether your `base` environment is protected:
 
-:::::{tab-set}
-
-::::{tab-item} Anaconda Distribution / Miniconda
-:sync: anaconda
-
-Keep `base` unchanged and create a separate conda-forge environment for `conda-tree`:
-
-```console
-conda create --name conda-forge-plugins --override-channels --channel conda-forge conda
-conda plugins install --name conda-forge-plugins --override-channels --channel conda-forge conda-tree
-conda run --name conda-forge-plugins python -m conda plugins list
-conda run --name conda-forge-plugins python -m conda plugins info conda-tree
-conda plugins update --name conda-forge-plugins --override-channels --channel conda-forge conda-tree
-conda plugins remove --name conda-forge-plugins --override-channels --channel conda-forge conda-tree
+```bash
+conda doctor --name base base-protection
 ```
+
+If `base` isn't frozen, read the
+[migration guide](https://conda.github.io/conda-self/guides/protecting-base/)
+before running the fix:
+
+```bash
+conda doctor --name base base-protection --fix
+```
+
+For a `base` environment that isn't frozen, the command plans a new
+`default` environment for your working packages and shows the changes before
+asking for confirmation.
+Package versions may change. After confirmation, it prepares `default` and
+freezes `base`. Base keeps conda, its plugins, configured permanent packages,
+installed packages listed in the installer snapshot, and their dependencies.
+
+Activate the new environment:
+
+
+:::
+
+With base protection enabled, use
+[`conda self`](#manage-your-conda-installation-with-conda-self) to manage
+your conda installation and
+[`conda plugins`](#manage-conda-plugins-with-conda-plugins) to manage plugins.
+
+:::{note}
+Anaconda, Inc. provides
+[Miniconda Protected Base Environment installers](https://www.anaconda.com/docs/getting-started/protected-base-beta)
+that also protect `base` against pip changes and create a working environment
+named `python-<VERSION>`.
+:::
 
 ::::
 
-::::{tab-item} Miniforge
-:sync: conda-forge
+## Manage your conda installation with `conda self`
 
-For a Miniforge `base` environment containing compatible conda-forge packages:
+::::{card}
+:class-card: sd-rounded-3 conda-feature-card conda-feature-stable
 
-```console
-conda plugins install --name base --override-channels --channel conda-forge conda-tree
+{bdg-light}`Available in conda 26.11 or later` &nbsp; {bdg-success}`Stable`
+
+Updating conda has historically meant running regular package commands against
+`base`, such as `conda update --name base conda`. These commands treat conda
+like any other package.
+
+`conda self` provides dedicated commands for managing conda installations. It's now the recommended way to update conda and its plugins, and it works whether or not `base` is protected.
+
+:::{dropdown} Getting started
+:animate: fade-in-slide-down
+
+Update conda, its dependencies, and plugins:
+
+```bash
+conda self update
+```
+
+Reset `base` to a saved snapshot or a reduced package set:
+
+```bash
+conda self reset
+```
+
+:::
+
+See the **[conda-self documentation](https://conda.github.io/conda-self/)**
+for reset modes, update options, and usage examples.
+
+::::
+
+## Manage conda plugins with `conda plugins`
+
+::::{card}
+:class-card: sd-rounded-3 conda-feature-card conda-feature-stable
+
+{bdg-light}`Available in conda 26.11 or later` &nbsp; {bdg-success}`Stable`
+
+Plugins extend conda with features like new subcommands and solvers.
+
+`conda plugins list` and `conda plugins info` show plugins loaded by the
+running conda installation. Use `install`, `update`, and `remove` to manage
+plugin packages, with `--name base` to target `base` even when another
+environment is active.
+
+:::{dropdown} Getting started
+:animate: fade-in-slide-down
+
+List installed plugins or inspect a specific plugin:
+
+```bash
 conda plugins list
-conda plugins info conda-tree
-conda plugins update --name base --override-channels --channel conda-forge conda-tree
-conda plugins remove --name base --override-channels --channel conda-forge conda-tree
+conda plugins info <PLUGIN>
 ```
 
+Install, update, or remove a plugin in `base`:
+
+```bash
+conda plugins install --name base <PLUGIN>
+conda plugins update --name base <PLUGIN>
+conda plugins remove --name base <PLUGIN>
+```
+
+Plugins are installed from your configured channels. To minimize
+dependency conflicts, use the same channels as the rest of your
+conda installation.
+
+:::{note}
+In an interactive terminal, `install` asks permission to override the freeze
+on `base`. For scripts, JSON output, or the `update` and `remove` commands,
+add `--override-frozen`. These commands leave base frozen.
+:::
+
+:::
+
+See **{doc}`Managing plugin packages </user-guide/concepts/conda-plugins>`**
+for all available commands and options.
+
 ::::
-
-:::::
-
-Replace the package name in the update command with `--all` to update all conda
-plugin packages in the same environment, keeping the target and channel options.
-This disables automatic conda upgrades, but dependency changes may still update
-conda or other packages. Review the package plan before confirming.
-
-Plugins must be installed in the environment running conda. Choose channels
-compatible with that environment's existing packages; the guide below explains
-how to use a separate environment when needed.
-
-::::::
-
-See **{doc}`Managing plugin packages </user-guide/concepts/conda-plugins>`** for
-more examples, or **{doc}`the command reference </commands/plugins>`** for all options.
-
-:::::::
 
 ## Faster solves: conda-rattler-solver is now conda's default solver
 
@@ -249,46 +326,4 @@ conda install <package-name>
 :::
 
 For more details and limitations, see **{doc}`Installing packages from PyPI with conda </user-guide/tasks/install-packages-from-pypi>`**.
-::::
-
-## Reproducible environments with multi-platform lockfiles
-
-::::{card}
-:class-card: sd-rounded-3 conda-feature-card conda-feature-stable
-
-{bdg-light}`Available in conda 26.5 or later` &nbsp; {bdg-success}`Stable`
-
-
-Conda can export environments to lockfiles and create environments from them. A lockfile pins exact package versions and builds, so conda recreates the environment without solving again. A single multi-platform lockfile can contain resolved packages for Linux, macOS, and Windows.
-
-The `conda-lock.yaml` and `pixi.lock` formats are supported natively. No additional tools or plugins are required.
-
-:::{dropdown} How to use it
-:animate: fade-in-slide-down
-
-Export a lockfile for an existing environment:
-
-```bash
-conda export --name myenv --file conda-lock.yaml
-```
-
-Create an environment from the lockfile:
-
-```bash
-conda create --name myenv-copy --file conda-lock.yaml
-```
-
-Export a lockfile that covers multiple platforms:
-
-```bash
-conda export --name myenv --file conda-lock.yaml \
-  --platform linux-64 \
-  --platform osx-arm64 \
-  --platform win-64
-```
-
-:::
-
-For more details, see **[Multi-platform lockfiles](https://docs.conda.io/projects/conda/en/stable/user-guide/tasks/manage-environments.html#multi-platform-lockfiles)**.
-
 ::::

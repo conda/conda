@@ -24,7 +24,8 @@ from ...auxlib.logz import stringify
 from ...base.constants import CONDA_HOMEPAGE_URL, REPODATA_FN, REPODATA_SHARDS_FN
 from ...base.context import context
 from ...common.serialize import json
-from ...common.url import join_url, maybe_unquote
+from ...common.url import join_url, mask_anaconda_token, maybe_unquote
+from ...common.url import remove_auth as url_remove_auth
 from ...core.package_cache_data import PackageCacheData
 from ...deprecations import deprecated
 from ...exceptions import (
@@ -530,6 +531,8 @@ class RepodataState(UserDict):
         if key in self._strings and not isinstance(item, str):
             log.debug('Replaced non-str RepodataState[%s] with ""', key)
             item = ""
+        if key == URL_KEY and item:
+            item = url_remove_auth(mask_anaconda_token(item))
         return super().__setitem__(key, item)
 
     def __getitem__(self, key: str) -> Any:
@@ -667,6 +670,13 @@ class RepodataCache:
             except OSError:
                 pass
 
+    def _sanitized_state(self):
+        """Return cache state with credential-bearing URLs sanitized for persistence."""
+        state = dict(self.state)
+        if url := state.get(URL_KEY):
+            state[URL_KEY] = url_remove_auth(mask_anaconda_token(url))
+        return state
+
     def replace(self, temp_path: Path, target=None):
         """
         Rename path onto <repodata> path, synchronize state.
@@ -691,7 +701,7 @@ class RepodataCache:
                 target.unlink()
                 temp_path.rename(target)
 
-            state_file.write(json.dumps(dict(self.state), indent=2))
+            state_file.write(json.dumps(self._sanitized_state(), indent=2))
 
     def refresh(self, refresh_ns=0):
         """
@@ -703,7 +713,7 @@ class RepodataCache:
             state_file.seek(0)
             state_file.truncate()
             self.state["refresh_ns"] = refresh_ns or time.time_ns()
-            state_file.write(json.dumps(dict(self.state), indent=2))
+            state_file.write(json.dumps(self._sanitized_state(), indent=2))
 
     @contextmanager
     def lock(self, mode="a+"):
