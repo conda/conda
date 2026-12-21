@@ -1,0 +1,19 @@
+### Enhancements
+
+* <news item>
+
+### Bug fixes
+
+* Make `conda plugins install`, `update` and `remove` manage the `base` environment when neither `--name` nor `--prefix` is given, matching the running conda installation that `conda plugins list` and `info` inspect. Before, they acted on the active environment, so with another environment activated they missed the plugins conda actually loads, and `install` added a second copy of conda to that environment. To manage plugins in another environment, pass `--name` or `--prefix`. (#17127 via #17132)
+
+### Deprecations
+
+* <news item>
+
+### Docs
+
+* <news item>
+
+### Other
+
+* <news item>

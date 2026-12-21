@@ -193,7 +193,7 @@ def test_plugins_install_help(
     out, err, exc = conda_cli("plugins", "install", "--help", raises=SystemExit)
 
     assert exc.value.code == 0
-    assert "Install conda plugin packages into an environment." in out
+    assert "Install conda plugin packages into the base environment." in out
     assert "package_spec" in out
     assert "--all" not in out
     assert "--only-deps" not in out
@@ -220,7 +220,7 @@ def test_plugins_remove_help(
     out, err, exc = conda_cli("plugins", "remove", "--help", raises=SystemExit)
 
     assert exc.value.code == 0
-    assert "Remove conda plugin packages from an environment." in out
+    assert "Remove conda plugin packages from the base environment." in out
     assert "package_name" in out
     assert "--all" not in out
     assert not err
@@ -233,7 +233,7 @@ def test_plugins_update_help(
     out, err, exc = conda_cli("plugins", "update", "--help", raises=SystemExit)
 
     assert exc.value.code == 0
-    assert "Update conda plugin packages in an environment." in out
+    assert "Update conda plugin packages in the base environment." in out
     assert "--all" in out
     assert "package_spec" in out
     assert "--only-deps" not in out
@@ -498,6 +498,25 @@ def test_plugins_install_declines_frozen_base(
     assert "(y/[n])?" in stdout
     assert "Package Plan" not in stdout
     assert marker.read_bytes() == contents
+
+
+def test_plugins_install_prompts_in_frozen_base_by_default(
+    conda_cli: CondaCLIFixture,
+    frozen_base: Path,
+    monkeypatch: MonkeyPatch,
+    tmp_path: Path,
+):
+    # Another environment is active, as with base protection.
+    monkeypatch.setenv("CONDA_PREFIX", str(tmp_path / "active"))
+    monkeypatch.setenv("CONDA_DEFAULT_ENV", "active")
+    monkeypatch.setattr("sys.stdin", StringIO("n\n"))
+
+    stdout, stderr, exc = conda_cli(
+        "plugins", "install", "example-plugin", raises=EnvironmentIsFrozenError
+    )
+
+    assert "Frozen by admin" in str(exc.value)
+    assert "(y/[n])?" in stdout
 
 
 def test_plugins_install_requires_yes_from_reporter(
@@ -1192,6 +1211,51 @@ def test_plugins_remove_delegates_to_conda_remove(
     assert parser.prog.endswith("plugins remove")
     assert not out
     assert not err
+
+
+@pytest.mark.parametrize("subcommand", ("install", "update", "remove"))
+@pytest.mark.parametrize("target", ("default", "name", "prefix"))
+def test_plugins_target_base_by_default(
+    plugin_manager_with_plugins_command: CondaPluginManager,
+    conda_cli: CondaCLIFixture,
+    mocker: MockerFixture,
+    monkeypatch: MonkeyPatch,
+    tmp_path: Path,
+    subcommand: str,
+    target: str,
+):
+    from conda.base.context import context
+
+    base = tmp_path / "base"
+    envs_dir = tmp_path / "envs"
+    (envs_dir / "other").mkdir(parents=True)
+    monkeypatch.setenv("CONDA_ROOT_PREFIX", str(base))
+    monkeypatch.setenv("CONDA_ENVS_DIRS", str(envs_dir))
+    # Another environment is active, as with base protection.
+    monkeypatch.setenv("CONDA_PREFIX", str(envs_dir / "active"))
+    monkeypatch.setenv("CONDA_DEFAULT_ENV", "active")
+    mocker.patch.object(
+        import_module("conda.plugins.subcommands.plugins.package_validation"),
+        "get_installed_plugin_package_names",
+        return_value=frozenset({"conda-test-plugin"}),
+    )
+    module = import_module(f"conda.plugins.subcommands.plugins.{subcommand}")
+    targets = []
+    mocker.patch.object(
+        getattr(module, f"main_{subcommand}"),
+        "execute",
+        side_effect=lambda *_: targets.append(context.target_prefix) or 0,
+    )
+    options, expected = {
+        "default": ((), base),
+        "name": (("--name", "other"), envs_dir / "other"),
+        "prefix": (("--prefix", str(tmp_path / "prefix")), tmp_path / "prefix"),
+    }[target]
+
+    out, err, code = conda_cli("plugins", subcommand, *options, "conda-test-plugin")
+
+    assert code == 0, f"conda plugins {subcommand} failed ({code}): {err}"
+    assert targets == [str(expected)]
 
 
 def test_plugins_remove_rejects_non_plugin_package(

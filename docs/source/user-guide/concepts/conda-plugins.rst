@@ -24,19 +24,18 @@ the running conda installation. See :doc:`the command reference
 
 .. tip::
 
-   For managing installation wide plugins, be sure to target the ``base``
-   environment by specifying the ``base`` environment as the target. For
-   example, ``conda plugins install -n base PACKAGE``. If the ``base`` environment
-   is protected, you may additionally provide the ``--override-frozen``
-   argument  (see :ref:`frozen-env`). See the
-   `conda-self documentation <https://conda.github.io/conda-self/>`_
-   for details.
+   Without ``--name`` or ``--prefix``, ``conda plugins install``, ``update``,
+   and ``remove`` manage the ``base`` environment, even when another environment
+   is active. ``base`` is the root prefix: the environment of the Python
+   interpreter running conda, unless ``root_prefix`` points elsewhere. If the
+   ``base`` environment is protected, see :ref:`frozen-env` and the
+   `conda-self documentation <https://conda.github.io/conda-self/>`_.
 
 Installing plugins
 ------------------
 
-Use ``conda plugins install`` to install a conda plugin package into an environment.
-Select the environment containing the conda installation you want to extend with
+Use ``conda plugins install`` to install a conda plugin package into ``base``.
+To extend the conda installation in another environment, select it with
 ``--name`` or ``--prefix``. Choose plugin packages from channels compatible with
 the packages already installed there.
 
@@ -117,9 +116,9 @@ The environment must also contain conda, as in the example above:
 Changing plugins in a frozen environment
 ----------------------------------------
 
-When you run ``conda plugins install -n base PACKAGE``,
-``conda plugins update -n base PACKAGE``, or
-``conda plugins remove -n base PACKAGE`` in a terminal and base is
+When you run ``conda plugins install PACKAGE``,
+``conda plugins update PACKAGE``, or
+``conda plugins remove PACKAGE`` in a terminal and base is
 :ref:`frozen <frozen-env>`, conda shows the freeze reason and asks whether to
 override it for this installation, update, or removal. Press Enter to leave base
 untouched.
