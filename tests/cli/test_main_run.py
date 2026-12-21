@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import signal
 import stat
 import subprocess
 import uuid
@@ -60,6 +61,22 @@ def test_run_returns_nonzero_errorlevel(
         assert not stdout
         assert stderr
         assert err == 5
+
+
+@pytest.mark.skipif(on_win, reason="signals work differently on Windows")
+def test_run_returns_shell_errorlevel_for_signals(
+    tmp_env: TmpEnvFixture,
+    conda_cli: CondaCLIFixture,
+):
+    with tmp_env() as prefix:
+        # terminate the wrapper script that runs the command
+        stdout, stderr, err = conda_cli(
+            "run",
+            f"--prefix={prefix}",
+            *("sh", "-c", "kill -TERM $PPID"),
+        )
+
+        assert err == 128 + signal.SIGTERM
 
 
 @pytest.mark.parametrize("flag", ["--no-capture-output", "-s"])
