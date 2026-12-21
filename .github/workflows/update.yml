@@ -6,6 +6,11 @@ on:
   schedule:
     - cron: 36 2 * * 0
 
+  # re-sync whenever the template-file config changes
+  push:
+    paths:
+      - .github/template-files/config.yml
+
   workflow_dispatch:
 
 concurrency:
