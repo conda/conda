@@ -6,6 +6,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+from ....base.constants import ROOT_ENV_NAME
 from ....base.context import context
 from ....cli import main_remove
 from ....cli.helpers import (
@@ -25,7 +26,7 @@ if TYPE_CHECKING:
     from argparse import ArgumentParser, Namespace
 
 
-HELP = "Remove conda plugin packages from an environment."
+HELP = "Remove conda plugin packages from the base environment."
 
 
 def configure_parser(parser: ArgumentParser) -> None:
@@ -67,6 +68,8 @@ def configure_parser(parser: ArgumentParser) -> None:
         all=False,
         features=False,
         keep_env=False,
+        # The running conda loads plugins from base, not from the active environment.
+        name=ROOT_ENV_NAME,
     )
 
 

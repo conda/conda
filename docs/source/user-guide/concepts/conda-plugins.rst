@@ -24,19 +24,16 @@ the running conda installation. See :doc:`the command reference
 
 .. tip::
 
-   For managing installation wide plugins, be sure to target the ``base``
-   environment by specifying the ``base`` environment as the target. For
-   example, ``conda plugins install -n base PACKAGE``. If the ``base`` environment
-   is protected, you may additionally provide the ``--override-frozen``
-   argument  (see :ref:`frozen-env`). See the
-   `conda-self documentation <https://conda.github.io/conda-self/>`_
-   for details.
+   Without ``--name`` or ``--prefix``, ``conda plugins install``, ``update``,
+   and ``remove`` manage the ``base`` environment, even when another environment
+   is active. If the ``base`` environment is protected, see :ref:`frozen-env`
+   and the `conda-self documentation <https://conda.github.io/conda-self/>`_.
 
 Installing plugins
 ------------------
 
-Use ``conda plugins install`` to install a conda plugin package into an environment.
-Select the environment containing the conda installation you want to extend with
+Use ``conda plugins install`` to install a conda plugin package into ``base``.
+To extend the conda installation in another environment, select it with
 ``--name`` or ``--prefix``. Choose plugin packages from channels compatible with
 the packages already installed there.
 

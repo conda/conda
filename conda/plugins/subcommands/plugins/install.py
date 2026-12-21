@@ -7,6 +7,7 @@ from __future__ import annotations
 from functools import partial
 from typing import TYPE_CHECKING
 
+from ....base.constants import ROOT_ENV_NAME
 from ....base.context import context
 from ....cli import main_install
 from ....cli.helpers import (
@@ -28,7 +29,7 @@ if TYPE_CHECKING:
     from argparse import ArgumentParser, Namespace
 
 
-HELP = "Install conda plugin packages into an environment."
+HELP = "Install conda plugin packages into the base environment."
 
 
 def configure_parser(parser: ArgumentParser) -> None:
@@ -47,7 +48,10 @@ def configure_parser(parser: ArgumentParser) -> None:
         help="Ensure that any requested plugin package is uninstalled and reinstalled, even if it already exists in the environment.",
     )
     add_parser_update_modifiers(solver_mode_options, include_update_all=False)
-    parser.set_defaults(func=execute, _plugin_parser=parser, revision=None)
+    # The running conda loads plugins from base, not from the active environment.
+    parser.set_defaults(
+        func=execute, _plugin_parser=parser, revision=None, name=ROOT_ENV_NAME
+    )
 
 
 def execute(args: Namespace) -> int:
