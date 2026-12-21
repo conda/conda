@@ -4,6 +4,7 @@ Structured error hints use stable `hint_code` identifiers for documentation,
 automation, and review. This registry lists codes declared in conda's Python
 source; codes supplied at runtime by external plugins are not included.
 
+To locally generate this registry:
 
 ```bash
 pre-commit run generate-hint-code-registry --all-files
