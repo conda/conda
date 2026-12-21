@@ -159,4 +159,4 @@ with several packages.
 Automated tests in `tests/test_exceptions.py` and
 `tests/_private/test_exception_guidance.py` cover construction, serialisation and
 rendering. This scenario checks those commands in real shells. It does not cover
-plugin-provided hints or bulk package summaries.
+plugin-provided hints or long truncated package lists.

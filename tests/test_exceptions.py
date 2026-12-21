@@ -1600,7 +1600,8 @@ def test_PackagesNotFoundError_guidance_for_bulk_missing(
         channel_urls=["https://repo.anaconda.org/pkgs/main"],
     )
     assert exc.guidance is not None
-    assert exc.guidance.summary == "Many packages are unavailable."
+    # No summary on purpose: the message stays the headline
+    assert exc.guidance.summary is None
     assert exc.guidance.hints[0].hint_code == "check_package_name"
     assert exc.guidance.hints[1].hint_code == "check_channel_config"
 
@@ -1690,7 +1691,11 @@ def test_PackagesNotFoundError_guidance_without_channels() -> None:
         ),
         (
             [f"pkg{i}" for i in range(5)],
-            "Many packages are unavailable.",
+            "pkg0, pkg1, pkg2, pkg3, pkg4 are not available from the configured channels.",
+        ),
+        (
+            [f"pkg{i}" for i in range(7)],
+            "pkg0, pkg1, pkg2, pkg3, pkg4 and 2 more are not available from the configured channels.",
         ),
     ],
 )
@@ -1757,7 +1762,10 @@ def test_PackagesNotFoundInChannelsError_terminal_and_json(
     if count < 5:
         assert "pkg0 is not available from the configured channels." in stderr
     else:
-        assert "Many packages are unavailable." in stderr
+        assert (
+            "pkg0, pkg1, pkg2, pkg3, pkg4 are not available from the configured channels."
+            in stderr
+        )
     assert "Searched channels:" not in stderr
     assert "https://repo.anaconda.org/pkgs/main/osx-arm64" not in stderr
     if use_only_tar_bz2:
@@ -1829,7 +1837,11 @@ def test_PackageNotInstalledError_guidance() -> None:
         ),
         (
             [f"pkg{i}" for i in range(5)],
-            "Many packages aren't installed in /tmp/env.",
+            "pkg0, pkg1, pkg2, pkg3, pkg4 aren't installed in /tmp/env.",
+        ),
+        (
+            [f"pkg{i}" for i in range(7)],
+            "pkg0, pkg1, pkg2, pkg3, pkg4 and 2 more aren't installed in /tmp/env.",
         ),
     ],
 )

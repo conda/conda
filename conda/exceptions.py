@@ -814,6 +814,15 @@ def _package_spec_str(package: MatchSpec | PackageRecord | str) -> str:
     return getattr(package, "original_spec_str", None) or str(package)
 
 
+def package_names_summary(
+    packages: Iterable[MatchSpec | PackageRecord | str],
+) -> str:
+    names = [_package_spec_str(package) for package in packages]
+    if len(names) <= 5:
+        return ", ".join(names)
+    return f"{', '.join(names[:5])} and {len(names) - 5} more"
+
+
 class PackagesNotFoundError(CondaError):
     """Base error for missing packages.
 
@@ -896,12 +905,7 @@ class PackagesNotFoundError(CondaError):
                         "hint_code": "disable_use_only_tar_bz2",
                     }
                 )
-            if len(self.packages) >= 5 and not any(
-                isinstance(package, str) and " -> " in package
-                for package in self.packages
-            ):
-                guidance["summary"] = "Many packages are unavailable."
-            # The base error has no summary below 5, so the message lists the
+            # The base error has no summary, so the message lists the
             # packages and channels. Subclasses can add a shorter summary.
         else:
             # No channels searched, no prefix known: generic guidance, and
@@ -959,15 +963,14 @@ class PackagesNotFoundInChannelsError(PackagesNotFoundError):
         if (
             self.guidance is not None
             and self.channel_urls
-            and len(self.packages) < 5
             and not any(
                 isinstance(package, str) and " -> " in package
                 for package in self.packages
             )
         ):
             # The summary replaces the message in the terminal, so name what was
-            # searched for. At 5+ packages, keep the bulk summary.
-            names = ", ".join(_package_spec_str(package) for package in self.packages)
+            # searched for. Long lists stop after five names.
+            names = package_names_summary(self.packages)
             verb = "is" if len(self.packages) == 1 else "are"
             self._guidance = replace(
                 self.guidance,
@@ -1010,11 +1013,8 @@ class PackageNotInstalledError(PackagesNotFoundError):
 
         if len(names) == 1:
             summary = f"{_package_spec_str(names[0])} isn't installed in {prefix}."
-        elif len(names) < 5:
-            joined = ", ".join(_package_spec_str(name) for name in names)
-            summary = f"{joined} aren't installed in {prefix}."
         else:
-            summary = f"Many packages aren't installed in {prefix}."
+            summary = f"{package_names_summary(names)} aren't installed in {prefix}."
         cause = (
             "conda can only act on packages that are already installed "
             "in the target environment."
