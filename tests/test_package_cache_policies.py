@@ -4,6 +4,7 @@
 
 from __future__ import annotations
 
+import os
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -55,6 +56,9 @@ def load_condarc(mocker: MockerFixture, string: str) -> None:
     rd = {
         "testdata": YamlRawParameter.make_raw_parameters("testdata", yaml.loads(string))
     }
+    # conda-build sets CONDA_ALLOW_SOFTLINKS=false on import, which would win over the test data
+    mocker.patch.dict(os.environ)
+    os.environ.pop("CONDA_ALLOW_SOFTLINKS", None)
     mocker.patch.object(Context, "_load_search_path", return_value=rd.items())
     reset_context("")
     context._set_raw_data(rd)
