@@ -26,8 +26,10 @@ the running conda installation. See :doc:`the command reference
 
    Without ``--name`` or ``--prefix``, ``conda plugins install``, ``update``,
    and ``remove`` manage the ``base`` environment, even when another environment
-   is active. If the ``base`` environment is protected, see :ref:`frozen-env`
-   and the `conda-self documentation <https://conda.github.io/conda-self/>`_.
+   is active. ``base`` is the root prefix: the environment of the Python
+   interpreter running conda, unless ``root_prefix`` points elsewhere. If the
+   ``base`` environment is protected, see :ref:`frozen-env` and the
+   `conda-self documentation <https://conda.github.io/conda-self/>`_.
 
 Installing plugins
 ------------------
@@ -114,8 +116,8 @@ The environment must also contain conda, as in the example above:
 Installing or updating in a frozen environment
 ----------------------------------------------
 
-When you run ``conda plugins install -n base PACKAGE`` or
-``conda plugins update -n base PACKAGE`` in a terminal and base is
+When you run ``conda plugins install PACKAGE`` or
+``conda plugins update PACKAGE`` in a terminal and base is
 :ref:`frozen <frozen-env>`, conda shows the freeze reason and asks whether to
 override it for this installation or update. Press Enter to leave base untouched.
 Answering yes applies only to the freeze. If there is a package transaction to
