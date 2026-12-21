@@ -4,7 +4,7 @@ Remember these are guidelines not strict rules for writing out error messages an
 
 Tone should always aim to be direct, neutral, and technical.
 
-When writing or evaluating an error message, ask: can a user act on this? Acting includes fixing the problem, retrying, or any action that might achieve their intention. If yes, add hints. If no, omit hints and include diagnostic details for developers and others to fix the problem.
+Add hints when the user can take a next step, such as fixing the input, retrying, or changing configuration. If there is no useful next step, omit hints and include diagnostic details. 
 
 When new errors are introduced, start with an explanatory message. Only add summary, cause, or hints if required and especially if it can help the user.
 
