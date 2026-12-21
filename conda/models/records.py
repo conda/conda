@@ -207,6 +207,23 @@ class FilenameField(StringField):
             return self.unbox(instance, instance_type, fn)
 
 
+class ChecksumField(StringField):
+    """A checksum field that treats an empty string as a missing checksum.
+
+    conda-libmamba-solver 24.11 recorded missing checksums as ``""`` in package
+    caches and ``conda-meta``, which other solvers reject as invalid digests.
+
+    Fields using this class must be declared ``nullable=True`` so an empty
+    string is dropped rather than stored as ``None``.
+    """
+
+    def __set__(self, instance, val):
+        if val == "":
+            self.__delete__(instance)
+        else:
+            super().__set__(instance, val)
+
+
 class PackageTypeField(EnumField):
     def __init__(self):
         super().__init__(
@@ -325,7 +342,7 @@ class PackageRecord(DictSafeMixin, Entity):
     is ``true`` (default: ``false``).
     """
 
-    md5 = StringField(
+    md5 = ChecksumField(
         default=None, required=False, nullable=True, default_in_dump=False
     )
     """The md5 checksum of the package."""
@@ -343,7 +360,7 @@ class PackageRecord(DictSafeMixin, Entity):
     )
     """The download url of the package."""
 
-    sha256 = StringField(
+    sha256 = ChecksumField(
         default=None, required=False, nullable=True, default_in_dump=False
     )
     """The sha256 checksum of the package."""
@@ -624,7 +641,7 @@ class PackageRecord(DictSafeMixin, Entity):
         )
 
 
-class Md5Field(StringField):
+class Md5Field(ChecksumField):
     def __init__(self):
         super().__init__(required=False, nullable=True)
 

@@ -20,6 +20,7 @@ from ....cli.helpers import (
     add_parser_solver,
 )
 from ....common.constants import NULL
+from ....core.prefix_data import PrefixData
 from .package_validation import require_installed_plugin_specs
 
 if TYPE_CHECKING:
@@ -79,5 +80,12 @@ def execute(args: Namespace) -> int:
         context.target_prefix,
         command="remove",
     )
+    prefix_data = PrefixData.from_context()
+    if (
+        context.protect_frozen_envs
+        and prefix_data.is_base()
+        and prefix_data.is_frozen()
+    ):
+        args._frozen_override_prompt = "Override the freeze for this plugin removal"
     args.cmd = "remove"
     return main_remove.execute(args, args._plugin_parser)

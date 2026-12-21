@@ -1,0 +1,19 @@
+### Enhancements
+
+* <news item>
+
+### Bug fixes
+
+* Show the CEP 22 freeze reason and offer a one-time override when removing plugins from frozen base interactively, as `conda plugins install` and `conda plugins update` already do. Allow `conda plugins remove --dry-run` without a freeze override. (#17128 via #17129)
+
+### Deprecations
+
+* <news item>
+
+### Docs
+
+* <news item>
+
+### Other
+
+* <news item>

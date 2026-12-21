@@ -760,6 +760,115 @@ def test_plugins_update_does_not_prompt_in_unfrozen_base(
     assert PrefixData(plugin_base).get("dependent").version == "2.0"
 
 
+def test_plugins_remove_confirms_frozen_base(
+    conda_cli: CondaCLIFixture,
+    plugin_base: Path,
+    monkeypatch: MonkeyPatch,
+):
+    from conda.core.prefix_data import PrefixData
+
+    marker = plugin_base / "conda-meta" / "frozen"
+    marker.write_text('{"message": "Frozen by admin"}')
+    monkeypatch.setattr("sys.stdin", StringIO("y\n"))
+    stdout, stderr, code = conda_cli(
+        "plugins", "remove", "-n", "base", "--yes", "--solver=classic", "dependent"
+    )
+
+    assert code == 0, stderr
+    assert "Frozen by admin" in stdout + stderr
+    assert "Override the freeze for this plugin removal (y/[n])?" in stdout
+    assert PrefixData(plugin_base).get("dependent", None) is None
+    assert marker.read_text() == '{"message": "Frozen by admin"}'
+
+
+def test_plugins_remove_declines_frozen_base(
+    conda_cli: CondaCLIFixture,
+    plugin_base: Path,
+    monkeypatch: MonkeyPatch,
+):
+    from conda.core.prefix_data import PrefixData
+
+    (plugin_base / "conda-meta" / "frozen").write_text('{"message": "Frozen by admin"}')
+    monkeypatch.setattr("sys.stdin", StringIO("\n"))
+    stdout, _, exc = conda_cli(
+        "plugins",
+        "remove",
+        "-n",
+        "base",
+        "--yes",
+        "--solver=classic",
+        "dependent",
+        raises=EnvironmentIsFrozenError,
+    )
+
+    assert "Frozen by admin" in str(exc.value)
+    assert "Override the freeze for this plugin removal (y/[n])?" in stdout
+    assert "Package Plan" not in stdout
+    assert PrefixData(plugin_base).get("dependent").version == "1.0"
+
+
+@pytest.mark.parametrize(
+    ("is_base", "interactive", "flags"),
+    ((False, True, ()), (True, False, ()), (True, True, ("--json",))),
+    ids=("non-base", "non-tty", "json"),
+)
+def test_plugins_remove_frozen_without_prompt(
+    conda_cli: CondaCLIFixture,
+    plugin_base: Path,
+    tmp_path: Path,
+    monkeypatch: MonkeyPatch,
+    mocker: MockerFixture,
+    is_base: bool,
+    interactive: bool,
+    flags: tuple[str, ...],
+):
+    from conda.core.prefix_data import PrefixData
+
+    if not is_base:
+        monkeypatch.setenv("CONDA_ROOT_PREFIX", str(tmp_path / "other-base"))
+    mocker.patch("conda.cli.install.is_interactive_tty", return_value=interactive)
+    prompt = mocker.spy(import_module("conda.cli.install"), "prompt")
+    (plugin_base / "conda-meta" / "frozen").write_text('{"message": "Frozen by admin"}')
+    _, _, exc = conda_cli(
+        "plugins",
+        "remove",
+        f"--prefix={plugin_base}",
+        "--yes",
+        "--solver=classic",
+        *flags,
+        "dependent",
+        raises=EnvironmentIsFrozenError,
+    )
+
+    assert "Frozen by admin" in str(exc.value)
+    prompt.assert_not_called()
+    assert PrefixData(plugin_base).get("dependent").version == "1.0"
+
+
+def test_plugins_remove_dry_run_in_frozen_base(
+    conda_cli: CondaCLIFixture,
+    plugin_base: Path,
+):
+    from conda.core.prefix_data import PrefixData
+    from conda.exceptions import DryRunExit
+
+    (plugin_base / "conda-meta" / "frozen").write_text('{"message": "Frozen by admin"}')
+    stdout, stderr, _ = conda_cli(
+        "plugins",
+        "remove",
+        "-n",
+        "base",
+        "--dry-run",
+        "--solver=classic",
+        "dependent",
+        raises=DryRunExit,
+    )
+
+    assert "Override the freeze" not in stdout + stderr
+    assert "Package Plan" in stdout
+    assert PrefixData(plugin_base).get("dependent").version == "1.0"
+
+
 @pytest.mark.parametrize(
     "prefetch_link_precs",
     (False, True),

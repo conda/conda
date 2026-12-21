@@ -1,0 +1,19 @@
+### Enhancements
+
+* <news item>
+
+### Bug fixes
+
+* Treat an empty `md5` or `sha256` in package records as a missing checksum. conda-libmamba-solver 24.11 and later wrote `""` to package caches and `conda-meta` for packages whose repodata has no checksums, and conda-rattler-solver rejected those records as invalid digests. (#17100 via #17131)
+
+### Deprecations
+
+* <news item>
+
+### Docs
+
+* <news item>
+
+### Other
+
+* <news item>
