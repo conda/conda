@@ -4,7 +4,7 @@
 
 ### Bug fixes
 
-* Make `conda plugins install`, `update` and `remove` manage the `base` environment when neither `--name` nor `--prefix` is given, as `conda plugins list` and `info` already do. Before, they acted on the active environment, so with another environment activated they missed the plugins conda actually loads, and `install` added a second copy of conda to that environment. (#17127)
+* Make `conda plugins install`, `update` and `remove` manage the `base` environment when neither `--name` nor `--prefix` is given, as `conda plugins list` and `info` already do. Before, they acted on the active environment, so with another environment activated they missed the plugins conda actually loads, and `install` added a second copy of conda to that environment. (#17127 via #17132)
 
 ### Deprecations
 
