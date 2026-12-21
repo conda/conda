@@ -212,6 +212,9 @@ class ChecksumField(StringField):
 
     conda-libmamba-solver 24.11 recorded missing checksums as ``""`` in package
     caches and ``conda-meta``, which other solvers reject as invalid digests.
+
+    Fields using this class must be declared ``nullable=True`` so an empty
+    string is dropped rather than stored as ``None``.
     """
 
     def __set__(self, instance, val):
