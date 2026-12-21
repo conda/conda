@@ -172,7 +172,8 @@ def execute(args: Namespace, parser: ArgumentParser) -> int:
     prefix_data.assert_environment()
     frozen_override_prompt = getattr(args, "_frozen_override_prompt", None)
     # A plugin removal preview does not modify the target environment.
-    if frozen_override_prompt is None or not context.dry_run:
+    plugin_preview = frozen_override_prompt is not None and context.dry_run
+    if not plugin_preview:
         check_not_frozen(prefix_data, frozen_override_prompt)
     check_non_admin()
     prefix = str(prefix_data.prefix_path)
