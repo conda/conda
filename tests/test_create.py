@@ -643,23 +643,25 @@ def test_noarch_python_package_without_entry_points(
     Regression test for issue:
 
     - https://github.com/conda/conda/issues/4546
-
-    This test uses "itsdangerous" as a dependency because it is a relatively small package and
-    has no entry point scripts.
     """
-    with tmp_env("itsdangerous", PYTHON_SPEC) as prefix:
+    with tmp_env(
+        f"{TEST_RECIPES_CHANNEL.as_uri()}::sample_noarch_python",
+        PYTHON_SPEC,
+    ) as prefix:
         python_record = PrefixData(prefix).get("python", None)
         py_ver = get_major_minor_version(python_record.version)
         sp_dir = (
             python_record.python_site_packages_path
             or get_python_site_packages_short_path(py_ver)
         )
-        py_file = sp_dir + "/itsdangerous/__init__.py"
+        py_file = sp_dir + "/sample.py"
         pyc_file = pyc_path(py_file, py_ver)
         assert (prefix / py_file).is_file()
         assert (prefix / pyc_file).is_file()
 
-        conda_cli("remove", f"--prefix={prefix}", "itsdangerous", "--yes")
+        conda_cli(
+            "remove", f"--prefix={prefix}", "sample_noarch_python", "--force", "--yes"
+        )
 
         assert not (prefix / py_file).is_file()
         assert not (prefix / pyc_file).is_file()
