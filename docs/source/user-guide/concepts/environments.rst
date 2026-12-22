@@ -4,146 +4,139 @@
 Environments
 ============
 
-An environment is a directory that contains a specific
-collection of packages that you have installed. For
-example, you may have one environment with NumPy 1.7 and its
-dependencies, and another environment with NumPy 1.6 for legacy
-testing. If you change one environment, your other environments
-are not affected. You can easily activate or deactivate
-environments, which is how you switch between them. You can also
-share your environment with someone by giving them a copy of your
-``environment.yaml`` file. For more information, see
-:doc:`../tasks/manage-environments`.
+A conda environment is a directory containing a collection of packages and
+their dependencies. Dependencies are the other packages a program needs to
+run. Each environment has its own installed packages, so you can change the
+packages in one environment without changing those in another.
 
+For example, you might use one environment for a data analysis project and
+another for a different project that requires a different version of Python
+or NumPy. You can also create an environment to try a new tool or test your
+project with another dependency version, then remove it when you are done.
 
-Conda directory structure
+Conda creates a ``base`` environment when it is installed. Creating separate
+environments for your projects helps keep their dependencies organized.
+
+Where environments live
+=======================
+
+Conda environments are directories that contain the packages installed for
+each environment. Their contents depend on the packages and operating system,
+but can include directories for executables, libraries, and shared files.
+By default, named environments are stored in an ``envs`` directory, although
+you can configure other locations or create an environment at a specific path.
+
+Conda also keeps a package cache, commonly in a ``pkgs`` directory. It stores
+downloaded and extracted packages that conda can use when creating or updating
+environments. See :doc:`../tasks/manage-pkgs` for more about the package cache.
+
+Working with environments
 =========================
 
-``ROOT_DIR``
-------------
-The directory where the conda distribution was installed into.
-
-EXAMPLES:
+Create an environment named ``myproject`` with Python and NumPy:
 
 .. code-block:: shell
 
-   /opt/Anaconda  #Linux
-   C:\Anaconda    #Windows
+   conda create --name myproject python numpy
 
-``/pkgs``
----------
+Conda shows the packages it plans to install and asks you to confirm. Type
+``y`` to proceed. To use the new environment, activate it:
 
-Also referred to as PKGS_DIR. This directory contains
-decompressed packages, ready to be linked in conda environments.
-Each package resides in a subdirectory corresponding to its
-canonical name.
+.. code-block:: shell
 
-``/envs``
----------
+   conda activate myproject
 
-The system location for additional conda environments to be
-created.
+While the environment is active, commands such as ``python`` use the packages
+installed in that environment. You can install more packages with
+``conda install``. To leave the environment, run ``conda deactivate``.
 
-The following subdirectories comprise the default Anaconda
-environment:
+To see your environments, run:
 
-| ``/bin``
-| ``/include``
-| ``/lib``
-| ``/share``
-|
+.. code-block:: shell
 
-Other conda environments usually contain the same subdirectories
-as the default environment.
+   conda env list
 
-Virtual environments
+To remove an environment and its installed packages, deactivate it first and
+then run:
+
+.. code-block:: shell
+
+   conda remove --name myproject --all
+
+Sharing environments
 ====================
 
-A virtual environment is a tool that helps to
-keep dependencies required by different projects
-separate by creating isolated spaces for them that
-contain per-project dependencies for them.
+There are two kinds of files for sharing an environment:
 
-Users can create virtual environments
-using one of several tools such as
-Pipenv or Poetry, or a conda virtual
-environment. Pipenv and Poetry are based around Python's
-built-in venv library, whereas conda has its own notion of virtual
-environments that is lower-level (Python itself is a dependency provided
-in conda environments).
+- An environment file, such as ``environment.yml``, lists the packages you
+  asked for. Conda solves it again each time you use it, so it adapts to
+  other platforms, but package versions can change over time.
+- A lockfile records the exact packages of a solved environment, for one or
+  more platforms. Conda installs them without solving again, so keeping a
+  lockfile with your project lets anyone recreate the same environment later.
+  See :ref:`multi-platform-lockfiles`.
 
-Scroll to the right in the table below.
+An ``environment.yml`` file describes an environment's name, channels, and
+dependencies. For example:
 
-Some other traits are:
+.. code-block:: yaml
+
+   name: myproject
+   channels:
+     - conda-forge
+   dependencies:
+     - python
+     - numpy
+
+Create an environment from the file with:
+
+.. code-block:: shell
+
+   conda create --file environment.yml
+
+The packages available and selected may differ across platforms. See
+:doc:`../tasks/manage-environments` for more about creating, sharing, and
+managing environments.
+
+How do conda environments differ from Python virtual environments?
+==================================================================
+
+Both conda environments and Python virtual environments created with
+``venv`` help keep project dependencies separate. A ``venv`` uses an existing
+Python installation and provides a place to install Python packages, commonly
+with pip.
+
+Conda can install Python itself into an environment, along with Python packages
+and other software. A conda environment does not need to contain Python.
 
 .. list-table::
-   :widths: 20 40 40
+   :widths: 25 37 38
    :header-rows: 1
 
    * -
      - Python virtual environment
-     - Conda virtual environment
-   * - **Libraries**
-     - Statically link, vendor libraries in wheels,
-       or use apt/yum/brew/etc.
-     - Install system-level libraries as conda dependencies.
-   * - **System**
-     - Depend on base system install of Python.
-     - Python is independent from system.
-   * - **Extending environment**
-     - Extend environment with pip.
-     - Extended environment with conda or pip.
-   * - **Non-Python dependencies**
-     -
-     - Manages non-Python dependencies (R, Perl,
-       arbitrary executables).
-   * - **Tracking dependencies**
-     -
-     - Tracks binary dependencies explicitly.
+     - Conda environment
+   * - **Python**
+     - Uses an existing Python installation.
+     - Can install a chosen Python version as a package.
+   * - **Packages**
+     - Commonly uses pip to install Python packages.
+     - Uses conda to install packages from channels.
+   * - **Other software**
+     - Wheels may bundle external libraries. Other dependencies may need to be
+       installed separately, for example with an operating system package manager.
+     - Can manage libraries, command-line tools, and other languages such as R.
 
-|
+Conda can also install supported pure Python wheels from PyPI through the
+``conda-pypi`` channel. See :doc:`../tasks/install-packages-from-pypi` for
+requirements and setup.
 
-Why use venv-based virtual environments
----------------------------------------
+Workflow considerations
+=======================
 
-- You prefer their workflow or spec formats.
-- You prefer to use the system Python and libraries.
-- Your project maintainers only publish to PyPI, and
-  you prefer packages that come more directly from the
-  project maintainers, rather than someone else providing
-  builds based on the same code.
+When deciding how to organize your environments, consider these questions:
 
-Why use conda virtual environments?
------------------------------------
-
-- You want control over binary compatibility choices.
-- You want to utilize newer language standards, such as C++ 17.
-- You need libraries beyond what the system Python offers.
-- You want to manage packages from languages other than Python
-  in the same space.
-
-Workflow differentiators
-========================
-
-Some questions to consider as you determine your preferred
-workflow and virtual environment:
-
-- Is your environment shared across multiple code projects?
-- Does your environment live alongside your code or in a separate place?
-- Do your install steps involve installing any external libraries?
-- Do you want to ship your environment as an archive of some sort
-  containing the actual files of the environment?
-
-Package system differentiators
-==============================
-
-There are potential benefits for choosing PyPI or conda.
-
-PyPI has one global namespace and distributed ownership of that namespace.
-Because of this, it is easier within PyPI to have single sources for a package
-directly from package maintainers.
-
-Conda has unlimited namespaces (channels) and distributed ownership of a
-given channel.
-As such, it is easier to ensure binary compatibility within a channel using
-conda.
+- Will an environment be shared across multiple projects, or used for one?
+- Should it live alongside your project or in a separate location?
+- Does your project need libraries or tools beyond Python packages?
+- Do you need to share an environment definition with others?

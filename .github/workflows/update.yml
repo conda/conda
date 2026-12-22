@@ -6,6 +6,11 @@ on:
   schedule:
     - cron: 36 2 * * 0
 
+  # re-sync whenever the template-file config changes
+  push:
+    paths:
+      - .github/template-files/config.yml
+
   workflow_dispatch:
 
 concurrency:
@@ -33,11 +38,11 @@ jobs:
           git config --global user.name 'Conda Bot'
           git config --global user.email '18747875+conda-bot@users.noreply.github.com'
 
-      - uses: conda/actions/combine-durations@b7c0b60bd19b5f2b45d1c451cab97d3489f717eb # v26.12.1
+      - uses: conda/actions/combine-durations@a1d166f400edfdab4760d354644be1d36bf74f43 # v26.12.2
         id: durations
         continue-on-error: true
 
-      - uses: conda/actions/template-files@b7c0b60bd19b5f2b45d1c451cab97d3489f717eb # v26.12.1
+      - uses: conda/actions/template-files@a1d166f400edfdab4760d354644be1d36bf74f43 # v26.12.2
         id: templates
         continue-on-error: true
 

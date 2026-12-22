@@ -30,6 +30,7 @@ from ..common.path import expand, strip_pkg_extension, url_to_path
 from ..common.serialize import yaml
 from ..common.url import (
     is_url,
+    mask_anaconda_token,
     path_to_url,
     remove_auth,
     split_anaconda_token,
@@ -367,6 +368,14 @@ class MatchSpec(metaclass=MatchSpecType):
 
     def dist_str(self):
         return self.__str__()
+
+    def sanitized_str(self) -> str:
+        """Return the spec with credentials and tokens removed from its URL."""
+        url = self.get_raw_value("url")
+        if url:
+            clean_url = remove_auth(mask_anaconda_token(url))
+            return str(MatchSpec(self, url=clean_url))
+        return str(self)
 
     @property
     def optional(self):

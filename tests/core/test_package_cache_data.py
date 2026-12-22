@@ -14,10 +14,13 @@ from typing import TYPE_CHECKING
 import pytest
 
 from conda import CondaError, CondaMultiError
+from conda.auxlib.ish import dals
 from conda.base.constants import PACKAGE_CACHE_MAGIC_FILE
-from conda.base.context import context, reset_context
+from conda.base.context import Context, context, reset_context
 from conda.common.compat import on_win
+from conda.common.configuration import YamlRawParameter
 from conda.common.path import strip_pkg_extension
+from conda.common.serialize import yaml
 from conda.core import package_cache_data
 from conda.core.index import Index
 from conda.core.package_cache_data import (
@@ -28,8 +31,9 @@ from conda.core.package_cache_data import (
 )
 from conda.core.path_actions import CacheUrlAction
 from conda.core.subdir_data import SubdirData
+from conda.exceptions import NoWritablePkgsDirError
 from conda.gateways.connection.session import CondaSession, get_session
-from conda.gateways.disk.create import copy
+from conda.gateways.disk.create import copy, create_package_cache_directory
 from conda.gateways.disk.permissions import make_read_only
 from conda.gateways.disk.read import isfile, listdir, yield_lines
 from conda.misc import get_package_records_from_explicit
@@ -49,6 +53,11 @@ if TYPE_CHECKING:
     from pathlib import Path
 
     from pytest import MonkeyPatch
+    from pytest_mock import MockerFixture
+
+    from conda.testing.fixtures import (
+        PathFactoryFixture,
+    )
 
 
 assert CHANNEL_DIR_V1 == abspath(
@@ -105,6 +114,21 @@ def fresh_zlib_records():
         PackageRecord.from_objects(zlib_tar_bz2_prec),
         PackageRecord.from_objects(zlib_conda_prec),
     )
+
+
+def load_condarc(mocker: MockerFixture, string: str) -> None:
+    """Load condarc test data the way ``tests/base/test_context.py`` does.
+
+    Every CLI call reloads context from the search path, so that keeps
+    returning the test data too.
+    """
+    rd = {
+        "testdata": YamlRawParameter.make_raw_parameters("testdata", yaml.loads(string))
+    }
+    mocker.patch.object(Context, "_load_search_path", return_value=rd.items())
+    reset_context("")
+    context._set_raw_data(rd)
+    PackageCacheData.clear()
 
 
 def test_get_softlinked_package_dirs(mocker, tmp_path: Path):
@@ -1099,6 +1123,114 @@ def test_cover_extract_bad_package(tmp_path):
     PackageCacheData.first_writable()._make_single_record(str(fullpath))
 
 
+def test_is_writable_read_only_dir(
+    mocker: MockerFixture,
+    path_factory: PathFactoryFixture,
+):
+    shared_cache = path_factory("shared-pkgs")
+    create_package_cache_directory(shared_cache)
+    make_read_only(shared_cache / PACKAGE_CACHE_MAGIC_FILE)
+    load_condarc(
+        mocker,
+        dals(
+            f"""
+            pkgs_dirs:
+              - path: {shared_cache}
+            """
+        ),
+    )
+
+    assert not PackageCacheData(str(shared_cache)).is_writable
+
+
+def test_read_only_cache_is_never_writable(
+    mocker: MockerFixture,
+    path_factory: PathFactoryFixture,
+):
+    shared_cache = path_factory("shared-pkgs")
+    user_cache = path_factory("user-pkgs")
+    create_package_cache_directory(shared_cache)
+    create_package_cache_directory(user_cache)
+    load_condarc(
+        mocker,
+        dals(
+            f"""
+            pkgs_dirs:
+              - path: {shared_cache}
+                read_only: true
+              - {user_cache}
+            """
+        ),
+    )
+
+    assert not PackageCacheData(str(shared_cache)).is_writable
+    assert PackageCacheData(str(user_cache)).is_writable
+    assert PackageCacheData.first_writable().pkgs_dir == str(user_cache)
+    assert [pc.pkgs_dir for pc in PackageCacheData.read_only_caches()] == [
+        str(shared_cache)
+    ]
+    assert [pc.pkgs_dir for pc in PackageCacheData.writable_caches()] == [
+        str(user_cache)
+    ]
+    assert [pc.pkgs_dir for pc in PackageCacheData.all_caches_writable_first()] == [
+        str(user_cache),
+        str(shared_cache),
+    ]
+
+
+def test_load_and_get_read_only_cache(
+    mocker: MockerFixture,
+    path_factory: PathFactoryFixture,
+):
+    read_only_cache = path_factory("ro-pkgs")
+    create_package_cache_directory(read_only_cache)
+    # copy .conda to package cache
+    pkg_url = f"{CONDA_PKG_REPO}/{subdir}/{zlib_conda_fn}"
+    cache_action = CacheUrlAction(
+        pkg_url,
+        read_only_cache,
+        zlib_conda_fn,
+    )
+    cache_action.verify()
+    cache_action.execute()
+    cache_action.cleanup()
+
+    load_condarc(
+        mocker,
+        dals(
+            f"""
+            pkgs_dirs:
+                - path: {read_only_cache}
+                  read_only: true
+            """
+        ),
+    )
+    cache = PackageCacheData(str(read_only_cache))
+    cache.load()
+    assert cache.get(PackageRecord.from_objects(zlib_conda_prec))
+
+
+def test_no_wriatable_pkgs_dirs(
+    mocker: MockerFixture,
+    path_factory: PathFactoryFixture,
+):
+    read_only_cache = path_factory("ro-pkgs")
+    create_package_cache_directory(read_only_cache)
+    load_condarc(
+        mocker,
+        dals(
+            f"""
+            pkgs_dirs:
+                - path: {read_only_cache}
+                  read_only: true
+            """
+        ),
+    )
+    cache = PackageCacheData(str(read_only_cache))
+    with pytest.raises(NoWritablePkgsDirError):
+        cache.first_writable()
+
+
 @pytest.mark.integration
 @pytest.mark.parametrize(
     "credentials,secrets",
@@ -1209,3 +1341,74 @@ def test_explicit_url_with_credentials_uses_cache_offline(
     PackageCacheData._cache_.clear()
     (record,) = get_package_records_from_explicit([explicit_url])
     assert record.fn == zlib_conda_fn
+
+
+def test_progressive_fetch_extract_init_sanitizes_credentials(mocker):
+    auth_url = "https://user:password@example.test/t/my-token/linux-64/demo-1.0-0.conda"
+    digest = "a" * 64
+    spec = MatchSpec({"url": auth_url}, sha256=digest)
+    rec = PackageRecord(
+        name="normal-pkg",
+        version="2.0.0",
+        build="0",
+        build_number=0,
+        channel="conda-forge",
+        subdir="linux-64",
+        fn="normal-pkg-2.0.0-0.conda",
+    )
+
+    debug_spy = mocker.spy(package_cache_data.log, "debug")
+    ProgressiveFetchExtract([spec, rec])
+
+    init_msg = next(
+        args[0] % args[1:]
+        for args, _ in debug_spy.call_args_list
+        if "instantiating ProgressiveFetchExtract with" in args[0]
+    )
+
+    assert "password" not in init_msg
+    assert "my-token" not in init_msg
+
+    assert "demo-1.0-0.conda" in init_msg
+    assert f"sha256={digest}" in init_msg
+    assert rec.dist_str() in init_msg
+
+    assert spec.get("url") == auth_url
+    assert spec.get("sha256") == digest
+
+
+def test_progressive_fetch_extract_progress_labels():
+    native_spec = MatchSpec({"url": "https://example.test/linux-64/demo-1.0-0.conda"})
+    pbar_native = ProgressiveFetchExtract._progress_bar(native_spec)
+    assert pbar_native.description == "%-20.20s | " % "demo-1.0-0.conda"
+
+    wheel_spec = MatchSpec(
+        {"url": "file:///tmp/channel/noarch/profiletools-0.2.0-py3-none-any.whl"}
+    )
+    pbar_wheel = ProgressiveFetchExtract._progress_bar(wheel_spec)
+    assert (
+        pbar_wheel.description == "%-20.20s | " % "profiletools-0.2.0-py3-none-any.whl"
+    )
+
+    auth_query_spec = MatchSpec(
+        {
+            "url": "https://user:password@example.test/t/token123/linux-64/testpkg-1.0.conda?download=direct#sha256=123"
+        }
+    )
+    pbar_auth = ProgressiveFetchExtract._progress_bar(auth_query_spec)
+    assert pbar_auth.description == "testpkg-1.0.conda    | "
+
+    long_name = "extremely_long_package_name_exceeding_twenty_chars-1.0.0.conda"
+    long_spec = MatchSpec({"url": f"https://example.test/linux-64/{long_name}"})
+    pbar_long = ProgressiveFetchExtract._progress_bar(long_spec)
+    assert pbar_long.description == "extremely_long_packa | "
+
+    rec = PackageRecord(
+        name="numpy",
+        version="1.24.0",
+        build="py310h000000_0",
+        build_number=0,
+        size=1048576,
+    )
+    pbar_rec = ProgressiveFetchExtract._progress_bar(rec)
+    assert pbar_rec.description == "%-20.20s | %-9s | " % ("numpy-1.24.0", "1.0 MB")

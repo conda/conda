@@ -23,6 +23,7 @@ from pathlib import Path
 from sys import platform
 from tarfile import ReadError
 from typing import TYPE_CHECKING
+from urllib.parse import urlsplit
 
 from .. import CondaError, CondaMultiError, conda_signal_handler
 from .._private.extract import extract_conda_package_archive
@@ -388,6 +389,14 @@ class PackageCacheData(metaclass=PackageCacheType):
 
     @property
     def is_writable(self):
+        """
+        Consult conda configuration and file system permissions to confirm
+        if the cache is writeable.
+        """
+        # check if the user has configured the cache to be read only
+        pkg_dir_config = context.pkg_dir(self.pkgs_dir)
+        if pkg_dir_config and pkg_dir_config.read_only:
+            return False
         # returns None if package cache directory does not exist / has not been created
         if self.__is_writable is NULL:
             return self._check_writable()
@@ -540,7 +549,8 @@ class PackageCacheData(metaclass=PackageCacheType):
                         package_tarball_full_path,
                         e,
                     )
-                    rm_rf(package_tarball_full_path)
+                    if self.is_writable:
+                        rm_rf(package_tarball_full_path)
                     return None
 
             # we were able to read info/index.json, so let's continue
@@ -814,7 +824,12 @@ class ProgressiveFetchExtract:
 
         log.debug(
             "instantiating ProgressiveFetchExtract with\n  %s\n",
-            "\n  ".join(pkg_rec.dist_str() for pkg_rec in link_prefs),
+            "\n  ".join(
+                pkg_rec.sanitized_str()
+                if isinstance(pkg_rec, MatchSpec)
+                else pkg_rec.dist_str()
+                for pkg_rec in link_prefs
+            ),
         )
 
         self.paired_actions = {}  # Map[pref, Tuple(CacheUrlAction, ExtractPackageAction)]
@@ -1082,6 +1097,8 @@ class ProgressiveFetchExtract:
             description = "{}-{}".format(
                 prec_or_spec.name or "", prec_or_spec.version or ""
             )
+        elif isinstance(prec_or_spec, MatchSpec) and (url := prec_or_spec.get("url")):
+            description = basename(urlsplit(url).path)
         size = getattr(prec_or_spec, "size", None)
         size_str = size and human_bytes(size) or ""
         if len(description) > 0:

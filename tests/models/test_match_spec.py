@@ -2638,3 +2638,42 @@ def test_url_match_ignores_credentials(spec_url: str, stored_url: str, matches: 
         url=stored_url,
     )
     assert spec.match(record) is matches
+
+
+@pytest.mark.parametrize(
+    "url,expected_url",
+    [
+        (
+            "https://user:password@example.test/linux-64/demo-1.0-0.conda",
+            "https://example.test/linux-64/demo-1.0-0.conda",
+        ),
+        (
+            "https://example.test/t/my-secret-token/linux-64/demo-1.0-0.conda",
+            "https://example.test/t/<TOKEN>/linux-64/demo-1.0-0.conda",
+        ),
+        (
+            "https://user:password@example.test/t/my-secret-token/linux-64/demo-1.0-0.conda",
+            "https://example.test/t/<TOKEN>/linux-64/demo-1.0-0.conda",
+        ),
+        (
+            "https://example.test/linux-64/demo-1.0-0.conda",
+            "https://example.test/linux-64/demo-1.0-0.conda",
+        ),
+    ],
+    ids=[
+        "userinfo",
+        "path-token",
+        "userinfo-and-token",
+        "clean-url",
+    ],
+)
+def test_match_spec_sanitized_str_matrix(url, expected_url):
+    digest = "a" * 64
+    spec = MatchSpec({"url": url}, sha256=digest)
+    assert spec.sanitized_str() == f"*[url={expected_url},sha256={digest}]"
+    assert spec.get("url") == url
+    assert spec.get("sha256") == digest
+
+
+def test_match_spec_sanitized_str_non_url():
+    assert MatchSpec("python=3.10").sanitized_str() == "python=3.10"
