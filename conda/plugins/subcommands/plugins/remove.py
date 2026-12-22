@@ -6,6 +6,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+from ....base.constants import ROOT_ENV_NAME
 from ....base.context import context
 from ....cli import main_remove
 from ....cli.helpers import (
@@ -19,13 +20,14 @@ from ....cli.helpers import (
     add_parser_solver,
 )
 from ....common.constants import NULL
+from ....core.prefix_data import PrefixData
 from .package_validation import require_installed_plugin_specs
 
 if TYPE_CHECKING:
     from argparse import ArgumentParser, Namespace
 
 
-HELP = "Remove conda plugin packages from an environment."
+HELP = "Remove conda plugin packages from the base environment."
 
 
 def configure_parser(parser: ArgumentParser) -> None:
@@ -67,6 +69,8 @@ def configure_parser(parser: ArgumentParser) -> None:
         all=False,
         features=False,
         keep_env=False,
+        # The running conda loads plugins from base, not from the active environment.
+        name=ROOT_ENV_NAME,
     )
 
 
@@ -76,5 +80,12 @@ def execute(args: Namespace) -> int:
         context.target_prefix,
         command="remove",
     )
+    prefix_data = PrefixData.from_context()
+    if (
+        context.protect_frozen_envs
+        and prefix_data.is_base()
+        and prefix_data.is_frozen()
+    ):
+        args._frozen_override_prompt = "Override the freeze for this plugin removal"
     args.cmd = "remove"
     return main_remove.execute(args, args._plugin_parser)
