@@ -1104,8 +1104,9 @@ class NoChannelsConfiguredError(CondaError):
         )
 
         if packages:
+            names = package_names_summary(packages)
             summary = (
-                f"conda needs at least one channel for {', '.join(packages)}, "
+                f"conda needs at least one channel for {names}, "
                 "but none are configured."
             )
         else:
