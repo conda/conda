@@ -14,7 +14,7 @@ import pytest
 
 from conda.auxlib.collection import AttrDict
 from conda.auxlib.ish import dals
-from conda.base.context import context
+from conda.base.context import context, reset_context
 from conda.common.compat import on_win
 from conda.common.iterators import groupby_to_dict as groupby
 from conda.common.path import (
@@ -324,6 +324,29 @@ def test_CreatePythonEntryPointAction_noarch_python(prefix: Path):
 
         windows_exe_axn.reverse()
         assert not isfile(windows_exe_axn.target_full_path)
+
+
+def test_CreatePythonEntryPointAction_uses_python_subdir(
+    prefix: Path, monkeypatch: pytest.MonkeyPatch
+):
+    """Entry points follow the environment's python, not CONDA_SUBDIR."""
+    monkeypatch.setenv("CONDA_SUBDIR", "win-64")
+    reset_context()
+    package_info = AttrDict(
+        package_metadata=AttrDict(
+            noarch=AttrDict(type=NoarchType.python, entry_points=("cmd=some.mod:main",))
+        )
+    )
+
+    (axn,) = CreatePythonEntryPointAction.create_actions(
+        {"target_python_version": "3.13", "target_python_subdir": "osx-arm64"},
+        package_info,
+        prefix,
+        LinkType.hardlink,
+    )
+
+    assert axn.target_short_path == "bin/cmd"
+    assert axn.prefix_path_data.path_type == PathEnum.unix_python_entry_point
 
 
 @pytest.mark.parametrize(

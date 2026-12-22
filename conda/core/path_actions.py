@@ -54,7 +54,7 @@ from ..gateways.disk.read import compute_sum, islink, lexists, read_index_json
 from ..gateways.disk.update import backoff_rename, touch
 from ..history import History
 from ..models.channel import Channel
-from ..models.enums import LinkType, NoarchType, PathEnum
+from ..models.enums import FileMode, LinkType, NoarchType, PathEnum
 from ..models.match_spec import MatchSpec
 from ..models.records import (
     Link,
@@ -77,6 +77,13 @@ except NameError:
     FileNotFoundError = IOError
 
 log = getLogger(__name__)
+
+
+def _get_target_subdir(transaction_context) -> str:
+    """Return the subdir of the environment's python, or context.subdir without one."""
+    subdir = transaction_context.get("target_python_subdir")
+    return subdir if subdir and subdir != "noarch" else context.subdir
+
 
 _MENU_RE = re.compile(r"^menu/.*\.json$", re.IGNORECASE)
 REPR_IGNORE_KWARGS = (
@@ -283,7 +290,9 @@ class LinkPathAction(CreateInPrefixPathAction):
                         f"python is installed in {target_prefix}"
                     )
                 target_short_path = get_python_noarch_target_path(
-                    source_path_data.path, sp_dir
+                    source_path_data.path,
+                    sp_dir,
+                    _get_target_subdir(transaction_context),
                 )
             elif noarch is None or noarch == NoarchType.generic:
                 target_short_path = source_path_data.path
@@ -609,6 +618,11 @@ class PrefixReplaceLinkAction(LinkPathAction):
         create_link(self.source_full_path, self.intermediate_path, LinkType.copy)
         make_writable(self.intermediate_path)
 
+        subdir = self.package_info.repodata_record.subdir
+        if subdir == "noarch" and self.file_mode == FileMode.text:
+            # path separators and shebangs depend on the target environment
+            subdir = _get_target_subdir(self.transaction_context)
+
         try:
             log.log(TRACE, "rewriting prefixes in %s", self.target_full_path)
             update_prefix(
@@ -616,7 +630,7 @@ class PrefixReplaceLinkAction(LinkPathAction):
                 context.target_prefix_override or self.target_prefix,
                 self.prefix_placeholder,
                 self.file_mode,
-                subdir=self.package_info.repodata_record.subdir,
+                subdir=subdir,
             )
         except _PaddingError:
             raise PaddingError(
@@ -777,7 +791,9 @@ class CompileMultiPycAction(MultiPathAction):
         #   at the time of this writing that's not currently happening
         log.log(TRACE, "compiling %s", " ".join(self.target_full_paths))
         target_python_version = self.transaction_context["target_python_version"]
-        python_short_path = get_python_short_path(target_python_version)
+        python_short_path = get_python_short_path(
+            target_python_version, _get_target_subdir(self.transaction_context)
+        )
         python_full_path = join(self.target_prefix, win_path_ok(python_short_path))
         compile_multiple_pyc(
             python_full_path,
@@ -858,7 +874,7 @@ class CreatePythonEntryPointAction(CreateInPrefixPathAction):
         source_package_infos=(),
     ):
         noarch = package_info.package_metadata and package_info.package_metadata.noarch
-        subdir = context.subdir
+        subdir = _get_target_subdir(transaction_context)
         if noarch is not None and noarch.type == NoarchType.python:
 
             def this_triplet(entry_point_def):
@@ -920,7 +936,7 @@ class CreatePythonEntryPointAction(CreateInPrefixPathAction):
         self.module = module
         self.func = func
 
-        if context.subdir.startswith("win-"):
+        if _get_target_subdir(transaction_context).startswith("win-"):
             path_type = PathEnum.windows_python_entry_point_script
         else:
             path_type = PathEnum.unix_python_entry_point
@@ -933,11 +949,12 @@ class CreatePythonEntryPointAction(CreateInPrefixPathAction):
 
     def execute(self):
         log.log(TRACE, "creating python entry point %s", self.target_full_path)
-        if context.subdir.startswith("win-"):
+        subdir = _get_target_subdir(self.transaction_context)
+        if subdir.startswith("win-"):
             python_full_path = None
         else:
             target_python_version = self.transaction_context["target_python_version"]
-            python_short_path = get_python_short_path(target_python_version)
+            python_short_path = get_python_short_path(target_python_version, subdir)
             python_full_path = join(
                 context.target_prefix_override or self.target_prefix,
                 win_path_ok(python_short_path),

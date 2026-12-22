@@ -31,6 +31,7 @@ from ..common.io import (
     time_recorder,
 )
 from ..common.path import (
+    BIN_DIRECTORY,
     explode_directories,
     get_all_directories,
     get_major_minor_version,
@@ -443,13 +444,14 @@ class UnlinkLinkTransaction:
 
         # make all the path actions
         # no side effects allowed when instantiating these action objects
-        python_version, python_site_packages = cls._get_python_info(
+        python_version, python_site_packages, python_subdir = cls._get_python_info(
             target_prefix,
             prefix_recs_to_unlink,
             packages_info_to_link,
         )
         transaction_context["target_python_version"] = python_version
         transaction_context["target_site_packages_short_path"] = python_site_packages
+        transaction_context["target_python_subdir"] = python_subdir
         transaction_context["temp_dir"] = join(target_prefix, ".condatmp")
 
         remove_menu_action_groups = []
@@ -1203,12 +1205,14 @@ class UnlinkLinkTransaction:
     @staticmethod
     def _get_python_info(
         target_prefix, prefix_recs_to_unlink, packages_info_to_link
-    ) -> tuple[str | None, str | None]:
+    ) -> tuple[str | None, str | None, str | None]:
         """
-        Return the python version and location of the site-packages directory at the end of the transaction
+        Return the python version, location of the site-packages directory and python subdir at the end of the transaction
         """
 
-        def version_and_sp(python_record) -> tuple[str | None, str | None]:
+        def version_sp_and_subdir(
+            python_record,
+        ) -> tuple[str | None, str | None, str | None]:
             if not python_record.version:
                 raise ValueError("Python record version is required.")
             python_version = get_major_minor_version(python_record.version)
@@ -1217,7 +1221,7 @@ class UnlinkLinkTransaction:
                 python_site_packages = get_python_site_packages_short_path(
                     python_version, python_record.subdir or None
                 )
-            return python_version, python_site_packages
+            return python_version, python_site_packages, python_record.subdir
 
         linking_new_python = next(
             (
@@ -1230,7 +1234,7 @@ class UnlinkLinkTransaction:
         if linking_new_python:
             python_record = linking_new_python.repodata_record
             log.debug("found in current transaction python: %s", python_record)
-            return version_and_sp(python_record)
+            return version_sp_and_subdir(python_record)
         python_record = PrefixData(target_prefix).get("python", None)
         if python_record:
             unlinking_python = next(
@@ -1244,10 +1248,10 @@ class UnlinkLinkTransaction:
             if unlinking_python is None:
                 # python is already linked and not being unlinked
                 log.debug("found in current prefix, python: %s", python_record)
-                return version_and_sp(python_record)
+                return version_sp_and_subdir(python_record)
         # no python in the finished environment
         log.debug("no python version found in prefix")
-        return None, None
+        return None, None, None
 
     @staticmethod
     def _make_link_actions(
@@ -1599,7 +1603,11 @@ def run_script(
     Call the post-link (or pre-unlink) script, returning True on success,
     False on failure.
     """
-    target_is_win = context.subdir.startswith("win-")
+    # prec is a PackageInfo when linking and a PrefixRecord when unlinking
+    subdir = getattr(prec, "repodata_record", prec).subdir
+    if subdir == "noarch":
+        subdir = context.subdir
+    target_is_win = subdir.startswith("win-")
     path = join(
         prefix,
         "Scripts" if target_is_win else "bin",
@@ -1615,7 +1623,7 @@ def run_script(
             "when creating an environment for %s.",
             action,
             prec.dist_str(),
-            context.subdir,
+            subdir,
         )
         return True
 
