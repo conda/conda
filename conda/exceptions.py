@@ -1012,7 +1012,9 @@ class PackageNotInstalledError(PackagesNotFoundError):
                 """
             )
 
-        if len(names) == 1:
+        if not names:
+            summary = None
+        elif len(names) == 1:
             summary = f"{_package_spec_str(names[0])} isn't installed in {prefix}."
         else:
             summary = f"{package_names_summary(names)} aren't installed in {prefix}."
