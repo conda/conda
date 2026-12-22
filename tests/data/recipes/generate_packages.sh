@@ -42,6 +42,7 @@ conda build --output-folder $TEST_RECIPES_DIR $RECIPES_DIR/python
 conda build --output-folder $TEST_RECIPES_DIR $RECIPES_DIR/run_constrained
 conda build --output-folder $TEST_RECIPES_DIR $RECIPES_DIR/sample_noarch_python
 conda build --output-folder $TEST_RECIPES_DIR $RECIPES_DIR/small-python-package
+pip wheel $RECIPES_DIR/small-python-package --wheel-dir $(dirname $RECIPES_DIR)/wheelhouse --no-deps
 conda build --output-folder $TEST_RECIPES_DIR $RECIPES_DIR/small-executable
 conda build --output-folder $TEST_RECIPES_DIR $RECIPES_DIR/track_feature
 conda build --output-folder $TEST_RECIPES_DIR $RECIPES_DIR/unsatisfiable --no-test
