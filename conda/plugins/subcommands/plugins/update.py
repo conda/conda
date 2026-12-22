@@ -7,6 +7,7 @@ from __future__ import annotations
 from functools import partial
 from typing import TYPE_CHECKING
 
+from ....base.constants import ROOT_ENV_NAME
 from ....base.context import context
 from ....cli import main_update
 from ....cli.helpers import (
@@ -17,6 +18,7 @@ from ....cli.helpers import (
     add_parser_update_modifiers,
 )
 from ....common.constants import NULL
+from ....core.prefix_data import PrefixData
 from ....exceptions import CondaValueError
 from .package_validation import (
     get_installed_plugin_package_names,
@@ -28,7 +30,7 @@ if TYPE_CHECKING:
     from argparse import ArgumentParser, Namespace
 
 
-HELP = "Update conda plugin packages in an environment."
+HELP = "Update conda plugin packages in the base environment."
 
 
 def configure_parser(parser: ArgumentParser) -> None:
@@ -58,7 +60,8 @@ def configure_parser(parser: ArgumentParser) -> None:
         default=False,
         help="Update all installed conda plugin packages without updating other packages directly.",
     )
-    parser.set_defaults(func=execute, _plugin_parser=parser)
+    # The running conda loads plugins from base, not from the active environment.
+    parser.set_defaults(func=execute, _plugin_parser=parser, name=ROOT_ENV_NAME)
 
 
 def execute(args: Namespace) -> int:
@@ -75,6 +78,14 @@ def execute(args: Namespace) -> int:
             raise CondaValueError("No installed conda plugins found to update.")
     else:
         args._validate_environment = require_plugin_update_environment
+
+    prefix_data = PrefixData.from_context()
+    if (
+        context.protect_frozen_envs
+        and prefix_data.is_base()
+        and prefix_data.is_frozen()
+    ):
+        args._frozen_override_prompt = "Override the freeze for this plugin update"
 
     args._validate_transaction = partial(
         require_plugin_transaction,

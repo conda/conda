@@ -1,0 +1,3 @@
+### Enhancements
+
+* Show the channel and the SHA256 checksum in `conda search --info` output. (#16971)

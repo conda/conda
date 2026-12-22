@@ -24,19 +24,18 @@ the running conda installation. See :doc:`the command reference
 
 .. tip::
 
-   For managing installation wide plugins, be sure to target the ``base``
-   environment by specifying the ``base`` environment as the target. For
-   example, ``conda plugins install -n base PACKAGE``. If the ``base`` environment
-   is protected, you may additionally provide the ``--override-frozen``
-   argument  (see :ref:`frozen-env`). See the
-   `conda-self documentation <https://conda.github.io/conda-self/>`_
-   for details.
+   Without ``--name`` or ``--prefix``, ``conda plugins install``, ``update``,
+   and ``remove`` manage the ``base`` environment, even when another environment
+   is active. ``base`` is the root prefix: the environment of the Python
+   interpreter running conda, unless ``root_prefix`` points elsewhere. If the
+   ``base`` environment is protected, see :ref:`frozen-env` and the
+   `conda-self documentation <https://conda.github.io/conda-self/>`_.
 
 Installing plugins
 ------------------
 
-Use ``conda plugins install`` to install a conda plugin package into an environment.
-Select the environment containing the conda installation you want to extend with
+Use ``conda plugins install`` to install a conda plugin package into ``base``.
+To extend the conda installation in another environment, select it with
 ``--name`` or ``--prefix``. Choose plugin packages from channels compatible with
 the packages already installed there.
 
@@ -114,12 +113,15 @@ The environment must also contain conda, as in the example above:
    conda run --name conda-forge-plugins python -m conda plugins info conda-tree
 
 
-Installing into a frozen environment
-------------------------------------
+Changing plugins in a frozen environment
+----------------------------------------
 
-When you run ``conda plugins install -n base PACKAGE`` in a terminal and base
-is :ref:`frozen <frozen-env>`, conda shows the freeze reason and asks whether
-to override it for this installation. Press Enter to leave base untouched.
+When you run ``conda plugins install PACKAGE``,
+``conda plugins update PACKAGE``, or
+``conda plugins remove PACKAGE`` in a terminal and base is
+:ref:`frozen <frozen-env>`, conda shows the freeze reason and asks whether to
+override it for this installation, update, or removal. Press Enter to leave base
+untouched.
 Answering yes applies only to the freeze. If there is a package transaction to
 confirm, conda asks separately. With ``--yes`` or ``always_yes: true``, you must
 still answer the freeze prompt, but conda skips the later transaction confirmation.
@@ -129,8 +131,9 @@ Use ``--dry-run`` to preview the transaction or ``--dry-run --json`` to read the
 plan in a script. Use ``--download-only`` to populate the package cache. These
 operations leave the installed packages in place and need no freeze override.
 
-For a script that installs packages, use ``--override-frozen`` to authorize the
-override explicitly. ``--yes`` alone does not override a freeze.
+For a script that installs, updates, or removes packages, use
+``--override-frozen`` to authorize the override explicitly. ``--yes`` alone does
+not override a freeze.
 
 
 Inspecting plugins

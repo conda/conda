@@ -1,22 +1,26 @@
 # Copyright (C) 2012 Anaconda, Inc
 # SPDX-License-Identifier: BSD-3-Clause
+from __future__ import annotations
+
 import datetime
 import json
 from concurrent.futures import ThreadPoolExecutor
 from concurrent.futures.process import BrokenProcessPool
 from os.path import abspath, basename, dirname, join
-from pathlib import Path
 from threading import Event
 from types import SimpleNamespace
+from typing import TYPE_CHECKING
 
 import pytest
-from pytest import MonkeyPatch
 
 from conda import CondaError, CondaMultiError
+from conda.auxlib.ish import dals
 from conda.base.constants import PACKAGE_CACHE_MAGIC_FILE
-from conda.base.context import context, reset_context
+from conda.base.context import Context, context, reset_context
 from conda.common.compat import on_win
+from conda.common.configuration import YamlRawParameter
 from conda.common.path import strip_pkg_extension
+from conda.common.serialize import yaml
 from conda.core import package_cache_data
 from conda.core.index import Index
 from conda.core.package_cache_data import (
@@ -26,14 +30,35 @@ from conda.core.package_cache_data import (
     ProgressiveFetchExtract,
 )
 from conda.core.path_actions import CacheUrlAction
-from conda.gateways.disk.create import copy
+from conda.core.subdir_data import SubdirData
+from conda.exceptions import NoWritablePkgsDirError
+from conda.gateways.connection.session import CondaSession, get_session
+from conda.gateways.disk.create import copy, create_package_cache_directory
 from conda.gateways.disk.permissions import make_read_only
 from conda.gateways.disk.read import isfile, listdir, yield_lines
+from conda.misc import get_package_records_from_explicit
+from conda.models.channel import Channel
 from conda.models.enums import LinkType
 from conda.models.match_spec import MatchSpec
 from conda.models.records import PrefixRecord
-from conda.testing.helpers import CHANNEL_DIR_V1
+from conda.testing.helpers import CHANNEL_DIR_V1, package_cache_record
+from conda.testing.http_test_server import (
+    AUTH_PASSWORD,
+    AUTH_TOKEN,
+    AUTH_USER,
+)
 from conda.utils import url_path
+
+if TYPE_CHECKING:
+    from pathlib import Path
+
+    from pytest import MonkeyPatch
+    from pytest_mock import MockerFixture
+
+    from conda.testing.fixtures import (
+        PathFactoryFixture,
+    )
+
 
 assert CHANNEL_DIR_V1 == abspath(
     join(dirname(__file__), "..", "data", "conda_format_repo")
@@ -89,6 +114,21 @@ def fresh_zlib_records():
         PackageRecord.from_objects(zlib_tar_bz2_prec),
         PackageRecord.from_objects(zlib_conda_prec),
     )
+
+
+def load_condarc(mocker: MockerFixture, string: str) -> None:
+    """Load condarc test data the way ``tests/base/test_context.py`` does.
+
+    Every CLI call reloads context from the search path, so that keeps
+    returning the test data too.
+    """
+    rd = {
+        "testdata": YamlRawParameter.make_raw_parameters("testdata", yaml.loads(string))
+    }
+    mocker.patch.object(Context, "_load_search_path", return_value=rd.items())
+    reset_context("")
+    context._set_raw_data(rd)
+    PackageCacheData.clear()
 
 
 def test_get_softlinked_package_dirs(mocker, tmp_path: Path):
@@ -1081,3 +1121,294 @@ def test_cover_extract_bad_package(tmp_path):
     with open(fullpath, "w") as archive:
         archive.write("")
     PackageCacheData.first_writable()._make_single_record(str(fullpath))
+
+
+def test_is_writable_read_only_dir(
+    mocker: MockerFixture,
+    path_factory: PathFactoryFixture,
+):
+    shared_cache = path_factory("shared-pkgs")
+    create_package_cache_directory(shared_cache)
+    make_read_only(shared_cache / PACKAGE_CACHE_MAGIC_FILE)
+    load_condarc(
+        mocker,
+        dals(
+            f"""
+            pkgs_dirs:
+              - path: {shared_cache}
+            """
+        ),
+    )
+
+    assert not PackageCacheData(str(shared_cache)).is_writable
+
+
+def test_read_only_cache_is_never_writable(
+    mocker: MockerFixture,
+    path_factory: PathFactoryFixture,
+):
+    shared_cache = path_factory("shared-pkgs")
+    user_cache = path_factory("user-pkgs")
+    create_package_cache_directory(shared_cache)
+    create_package_cache_directory(user_cache)
+    load_condarc(
+        mocker,
+        dals(
+            f"""
+            pkgs_dirs:
+              - path: {shared_cache}
+                read_only: true
+              - {user_cache}
+            """
+        ),
+    )
+
+    assert not PackageCacheData(str(shared_cache)).is_writable
+    assert PackageCacheData(str(user_cache)).is_writable
+    assert PackageCacheData.first_writable().pkgs_dir == str(user_cache)
+    assert [pc.pkgs_dir for pc in PackageCacheData.read_only_caches()] == [
+        str(shared_cache)
+    ]
+    assert [pc.pkgs_dir for pc in PackageCacheData.writable_caches()] == [
+        str(user_cache)
+    ]
+    assert [pc.pkgs_dir for pc in PackageCacheData.all_caches_writable_first()] == [
+        str(user_cache),
+        str(shared_cache),
+    ]
+
+
+def test_load_and_get_read_only_cache(
+    mocker: MockerFixture,
+    path_factory: PathFactoryFixture,
+):
+    read_only_cache = path_factory("ro-pkgs")
+    create_package_cache_directory(read_only_cache)
+    # copy .conda to package cache
+    pkg_url = f"{CONDA_PKG_REPO}/{subdir}/{zlib_conda_fn}"
+    cache_action = CacheUrlAction(
+        pkg_url,
+        read_only_cache,
+        zlib_conda_fn,
+    )
+    cache_action.verify()
+    cache_action.execute()
+    cache_action.cleanup()
+
+    load_condarc(
+        mocker,
+        dals(
+            f"""
+            pkgs_dirs:
+                - path: {read_only_cache}
+                  read_only: true
+            """
+        ),
+    )
+    cache = PackageCacheData(str(read_only_cache))
+    cache.load()
+    assert cache.get(PackageRecord.from_objects(zlib_conda_prec))
+
+
+def test_no_wriatable_pkgs_dirs(
+    mocker: MockerFixture,
+    path_factory: PathFactoryFixture,
+):
+    read_only_cache = path_factory("ro-pkgs")
+    create_package_cache_directory(read_only_cache)
+    load_condarc(
+        mocker,
+        dals(
+            f"""
+            pkgs_dirs:
+                - path: {read_only_cache}
+                  read_only: true
+            """
+        ),
+    )
+    cache = PackageCacheData(str(read_only_cache))
+    with pytest.raises(NoWritablePkgsDirError):
+        cache.first_writable()
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize(
+    "credentials,secrets",
+    [
+        pytest.param(
+            f"{AUTH_USER}:{AUTH_PASSWORD}@", (AUTH_USER, AUTH_PASSWORD), id="basic-auth"
+        ),
+        pytest.param(f"t/{AUTH_TOKEN}/", (AUTH_TOKEN,), id="token"),
+    ],
+)
+@pytest.mark.usefixtures("clear_cache")
+def test_repodata_record_url_has_no_credentials(
+    tmp_pkgs_dir: Path,
+    auth_channel_server: str,
+    credentials: str,
+    secrets: tuple[str, ...],
+):
+    """Packages fetched from a channel with credentials don't write them to the cache."""
+    if credentials.startswith("t/"):
+        channel_url = f"http://{auth_channel_server}/{credentials}{subdir}"
+    else:
+        channel_url = f"http://{credentials}{auth_channel_server}/{subdir}"
+    records = SubdirData(Channel(channel_url)).query("zlib")
+    conda_prec = next(rec for rec in records if rec.fn == zlib_conda_fn)
+
+    # the server rejects unauthenticated requests, so this only succeeds with credentials
+    ProgressiveFetchExtract((conda_prec,)).execute()
+
+    repodata_record_path = tmp_pkgs_dir / zlib_base_fn / "info" / "repodata_record.json"
+    urls_txt_path = tmp_pkgs_dir / "urls.txt"
+    cache_state_paths = tuple((tmp_pkgs_dir / "cache").glob("*.info.json"))
+    assert cache_state_paths
+    for secret in secrets:
+        assert secret not in repodata_record_path.read_text()
+        assert secret not in urls_txt_path.read_text()
+        for cache_state_path in cache_state_paths:
+            assert secret not in cache_state_path.read_text()
+
+
+@pytest.mark.parametrize("remove_auth", (True, False))
+def test_no_tokens_dumped(tmp_path: Path, remove_auth: bool):
+    pkg_record = package_cache_record(
+        channel="fake",
+        url="https://conda.anaconda.org/t/some-fake-token/fake/noarch/a-1.0-0.tar.bz2",
+        tmp_dir=tmp_path,
+    )
+    pcd = PackageCacheData(tmp_path)
+    extracted_package_info = tmp_path / "a-1.0-0" / "info"
+    extracted_package_info.mkdir(parents=True, exist_ok=True)
+
+    pcd.insert(pkg_record, remove_auth=remove_auth)
+
+    json_content = (extracted_package_info / "repodata_record.json").read_text()
+    if remove_auth:
+        assert "/t/<TOKEN>/" in json_content
+    else:
+        assert "/t/some-fake-token/" in json_content
+
+
+@pytest.mark.parametrize("remove_auth", (True, False))
+def test_no_auth_dumped(tmp_path: Path, remove_auth: bool):
+    pkg_record = package_cache_record(
+        channel="fake",
+        url="https://user:password@conda.anaconda.org/fake/noarch/a-1.0-0.tar.bz2",
+        tmp_dir=tmp_path,
+    )
+    pcd = PackageCacheData(tmp_path)
+    extracted_package_info = tmp_path / "a-1.0-0" / "info"
+    extracted_package_info.mkdir(parents=True, exist_ok=True)
+
+    pcd.insert(pkg_record, remove_auth=remove_auth)
+
+    json_content = (extracted_package_info / "repodata_record.json").read_text()
+    if remove_auth:
+        assert "user:password@conda.anaconda.org" not in json_content
+    else:
+        assert "user:password@conda.anaconda.org" in json_content
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize(
+    "credentials",
+    [
+        pytest.param(f"{AUTH_USER}:{AUTH_PASSWORD}@", id="basic-auth"),
+        pytest.param(f"t/{AUTH_TOKEN}/", id="token"),
+    ],
+)
+@pytest.mark.usefixtures("clear_cache", "clear_conda_session_cache")
+def test_explicit_url_with_credentials_uses_cache_offline(
+    tmp_pkgs_dir: Path,
+    auth_channel_server: str,
+    credentials: str,
+    monkeypatch: MonkeyPatch,
+):
+    """An @EXPLICIT URL with credentials finds its cached package offline (#17105)."""
+    if credentials.startswith("t/"):
+        channel_url = f"http://{auth_channel_server}/{credentials}{subdir}"
+    else:
+        channel_url = f"http://{credentials}{auth_channel_server}/{subdir}"
+    explicit_url = f"{channel_url}/{zlib_conda_fn}"
+    get_package_records_from_explicit([explicit_url])
+
+    monkeypatch.setenv("CONDA_OFFLINE", "true")
+    reset_context()
+    # drop the online session cached by the first fetch
+    get_session.cache_clear()
+    CondaSession.cache_clear()
+    PackageCacheData._cache_.clear()
+    (record,) = get_package_records_from_explicit([explicit_url])
+    assert record.fn == zlib_conda_fn
+
+
+def test_progressive_fetch_extract_init_sanitizes_credentials(mocker):
+    auth_url = "https://user:password@example.test/t/my-token/linux-64/demo-1.0-0.conda"
+    digest = "a" * 64
+    spec = MatchSpec({"url": auth_url}, sha256=digest)
+    rec = PackageRecord(
+        name="normal-pkg",
+        version="2.0.0",
+        build="0",
+        build_number=0,
+        channel="conda-forge",
+        subdir="linux-64",
+        fn="normal-pkg-2.0.0-0.conda",
+    )
+
+    debug_spy = mocker.spy(package_cache_data.log, "debug")
+    ProgressiveFetchExtract([spec, rec])
+
+    init_msg = next(
+        args[0] % args[1:]
+        for args, _ in debug_spy.call_args_list
+        if "instantiating ProgressiveFetchExtract with" in args[0]
+    )
+
+    assert "password" not in init_msg
+    assert "my-token" not in init_msg
+
+    assert "demo-1.0-0.conda" in init_msg
+    assert f"sha256={digest}" in init_msg
+    assert rec.dist_str() in init_msg
+
+    assert spec.get("url") == auth_url
+    assert spec.get("sha256") == digest
+
+
+def test_progressive_fetch_extract_progress_labels():
+    native_spec = MatchSpec({"url": "https://example.test/linux-64/demo-1.0-0.conda"})
+    pbar_native = ProgressiveFetchExtract._progress_bar(native_spec)
+    assert pbar_native.description == "%-20.20s | " % "demo-1.0-0.conda"
+
+    wheel_spec = MatchSpec(
+        {"url": "file:///tmp/channel/noarch/profiletools-0.2.0-py3-none-any.whl"}
+    )
+    pbar_wheel = ProgressiveFetchExtract._progress_bar(wheel_spec)
+    assert (
+        pbar_wheel.description == "%-20.20s | " % "profiletools-0.2.0-py3-none-any.whl"
+    )
+
+    auth_query_spec = MatchSpec(
+        {
+            "url": "https://user:password@example.test/t/token123/linux-64/testpkg-1.0.conda?download=direct#sha256=123"
+        }
+    )
+    pbar_auth = ProgressiveFetchExtract._progress_bar(auth_query_spec)
+    assert pbar_auth.description == "testpkg-1.0.conda    | "
+
+    long_name = "extremely_long_package_name_exceeding_twenty_chars-1.0.0.conda"
+    long_spec = MatchSpec({"url": f"https://example.test/linux-64/{long_name}"})
+    pbar_long = ProgressiveFetchExtract._progress_bar(long_spec)
+    assert pbar_long.description == "extremely_long_packa | "
+
+    rec = PackageRecord(
+        name="numpy",
+        version="1.24.0",
+        build="py310h000000_0",
+        build_number=0,
+        size=1048576,
+    )
+    pbar_rec = ProgressiveFetchExtract._progress_bar(rec)
+    assert pbar_rec.description == "%-20.20s | %-9s | " % ("numpy-1.24.0", "1.0 MB")

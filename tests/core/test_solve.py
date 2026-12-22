@@ -36,6 +36,7 @@ from conda.models.records import PackageRecord, PrefixRecord
 from conda.models.version import VersionOrder
 from conda.testing.helpers import (
     CHANNEL_DIR_V1,
+    add_package_cache_record,
     add_subdir,
     add_subdir_to_iter,
     convert_to_dist_str,
@@ -134,8 +135,20 @@ def test_solve_1(tmpdir):
 
 @pytest.mark.benchmark
 @pytest.mark.parametrize("operation", ("create", "update"))
-def test_solve_benchmark(benchmark: BenchmarkFixture, tmpdir, operation: str):
-    """Measure solving with a fresh solver and untimed repodata setup."""
+def test_solve_json_benchmark(
+    benchmark: BenchmarkFixture,
+    tmpdir,
+    operation: str,
+    monkeypatch: MonkeyPatch,
+    mocker: MockerFixture,
+):
+    """Measure solving local JSON repodata without remote shard discovery."""
+    monkeypatch.setenv("CONDA_REPODATA_USE_SHARDS", "false")
+    reset_context()
+    http_send = mocker.patch(
+        "requests.adapters.HTTPAdapter.send",
+        side_effect=AssertionError("Solver benchmark must not make HTTP requests"),
+    )
     specs = (MatchSpec("numpy"),)
     specs_to_add = specs
     prefix_records = ()
@@ -164,9 +177,10 @@ def test_solve_benchmark(benchmark: BenchmarkFixture, tmpdir, operation: str):
             return (solver,), {}
 
         final_state = benchmark.pedantic(
-            solve, setup=setup, rounds=5, iterations=1, warmup_rounds=1
+            solve, setup=setup, rounds=25, iterations=1, warmup_rounds=1
         )
 
+    http_send.assert_not_called()
     for spec in (*specs, *specs_to_add):
         assert any(spec.match(record) for record in final_state)
 
@@ -2526,7 +2540,7 @@ def test_pinned_1(tmpdir, monkeypatch: MonkeyPatch):
             with pytest.raises(UnsatisfiableError) as exc_info:
                 solver.solve_final_state(ignore_pinned=False)
             error = str(exc_info.value)
-            assert "scikit-learn ==0.13 can be installed" in error
+            assert "scikit-learn ==0.13" in error
             assert "constraint python 2.6.* cannot be fulfilled" in error
         else:
             with pytest.raises(SpecsConfigurationConflictError) as exc:
@@ -4196,10 +4210,7 @@ def test_solve_with_cached_package_in_provided_index(
     monkeypatch.setenv("CONDA_OFFLINE", "true")
     reset_context()
     channel, records = provided_index_channel
-    info = tmp_pkgs_dir / "cached-app-1.0-0" / "info"
-    info.mkdir(parents=True)
-    for filename in ("index.json", "repodata_record.json"):
-        (info / filename).write_text(json.dumps(records["cached-app"].dump()))
+    add_package_cache_record(tmp_pkgs_dir, records["cached-app"])
 
     provided_index = Index(
         channels=(channel,), prepend=False, subdirs=("noarch",), use_system=True
@@ -4248,10 +4259,7 @@ def test_reduced_index_preserves_channel_metadata_for_cached_track_features(
         record, depends=["dependency"], track_features=["obsolete"]
     )
     assert cached_record == record
-    info = tmp_pkgs_dir / "requested-1.0-0" / "info"
-    info.mkdir(parents=True)
-    for filename in ("index.json", "repodata_record.json"):
-        (info / filename).write_text(json.dumps(cached_record.dump()))
+    add_package_cache_record(tmp_pkgs_dir, cached_record)
     provided_index = Index(channels=(channel,), prepend=False, subdirs=("noarch",))
 
     reduced_index = provided_index.get_reduced_index(

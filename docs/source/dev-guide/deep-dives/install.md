@@ -6,6 +6,8 @@ Some resources that helped draft this document:
 * https://www.anaconda.com/blog/understanding-and-improving-condas-performance
 -->
 
+(installing-with-conda)=
+
 # `conda install`
 
 In this document we will explore what happens in Conda from the moment a user types their
@@ -37,13 +39,13 @@ Ok, so... what happens when you run `conda install numpy`? Roughly, these steps:
 5. Download and extraction
 6. Integrity verification
 7. Linking and unlinking files
-8. Post-linking and post-activation tasks
+8. Post-linking tasks
 
 ```{figure} /img/conda-install-deep-dive.png
 :name: conda-install-figure
 
-This figure shows the different processes and objects involved in handling a simple `conda install`
-command.
+This figure illustrates the classic solver's installation flow. Solver plugins can use different
+implementations; see the text below for the current entry points and metadata handling.
 ```
 
 ## Command line interface
@@ -60,20 +62,20 @@ logic on the shell if requested, or delegates over to the actual Python entry-po
 This part of the logic can be found in [`conda.shell`][conda.shell].
 
 Once we are running the Python entry-point, we are in the [`conda.cli`][conda.cli]
-realm. The function called by the entry point is [`conda.cli.main:main()`][conda.cli.main:main].
+realm. The Python entry point calls [`conda.cli.main:main()`][conda.cli.main:main].
 Here, another check is done for `shell.*` subcommands, which generate the shell initializers you see
 in `~/.bashrc` and others. If you are curious where this happens, it's
 [`conda.activate`][conda.activate].
 
 Since our command is `conda install ...`, we still need to arrive somewhere else. You will notice
-that the rest of the logic is delegated to `conda.cli.main:_main()`, which will invoke the parser
-generators, initialize the context and loggers, and, eventually, pass the argument list over to
+that the rest of the logic is delegated to `conda.cli.main:main_subshell()`, which invokes the parser
+generators, initializes the context and loggers, and eventually passes the argument list over to
 the corresponding command function. These four steps are implemented in four functions/classes:
 
 1. [`conda.cli.conda_argparse:generate_parser()`][conda.cli.conda_argparse:generate_parser]:
    This uses `argparse` to generate the CLI. Each subcommand is initialized in separate functions.
    Note that the command line options are not generated dynamically from the `Context` object, but
-   annotated manually. If this is needed (e.g. `--repodata-fn` is exposed in `Context.repodata_fn`),
+   annotated manually. If this is needed (e.g. `--repodata-fn` is exposed in `Context.repodata_fns`),
    the `dest` variable of each CLI option should
    [match the target attribute in the context object][context_match].
 2. [`conda.base.context.Context`][context_init]: This object stores the configuration options
@@ -82,17 +84,17 @@ the corresponding command function. These four steps are implemented in four fun
    {ref}`deep_dive_context`.
 3. [`conda.gateways.logging:initialize_logging()`][initialize_logging]:
    Not too exciting and easy to follow. This part of the code base is more or less self-explanatory.
-4. [`conda.cli.conda_argparse:do_call()`][conda.cli.conda_argparse:do_call]: The argument parsing
-   will populate a `func` value that contains the import path to the function responsible for that
+4. [`conda.cli.conda_argparse:do_call()`][conda.cli.conda_argparse:do_call]: For built-in commands, argument parsing
+   populates a `func` value that contains the import path to the function responsible for that
    subcommand. For example, `conda install` is [taken care of][conda_install_delegation] by
    [`conda.cli.main_install`][conda.cli.main_install]. By design, all the modules reported by `func`
    must contain an `execute()` function that implements the command logic. `execute()` takes the
    parsed arguments and the parser itself as arguments. For example, in the case of `conda install`,
-   `execute()` only [redirects][conda_main_install_delegation] to a certain mode in
+   `execute()` validates the request and [delegates][conda_main_install_delegation] to
    [`conda.cli.install:install()`][conda.cli.install:install].
 
 Let's go take a look at that module now. [`conda.cli.install:install()`][conda.cli.install:install]
-implements the logic behind `conda create`, `conda install`, `conda update` and `conda remove`.
+implements the logic behind `conda create`, `conda install` and `conda update`.
 In essence, they all deal with the same task: changing which packages are present in an environment.
 If you go and read that function, you will see there are several lines of code handling diverse
 situations (new environments, clones, etc.) before we arrive to the next section. We will not discuss
@@ -151,7 +153,7 @@ The important bits are:
   a `conda` channel; e.g. no platform subdirectory is necessary.
 * Each _subdir_ contains at least a `repodata.json` file: a gigantic dictionary with _all_ the
   metadata for each package available on that platform.
-* In most cases, the same subdirs also contain the `*.tar.bz2` files for each of the published
+* In most cases, the same subdirs also contain `*.conda` or `*.tar.bz2` archives for the published
   packages. This is what `conda` downloads and extracts once solving is complete. The anatomy
   of these files is well defined, both in content and naming structure. See
   {ref}`concept-conda-package`, {ref}`package_metadata` and/or [Package naming
@@ -165,8 +167,12 @@ it is not currently something that is commonly utilized.
 
 Since conda's philosophy is to keep all packages ever published around for reproducibility,
 `repodata.json` is always growing, which presents a problem both for the download itself and the
-solver engine. To reduce download times and bandwidth usage, `repodata.json` is also served as a
-BZIP2 compressed file, `repodata.json.bz2`. This is what most `conda` clients end up downloading.
+solver engine. To reduce download times and bandwidth usage, channels can also serve
+compressed files, including `repodata.json.zst` and `repodata.json.bz2`. Conda can
+use compressed repodata when the channel provides it.
+
+Some channels also provide sharded repodata, which lets conda fetch metadata for the package
+names needed by a request. See {doc}`sharded` for details.
 
 ```{admonition} Note on 'current_repodata.json'
 
@@ -176,56 +182,33 @@ the most recent version of each package, plus their dependencies. The rationale 
 optimization trick can be found [here][current_repodata_details].
 ```
 
-So, in essence, fetching the channel information means it can be expressed in pseudo-code like this:
+Conda obtains metadata for the configured channels and relevant subdirectories, typically
+the target platform and `noarch`. It retains the source channel for each package record so
+the solver can apply the configured channel priority. Solver backends may retrieve and process
+metadata differently.
 
-```python
-platform = {}
-noarch = {}
-for channel in reversed(context.channels):
-    platform_repodata = fetch_extract_and_read(
-        channel.full_url / context.subdir / "repodata.json.bz2"
-    )
-    platform.update(platform_repodata)
-    noarch_repodata = fetch_extract_and_read(
-        channel.full_url / "noarch" / "repodata.json.bz2"
-    )
-    noarch.update(noarch_repodata)
-```
+The channels used for an install can come from several sources:
 
-Note that these dictionaries are keyed by _filename_, so higher priority channels will overwrite
-entries with the exact same filename (e.g. `numpy-1.19-py36h87ha43_0.tar.bz2`). If they don't have
-the same _filename_ (e.g., same version and build number but different hash), this ambiguity will
-be resolved later in the solver, taking into account the channel priority mode.
-
-In this example, `context.channels` has been populated through different, cascading mechanisms:
-
-* The default settings as found in `~/.condarc` or equivalent.
+* Settings from `~/.condarc` or equivalent configuration files.
 * The `CONDA_CHANNELS` environment variable (rare usage).
 * The command-line flags, such as `-c <channel>`, `--use-local` or `--override-channels`.
 * The channels present in a command-line {ref}`spec <build-version-spec>`. Remember that users can
   say `channel::numpy` instead of simply `numpy` to require that numpy comes from that specific
   channel. That means that the repodata for such channel needs to be fetched, too!
 
-The items in `context.channels` are supposed to be `conda.models.channels.Channel` objects, but
-the Solver API also allows strings that refer to their name, alias or full URL. In that case,
-you can use `Channel` objects to parse and retrieve the full URL for each subdir using the
-`Channel.urls()` method. Several helper functions can be found in `conda.core.index`, if
-needed.
+Channel names and URLs can be represented by `conda.models.channel.Channel` objects.
+The `Channel.urls()` method expands them into URLs for the relevant subdirectories.
 
-Sadly, `fetch_extract_and_read()` does not exist as such, but as a combination of objects. The
-main driving function is actually [`get_index()`][conda.core.index:get_index], which passes the
-channel URLs to `fetch_index`, a wrapper that delegates directly to
-`conda.core.subdir_data.SubdirData` objects. This object implements caching, authentication,
-proxies and other things that complicate the simple idea of "just download the file, please".
-Most of the logic is in `SubdirData._load()`, which ends up calling
-`conda.core.subdir_data.fetch_repodata_remote_request()` to process the request. Finally,
-`SubdirData._process_raw_repodata_str()` does the parsing and loading.
+Conda's `conda.core.index.Index` constructs `SubdirData` objects for channel subdirectories.
+`SubdirData._load()` uses its repodata fetcher and processes the returned metadata.
+Caching, authentication, and proxy configuration are handled along the way. Solver plugins
+can use their own metadata-fetching implementations.
 
 Internally, the `SubdirData` stores all the package metadata as a list of `PackageRecord`
-objects. Its main usage is via `.query()` (one result at a time) or `.query_all()` (all
-possible matches). These `.query*` methods accept spec strings (e.g. `numpy =1.14`),
-`MatchSpec` and `PackageRecord` instances. Alternatively, if you want _all_ records with no
-queries, use `SubdirData.iter_records()`.
+objects. `SubdirData.query()` yields matches from one subdirectory, and
+`SubdirData.query_all()` collects matches across channels and subdirectories. These methods
+accept spec strings (e.g. `numpy =1.14`) or `MatchSpec` objects. To iterate over all records
+in a subdirectory without a query, use `SubdirData.iter_records()`.
 
 (index_reduction_tricks)=
 
@@ -234,13 +217,13 @@ queries, use `SubdirData.iter_records()`.
 `conda` supports the notion of trying with different versions of the index in an effort to minimize
 the solution space. A smaller index means a faster search, after all! The default logic starts with
 `current_repodata.json` files in the channel, which contain only the latest versions of each package
-plus their dependencies. If that fails, then the full `repodata.json` is used. This happens _before_
-the `Solver` is even invoked.
+plus their dependencies. If a solve with that metadata fails, conda can retry with the full
+`repodata.json`. The configured solver and repodata settings affect this behavior.
 
 The second trick is done within the classic solver logic (pycosat): an informed index reduction. In essence, the
 index (whether it's `current_repodata.json` or full `repodata.json`) is pruned by the solver,
 trying to keep only the parts that it anticipates will be needed. More details can be found on
-[the `get_reduced_index` function][conda.core.index:get_reduced_index]. Interestingly, this
+[the `Index.get_reduced_index` method][conda.core.index:get_reduced_index]. Interestingly, this
 optimization step also takes longer the bigger the index gets.
 ```
 
@@ -252,8 +235,8 @@ than being registered by conda itself.
 
 ### Channel priorities
 
-`context.channels` returns an `IndexedSet` of `Channel` objects; essentially a list of unique
-items. The different channels in this list can have overlapping or even conflicting information
+`context.channels` provides the configured channel names or URLs in priority order. The different
+channels in this list can have overlapping or even conflicting information
 for the same package name. For example, `defaults` and `conda-forge` will for sure contain
 packages that fullfil the `conda install numpy` request. Which one is chosen by `conda` in this
 case? It depends on the `context.channel_priority` setting: From the help message:
@@ -290,10 +273,9 @@ point (1) is conda-specific, while (2) can be tackled, in principle, by any SAT 
 
 The Solver API defines three public methods:
 
-* `.solve_final_state()`: this is the core function, described in the section above. Given some
-  input state, it returns an `IndexedSet` of `PackageRecord` objects that reflect what the final
-  state of the environment should look like. This is the largest method, and its details are
-  fully covered {ref}`here <details_solve_final_state>`.
+* `.solve_final_state()`: given the input state, this returns an ordered collection of
+  `PackageRecord` objects describing the desired environment. Solver plugins implement
+  the solving logic. The solver state is covered {ref}`here <details_solve_final_state>`.
 * `.solve_for_diff()`: this method takes the final state and diffs it with the current state of the
   environment, discovering which old records need to be removed, and which ones need to be added.
 * `.solve_for_transaction()`: this method takes the diff and creates a `Transaction` object for this
@@ -306,9 +288,9 @@ there is enough space on disk, whether the user has enough permissions for the t
 For more info, refer to PRs [#3571][pr3571], [#3301][pr3301], and [#3034][pr3034].
 
 The transaction is essentially a set of `action` objects. Each action is allowed to run some
-checks to determine whether it can be executed successfully. If that's not the case, the failed
-checks will signal the parent transaction that the whole operation needs to be aborted and
-rolled back to leave things in the state they were before running that `conda` command. It is also
+checks to determine whether it can be executed successfully. Failed checks can abort the transaction
+before changes are applied. If execution fails and rollback is enabled, conda attempts to reverse
+the actions. The transaction is also
 responsible for some of the messages you will see in the CLI output, like the reports of what will
 be installed, updated or removed.
 
@@ -326,8 +308,8 @@ can be changed through the following `context` settings:
 ```
 
 There's only one class of transaction in `conda`:
-[`UnlinkLinkTransaction`][conda.core.link:UnlinkLinkTransaction]. It only accepts one input parameter:
-a list of `PrefixSetup` objects, which are just `namedtuple` objects with the following fields.
+[`UnlinkLinkTransaction`][conda.core.link:UnlinkLinkTransaction]. It accepts one or more
+`PrefixSetup` objects, which are just `namedtuple` objects with the following fields.
 These are populated by `Solver.solve_for_transaction` after running `Solver.solve_for_diff`:
 
 * `target_prefix`: the environment path the command is running on.
@@ -364,9 +346,9 @@ public methods:
 It's important to notice that download and extraction happen separately from all the other actions.
 This separation is important and core to the idea of what a `conda` environment is. Essentially,
 when you create a new `conda` environment, you are not necessarily _copying_ files over to the target
-prefix location. Instead, `conda` maintains a cache of every package ever downloaded to disk (both
-the tarball and the extracted contents). To save space and speed up environment creation and
-deletion, files are not copied over, but instead they are linked (usually via a hardlink). That's
+prefix location. Instead, `conda` maintains a cache of downloaded package archives and their
+extracted contents. To save space and speed up environment creation, files are usually linked
+using hardlinks when possible. That's
 why these two tasks are separated in the transaction logic: you don't need to download and extract
 packages that are already in the cache; you only need to link them!
 
@@ -381,7 +363,7 @@ following this specification:
   "FETCH": Iterable[PackageRecord],  # estimated by `ProgressiveFetchExtract`
   "PREFIX": str,
   "UNLINK": Iterable[PackageRecord],
-  "LINK: Iterable[PackageRecord],
+  "LINK": Iterable[PackageRecord],
 }
 ```
 
@@ -392,19 +374,19 @@ they do not know anything about other types of tasks.
 
 ## Download and extraction
 
-`conda` maintains a cache of downloaded tarballs and their extracted contents to save disk space
+`conda` maintains a cache of downloaded archives and their extracted contents to save disk space
 and improve the performance of environment modifications. This requires some code to check whether
 a given `PackageRecord` is already present in the cache, and, if it's not, how to download the
-tarball and extract its contents in a performant way. This is all handled by the
+archive and extract its contents in a performant way. This is all handled by the
 `ProgressiveFetchExtract` class, which can instantiate up to two `Action` objects for each
 passed `PackageRecord`:
 
-* `CacheUrlAction`: downloads (if remote) or copies (if local) a tarball to the cache location.
-* `ExtractPackageAction`: extracts the contents of the tarball.
+* `CacheUrlAction`: downloads (if remote) or copies (if local) an archive to the cache location.
+* `ExtractPackageAction`: extracts the contents of the archive.
 
-These two actions only take place _if_ the package is not in cache yet and if it has already been
-extracted, respectively. They can also revert the changes if the transaction is aborted (either
-due to an error or because the user pressed Ctrl+C).
+The download or copy is needed when the archive is not cached, and extraction is needed
+when the extracted package is not already available. These actions can revert changes if
+they fail or are interrupted.
 
 <!-- TODO: Add "Anatomy of the conda caches" admonition-->
 
@@ -413,17 +395,17 @@ due to an error or because the user pressed Ctrl+C).
 When all the necessary packages have been downloaded and extracted to the cache, it is time to
 start populating the prefix with the needed files. This means we need to:
 
-1. For each package that needs to be unlinked, run the pre-unlink logic (`deactivate` and
-   `pre-unlink` scripts, as well as shortcut removal, if needed) and then unlink the package files.
-2. For each package that needs to be linked, create the links and run the post-link logic
-   (`post-link` and `activate` scripts, as well as creating the shortcuts, if needed).
+1. Remove any shortcuts for packages being unlinked, run their pre-unlink scripts if present,
+   and unlink the package files.
+2. For each package that needs to be linked, run its pre-link script if present, link or copy
+   the files, and run its post-link script and other actions as needed.
 
 > Note that when you are updating a package version, you are actually removing the installed version
 entirely and then adding the new one. In other words, an update is just unlink+link.
 
 How is this implemented? For each `PrefixSetup` object passed to `UnlinkLinkTransaction`, a
 number of `ActionGroup` namedtuples (one per task _category_) will be instantiated and grouped
-together in a `PrefixActionGroup`. These are then passed to `.verify()`. This method
+together in a `PrefixActionGroup`. The transaction's `.verify()` method
 will take each action, run its checks and, if all of them passed, will allow us to perform the
 actual execution in `.execute()`. If one of them fails, the transaction can be aborted and
 rolled back.
@@ -547,26 +529,13 @@ means, we are done, right? Not yet! There's one step left: the post-linking logi
 It turns out that there's a number of smaller tasks that need to happen to make `conda` as
 convenient as it is. You can find all of them listed a few paragraphs above, but we'll cover
 them here, too. The execution order is determined in
-[`UnlinLinkTransaction._execute`][conda.core.link:_execute].
+[`UnlinkLinkTransaction._execute`][conda.core.link:_execute].
 All the possible groups are listed under
 [`PrefixActionGroup`][conda.core.link:PrefixActionGroup].
-Their order is roughly how they happen in practice:
-
-1. `remove_menu_action_groups`, composed of `RemoveMenuAction` actions.
-2. `unlink_action_groups`, includes `UnlinkPathAction`, `RemoveLinkedPackageRecordAction`, as well
-   as the logic to run the pre- and post-unlink scripts.
-3. `unregister_action_groups`, basically a single `UnregisterEnvironmentLocationAction` action.
-4. `link_action_groups`, includes `LinkPathAction`, `PrefixReplaceLinkAction`, as well as the logic
-   to run pre- and post-link scripts.
-8. `entry_point_action_groups`, a collection of `CreatePythonEntryPointAction` actions.
-5. `register_action_groups`, a single `RegisterEnvironmentLocationAction` action.
-6. `compile_action_groups`, several `CompileMultiPycAction` that end up aggregated as a
-   `AggregateCompileMultiPycAction` for performance.
-7. `make_menu_action_groups`, composed of `MakeMenuAction` actions.
-9. `prefix_record_groups`, records installed packages in the environment via
-   `CreatePrefixRecordAction` actions.
-10. `initial_action_groups`, includes any plugin-defined pre-transaction actions.
-11. `final_action_groups`, includes any plugin-defined post-transaction actions.
+The groups include pre-transaction actions, menu removal, package unlinking and linking,
+environment registration, entry point creation, bytecode compilation, package records, menu
+creation, and post-transaction actions. Their execution order is defined by the transaction,
+rather than by the order of fields in `PrefixActionGroup`.
 
 Let's discuss these actions groups for the command we are describing in this guide: `conda
 install numpy`. The solution given by the solver says we need to:
@@ -591,7 +560,7 @@ This is what would happen:
 11. The menu shortcuts are created for the new packages, if any.
 
 Any of these steps can fail with a given exception. If that's the case, the first of those
-exceptions is printed to STDOUT. Additionally, if `rollback_enabled` is properly configured in
+exceptions is reported to the user. Additionally, if `rollback_enabled` is properly configured in
 the `context`, the transaction will be rolled back by calling the `.reverse()` method in each
 action, from last to first.
 
@@ -615,33 +584,31 @@ initially thought, but it all boils down to only some steps. TL;DR:
 <!-- Links and references -->
 [conda_build_channels]: https://docs.conda.io/projects/conda-build/en/latest/concepts/generating-index.html
 [conda_build_package_names]: https://docs.conda.io/projects/conda-build/en/latest/concepts/package-naming-conv.html
-[conda_cli_install_presolve_logic]: https://github.com/conda/conda/blob/4.11.0/conda/cli/install.py#L107
-[conda_install_delegation]: https://github.com/conda/conda/blob/4.11.0/conda/cli/conda_argparse.py#L775
-[conda_main_install_delegation]: https://github.com/conda/conda/blob/4.11.0/conda/cli/main_install.py#L12
-[conda_shell_function]: https://github.com/conda/conda/blob/4.11.0/conda/shell/etc/profile.d/conda.sh#L62-L76
-[conda.activate]: https://github.com/conda/conda/blob/4.11.0/conda/activate.py
-[conda.cli.conda_argparse:do_call]: https://github.com/conda/conda/blob/4.11.0/conda/cli/conda_argparse.py#L77
-[conda.cli.conda_argparse:generate_parser]: https://github.com/conda/conda/blob/4.11.0/conda/cli/conda_argparse.py#L28
-[conda.cli.install:install]: https://github.com/conda/conda/blob/4.11.0/conda/cli/install.py#L107
-[conda.cli.main_install]: https://github.com/conda/conda/blob/4.11.0/conda/cli/main_install.py
-[conda.cli.main:main]: https://github.com/conda/conda/blob/4.11.0/conda/cli/main.py#L121
-[conda.cli]: https://github.com/conda/conda/tree/4.11.0/conda/cli
-[conda.core.index:get_index]: https://github.com/conda/conda/blob/4.11.0/conda/core/index.py#L45
-[conda.core.index:get_reduced_index]: https://github.com/conda/conda/blob/4.11.0/conda/core/index.py#L246
-[conda.core.link:_prepare]: https://github.com/conda/conda/blob/4.11.0/conda/core/link.py#L266
-[conda.core.link:_execute]: https://github.com/conda/conda/blob/4.11.0/conda/core/link.py#L602
-[conda.core.link:determine_link_type]: https://github.com/conda/conda/blob/4.11.0/conda/core/link.py#L50
-[conda.core.link:PrefixActionGroup]: https://github.com/conda/conda/blob/26.3.x/conda/core/link.py#L229
-[conda.core.link:UnlinkLinkTransaction]: https://github.com/conda/conda/blob/4.11.0/conda/core/link.py#L156
-[conda.core.path_actions:create_file_link_actions]: https://github.com/conda/conda/blob/4.11.0/conda/core/path_actions.py#L190
-[conda.core.path_actions:PathAction]: https://github.com/conda/conda/blob/4.11.0/conda/core/path_actions.py#L61
-[conda.resolve:build_conflict_map]: https://github.com/conda/conda/blob/4.11.0/conda/resolve.py#L415
-[conda.shell]: https://github.com/conda/conda/tree/4.11.0/conda/shell
-[context_init]: https://github.com/conda/conda/blob/4.11.0/conda/cli/main.py#L75
-[context_match]: https://github.com/conda/conda/blob/4.11.0/conda/cli/conda_argparse.py#L1484
+[conda_cli_install_presolve_logic]: https://github.com/conda/conda/blob/e3dd0a350/conda/cli/install.py#L324
+[conda_install_delegation]: https://github.com/conda/conda/blob/e3dd0a350/conda/cli/conda_argparse.py#L356
+[conda_main_install_delegation]: https://github.com/conda/conda/blob/e3dd0a350/conda/cli/main_install.py#L131
+[conda_shell_function]: https://github.com/conda/conda/blob/e3dd0a350/conda/shell/etc/profile.d/conda.sh
+[conda.activate]: https://github.com/conda/conda/blob/e3dd0a350/conda/activate.py
+[conda.cli.conda_argparse:do_call]: https://github.com/conda/conda/blob/e3dd0a350/conda/cli/conda_argparse.py#L356
+[conda.cli.conda_argparse:generate_parser]: https://github.com/conda/conda/blob/e3dd0a350/conda/cli/conda_argparse.py#L325
+[conda.cli.install:install]: https://github.com/conda/conda/blob/e3dd0a350/conda/cli/install.py#L324
+[conda.cli.main_install]: https://github.com/conda/conda/blob/e3dd0a350/conda/cli/main_install.py
+[conda.cli.main:main]: https://github.com/conda/conda/blob/e3dd0a350/conda/cli/main.py#L113
+[conda.cli]: https://github.com/conda/conda/tree/e3dd0a350/conda/cli
+[conda.core.index:get_reduced_index]: https://github.com/conda/conda/blob/e3dd0a350/conda/core/index.py#L237
+[conda.core.link:_prepare]: https://github.com/conda/conda/blob/e3dd0a350/conda/core/link.py#L404
+[conda.core.link:_execute]: https://github.com/conda/conda/blob/e3dd0a350/conda/core/link.py#L929
+[conda.core.link:determine_link_type]: https://github.com/conda/conda/blob/e3dd0a350/conda/core/link.py#L94
+[conda.core.link:PrefixActionGroup]: https://github.com/conda/conda/blob/e3dd0a350/conda/core/link.py#L184
+[conda.core.link:UnlinkLinkTransaction]: https://github.com/conda/conda/blob/e3dd0a350/conda/core/link.py#L231
+[conda.core.path_actions:create_file_link_actions]: https://github.com/conda/conda/blob/e3dd0a350/conda/core/path_actions.py#L250
+[conda.core.path_actions:PathAction]: https://github.com/conda/conda/blob/e3dd0a350/conda/core/path_actions.py#L179
+[conda.shell]: https://github.com/conda/conda/tree/e3dd0a350/conda/shell
+[context_init]: https://github.com/conda/conda/blob/e3dd0a350/conda/cli/main.py#L19
+[context_match]: https://github.com/conda/conda/blob/e3dd0a350/conda/cli/helpers.py#L302
 [current_repodata_details]: https://docs.conda.io/projects/conda-build/en/latest/concepts/generating-index.html#trimming-to-current-repodata
-[initialize_logging]: https://github.com/conda/conda/blob/4.11.0/conda/gateways/logging.py#L162
-[nothing_to_do]: https://github.com/conda/conda/blob/4.11.0/conda/core/link.py#L184
+[initialize_logging]: https://github.com/conda/conda/blob/e3dd0a350/conda/gateways/logging.py#L132
+[nothing_to_do]: https://github.com/conda/conda/blob/e3dd0a350/conda/core/link.py#L266
 [pr3034]: https://github.com/conda/conda/pull/3034
 [pr3301]: https://github.com/conda/conda/pull/3301
 [pr3571]: https://github.com/conda/conda/pull/3571

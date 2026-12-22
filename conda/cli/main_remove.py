@@ -161,7 +161,7 @@ def execute(args: Namespace, parser: ArgumentParser) -> int:
     from ..gateways.disk.delete import path_is_clean, rm_rf
     from ..models.match_spec import MatchSpec
     from .common import check_non_admin, specs_from_args
-    from .install import handle_txn
+    from .install import check_not_frozen, handle_txn
 
     if not (args.all or args.package_names):
         raise CondaValueError(
@@ -170,8 +170,11 @@ def execute(args: Namespace, parser: ArgumentParser) -> int:
 
     prefix_data = PrefixData.from_context()
     prefix_data.assert_environment()
-    if context.protect_frozen_envs:
-        prefix_data.assert_not_frozen()
+    frozen_override_prompt = getattr(args, "_frozen_override_prompt", None)
+    # A plugin removal preview does not modify the target environment.
+    plugin_preview = frozen_override_prompt is not None and context.dry_run
+    if not plugin_preview:
+        check_not_frozen(prefix_data, frozen_override_prompt)
     check_non_admin()
     prefix = str(prefix_data.prefix_path)
 

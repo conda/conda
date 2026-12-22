@@ -1,0 +1,13 @@
+### Enhancements
+
+* Use native Windows copy APIs for copy-mode file creation during installs. (#15969 via #16369)
+
+### Bug fixes
+
+### Deprecations
+
+### Docs
+
+* Document how to place environments and the package cache on a Windows Dev Drive. (#15969 via #16369)
+
+### Other

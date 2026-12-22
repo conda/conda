@@ -279,26 +279,44 @@ def validate_install_command(
             delete_trash(prefix)
             if not path_is_clean(prefix):
                 raise
-        if context.protect_frozen_envs:
-            try:
-                prefix_data.assert_not_frozen()
-            except EnvironmentIsFrozenError as exc:
-                if (
-                    frozen_override_prompt is None
-                    or context.console == DEFAULT_JSON_REPORTER_BACKEND
-                    or not is_interactive_tty()
-                ):
-                    raise
-                try:
-                    choice = prompt(
-                        f"{exc}\n\n{frozen_override_prompt}",
-                        choices=("yes", "no"),
-                        default="no",
-                    )
-                except KeyboardInterrupt:
-                    choice = None
-                if choice != "yes":
-                    raise
+        check_not_frozen(prefix_data, frozen_override_prompt)
+
+
+def check_not_frozen(
+    prefix_data: PrefixData,
+    frozen_override_prompt: str | None = None,
+) -> None:
+    """Raise if the environment is frozen, unless the user overrides the freeze.
+
+    Args:
+        prefix_data: The environment to check.
+        frozen_override_prompt: Question to ask before overriding a freeze. Without
+            it, and in JSON or non-interactive runs, a freeze always raises.
+
+    Raises:
+        EnvironmentIsFrozenError: If the environment is frozen and not overridden.
+    """
+    if not context.protect_frozen_envs:
+        return
+    try:
+        prefix_data.assert_not_frozen()
+    except EnvironmentIsFrozenError as exc:
+        if (
+            frozen_override_prompt is None
+            or context.console == DEFAULT_JSON_REPORTER_BACKEND
+            or not is_interactive_tty()
+        ):
+            raise
+        try:
+            choice = prompt(
+                f"{exc}\n\n{frozen_override_prompt}",
+                choices=("yes", "no"),
+                default="no",
+            )
+        except KeyboardInterrupt:
+            choice = None
+        if choice != "yes":
+            raise
 
 
 def ensure_update_specs_exist(prefix: str, specs: list[str]):
@@ -397,7 +415,7 @@ def install(args, parser, command="install"):
                 context.subdirs,
                 specs_to_add=env.requested_packages,
                 repodata_fn=repodata,
-                command=args.cmd,
+                command=command,
             )
             try:
                 unlink_link_transaction = solver.solve_for_transaction(

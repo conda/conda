@@ -28,7 +28,14 @@ from ..common.io import dashlist
 from ..common.iterators import groupby_to_dict as groupby
 from ..common.path import expand, strip_pkg_extension, url_to_path
 from ..common.serialize import yaml
-from ..common.url import is_url, path_to_url, unquote
+from ..common.url import (
+    is_url,
+    mask_anaconda_token,
+    path_to_url,
+    remove_auth,
+    split_anaconda_token,
+    unquote,
+)
 from ..deprecations import deprecated
 from ..exceptions import InvalidMatchSpec, InvalidSpec
 from .channel import Channel
@@ -361,6 +368,14 @@ class MatchSpec(metaclass=MatchSpecType):
 
     def dist_str(self):
         return self.__str__()
+
+    def sanitized_str(self) -> str:
+        """Return the spec with credentials and tokens removed from its URL."""
+        url = self.get_raw_value("url")
+        if url:
+            clean_url = remove_auth(mask_anaconda_token(url))
+            return str(MatchSpec(self, url=clean_url))
+        return str(self)
 
     @property
     def optional(self):
@@ -1476,6 +1491,41 @@ class ExactStrMatch(_StrMatchMixin, MatchInterface):
         return self._raw_value == _other_val
 
 
+class UrlMatch(ExactStrMatch):
+    """Match a package URL regardless of the credentials either side carries.
+
+    The package cache stores URLs without credentials, while a spec such as an
+    ``@EXPLICIT`` line may still carry a token (or the ``<TOKEN>`` placeholder
+    written by conda 26.11.0) or a user and password.
+    """
+
+    __slots__ = ("_credential_free",)
+
+    def __init__(self, value):
+        super().__init__(value)
+        try:
+            self._credential_free = remove_auth(
+                split_anaconda_token(self._raw_value)[0]
+            )
+        except ValueError:
+            self._credential_free = self._raw_value
+
+    def match(self, other):
+        try:
+            _other_val = other._raw_value
+        except AttributeError:
+            _other_val = str(other)
+        # local paths carry no credentials, so a /t/ folder there is not a token
+        if self._raw_value == _other_val or _other_val.startswith("file:"):
+            return self._raw_value == _other_val
+        try:
+            other_free = remove_auth(split_anaconda_token(_other_val)[0])
+        except ValueError:
+            # the cache holds cleaned URLs urlparse rejects, e.g. unbracketed IPv6
+            other_free = _other_val
+        return self._credential_free == other_free
+
+
 class ExactLowerStrMatch(ExactStrMatch):
     def __init__(self, value):
         super().__init__(value.lower())
@@ -1802,6 +1852,7 @@ _implementors = {
     "version": VersionSpec,
     "build": GlobStrMatch,
     "build_number": BuildNumberMatch,
+    "url": UrlMatch,
     "track_features": FeatureMatch,
     "features": FeatureMatch,
     "license": CaseInsensitiveStrMatch,

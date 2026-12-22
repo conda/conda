@@ -12,8 +12,8 @@
 
 ### Docs
 
-* Document logging guidelines for library code on the logging deep dive. (#16701 via #16912)
+* <news item>
 
 ### Other
 
-* <news item>
+* Ignore `CONDA_ALLOW_SOFTLINKS` in cache policy tests. (#17103 via #17126)

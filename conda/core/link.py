@@ -52,7 +52,7 @@ from ..exceptions import (
 )
 from ..gateways.disk import mkdir_p
 from ..gateways.disk.delete import rm_rf
-from ..gateways.disk.read import isfile, lexists, read_package_info
+from ..gateways.disk.read import compute_sum, isfile, islink, lexists, read_package_info
 from ..gateways.disk.test import (
     hardlink_supported,
     softlink_supported,
@@ -93,13 +93,18 @@ log = getLogger(__name__)
 
 def determine_link_type(extracted_package_dir, target_prefix):
     source_test_file = join(extracted_package_dir, "info", "index.json")
-    if context.always_copy:
+
+    always_copy, always_softlink, allow_softlinks = context.link_policy(
+        dirname(extracted_package_dir)
+    )
+
+    if always_copy:
         return LinkType.copy
-    if context.always_softlink:
+    if always_softlink:
         return LinkType.softlink
     if hardlink_supported(source_test_file, target_prefix):
         return LinkType.hardlink
-    if context.allow_softlinks and softlink_supported(source_test_file, target_prefix):
+    if allow_softlinks and softlink_supported(source_test_file, target_prefix):
         return LinkType.softlink
     return LinkType.copy
 
@@ -1149,12 +1154,24 @@ class UnlinkLinkTransaction:
         prec = axngroup.pkg_data
         if prec:
             try:
+                # Only snapshot/refresh hashes when a post-link script may rewrite files.
+                path_stats = None
+                if not is_unlink:
+                    post_link_script = join(
+                        target_prefix,
+                        BIN_DIRECTORY,
+                        ".{}-post-link.{}".format(prec.name, "bat" if on_win else "sh"),
+                    )
+                    if isfile(post_link_script):
+                        path_stats = _get_prefix_path_stats(axngroup.actions)
                 run_script(
                     target_prefix,
                     prec,
                     "post-unlink" if is_unlink else "post-link",
                     activate=True,
                 )
+                if path_stats is not None:
+                    _refresh_changed_sha256_in_prefix(axngroup.actions, path_stats)
             except Exception as e:  # this won't be a multi error
                 # reverse this package
                 reverse_excs = ()
@@ -1590,6 +1607,50 @@ class UnlinkLinkTransaction:
             revised_precs,
         )
         return change_report
+
+
+def _iter_hashed_prefix_paths(actions):
+    """Yield ``(path_data, target)`` for linked regular files with a prefix hash."""
+    for action in actions:
+        path_data = getattr(action, "prefix_path_data", None)
+        if path_data is None:
+            continue
+        try:
+            # Optional Entity fields raise AttributeError when unset (e.g. softlinks).
+            sha256_in_prefix = path_data.sha256_in_prefix
+        except AttributeError:
+            continue
+        if sha256_in_prefix is None:
+            continue
+        target = action.target_full_path
+        if not target or islink(target) or not isfile(target):
+            continue
+        yield path_data, target
+
+
+def _get_prefix_path_stats(actions):
+    """Return ``{target: (mtime_ns, size)}`` for linked files with ``sha256_in_prefix``."""
+    path_stats = {}
+    for _, target in _iter_hashed_prefix_paths(actions):
+        try:
+            stat_result = os.stat(target)
+            path_stats[target] = (stat_result.st_mtime_ns, stat_result.st_size)
+        except OSError:
+            continue
+    return path_stats
+
+
+def _refresh_changed_sha256_in_prefix(actions, path_stats):
+    """Recompute ``sha256_in_prefix`` for linked files whose mtime or size changed."""
+    for path_data, target in _iter_hashed_prefix_paths(actions):
+        try:
+            stat_result = os.stat(target)
+            current = (stat_result.st_mtime_ns, stat_result.st_size)
+        except OSError:
+            continue
+        if path_stats.get(target) == current:
+            continue
+        path_data.sha256_in_prefix = compute_sum(target, "sha256")
 
 
 def run_script(

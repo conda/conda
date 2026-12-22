@@ -27,7 +27,7 @@ jobs:
           persist-credentials: false
 
       - name: Check News
-        uses: conda/actions/check-news@8153f7f73472ac36d654d5111be19abaecc48cc6 # v26.10.0
+        uses: conda/actions/check-news@a1d166f400edfdab4760d354644be1d36bf74f43 # v26.12.2
         with:
           skip-label: no-news
           require-pr-number: true

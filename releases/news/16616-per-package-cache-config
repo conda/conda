@@ -1,10 +1,10 @@
 ### Enhancements
 
-* <news item>
+* Configure soft links and read-only behavior per package cache. (#16616 via #16898)
 
 ### Bug fixes
 
-* Allow expanding env vars in `ObjectParameter` config type. (#16897)
+* <news item>
 
 ### Deprecations
 

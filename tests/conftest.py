@@ -32,13 +32,16 @@ from conda.plugins.manager import CondaPluginManager
 from conda.plugins.reporter_backends import plugins as reporter_backend_plugins
 from conda.plugins.types import CondaEnvironmentExporter
 from conda.testing import http_test_server
+from conda.testing.helpers import CHANNEL_DIR_V1
+from conda.testing.http_test_server import run_test_server
 
 from . import PYTHON_SPEC, TEST_RECIPES_CHANNEL
 
 if TYPE_CHECKING:
     import http.server
-    from collections.abc import Iterable
+    from collections.abc import Iterable, Iterator
 
+    from pytest import MonkeyPatch
     from pytest_mock import MockerFixture
 
     from conda.models.environment import Environment
@@ -175,6 +178,14 @@ def do_not_register_envs(monkeypatch):
 def do_not_notify_outdated_conda(monkeypatch):
     """Do not notify about outdated conda during tests"""
     monkeypatch.setenv("CONDA_NOTIFY_OUTDATED_CONDA", "false")
+
+
+@pytest.fixture(autouse=True)
+def do_not_inherit_activation_records(monkeypatch: MonkeyPatch) -> None:
+    """Do not inherit conda activation state records from the environment pytest runs in"""
+    for name in os.environ:
+        if name.startswith("__CONDA_ENV_VARS_") or name.startswith("__CONDA_SHLVL_"):
+            monkeypatch.delenv(name, raising=False)
 
 
 @pytest.fixture
@@ -369,3 +380,13 @@ def env_with_small_pip_package(
         PrefixData._cache_.clear()
 
         return prefix
+
+
+@pytest.fixture
+def auth_channel_server() -> Iterator[str]:
+    """Serve CHANNEL_DIR_V1 and reject requests without basic auth or a /t/<token>/ prefix."""
+    server = run_test_server(CHANNEL_DIR_V1, enable_auth=True)
+    try:
+        yield f"127.0.0.1:{server.server_address[1]}"
+    finally:
+        server.shutdown()
