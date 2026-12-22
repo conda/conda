@@ -16,6 +16,7 @@ from conda.exceptions import (
     CondaEnvException,
     CondaSystemExit,
     DryRunExit,
+    EnvironmentIsFrozenError,
     EnvironmentLocationNotFound,
     PackagesNotFoundInPrefixError,
 )
@@ -218,3 +219,16 @@ def test_remove_early_existence_check(
         conda_cli("remove", f"--prefix={empty_env}", "nonexistent-package", "--yes")
 
     mock_solver_backend.assert_not_called()
+
+
+def test_remove_dry_run_in_frozen_env(empty_env: Path, conda_cli: CondaCLIFixture):
+    """Only a `conda plugins remove` preview skips the freeze check."""
+    (empty_env / "conda-meta" / "frozen").touch()
+
+    conda_cli(
+        "remove",
+        f"--prefix={empty_env}",
+        "--dry-run",
+        "zlib",
+        raises=EnvironmentIsFrozenError,
+    )

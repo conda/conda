@@ -631,3 +631,36 @@ def test_package_record_subclass_custom_pkey():
     assert c2 <= c1
     assert c1 >= c2
     assert c2 >= c1
+
+
+@pytest.mark.parametrize(
+    ("record_class", "fields"),
+    (
+        (PackageRecord, {}),
+        (PrefixRecord, {}),
+        (
+            PackageCacheRecord,
+            {
+                "package_tarball_full_path": "/missing/pkg-1.0-0.conda",
+                "extracted_package_dir": "/missing/pkg-1.0-0",
+            },
+        ),
+    ),
+    ids=("package", "prefix", "package-cache"),
+)
+def test_empty_checksums_are_missing(record_class, fields):
+    record = record_class(
+        name="pkg",
+        version="1.0",
+        build="0",
+        build_number=0,
+        md5="",
+        sha256="",
+        **fields,
+    )
+
+    assert record.md5 is None
+    assert record.sha256 is None
+    dump = record.dump()
+    assert dump.get("md5") is None
+    assert dump.get("sha256") is None

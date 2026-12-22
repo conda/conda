@@ -41,6 +41,7 @@ if TYPE_CHECKING:
     import http.server
     from collections.abc import Iterable, Iterator
 
+    from pytest import MonkeyPatch
     from pytest_mock import MockerFixture
 
     from conda.models.environment import Environment
@@ -177,6 +178,14 @@ def do_not_register_envs(monkeypatch):
 def do_not_notify_outdated_conda(monkeypatch):
     """Do not notify about outdated conda during tests"""
     monkeypatch.setenv("CONDA_NOTIFY_OUTDATED_CONDA", "false")
+
+
+@pytest.fixture(autouse=True)
+def do_not_inherit_activation_records(monkeypatch: MonkeyPatch) -> None:
+    """Do not inherit conda activation state records from the environment pytest runs in"""
+    for name in os.environ:
+        if name.startswith("__CONDA_ENV_VARS_") or name.startswith("__CONDA_SHLVL_"):
+            monkeypatch.delenv(name, raising=False)
 
 
 @pytest.fixture

@@ -2595,6 +2595,51 @@ def test_cep_shorthand_rejects_nested_lists_and_yaml_metadata(any_solver, key, v
         MatchSpec(f"pkg[{key}={value}]")
 
 
+_SPEC_URL = "https://u:p@example.com/t/tk-123-456/chan/noarch/a-1.0-0.conda"
+
+
+@pytest.mark.parametrize(
+    "spec_url,stored_url,matches",
+    [
+        (_SPEC_URL, "https://example.com/chan/noarch/a-1.0-0.conda", True),
+        (_SPEC_URL, "https://example.com/t/<TOKEN>/chan/noarch/a-1.0-0.conda", True),
+        (_SPEC_URL, "https://example.com/t/tk-123-456/chan/noarch/a-1.0-0.conda", True),
+        (_SPEC_URL, "https://example.com/chan/noarch/a-1.0-1.conda", False),
+        (_SPEC_URL, "https://example.com/other/noarch/a-1.0-0.conda", False),
+        (_SPEC_URL, "https://other.com/chan/noarch/a-1.0-0.conda", False),
+        (
+            "https://example.com/t/<TOKEN>/chan/noarch/a-1.0-0.conda",
+            "https://example.com/chan/noarch/a-1.0-0.conda",
+            True,
+        ),
+        (
+            "https://me@corp.com:pw@Example.COM/chan/noarch/a-1.0-0.conda",
+            "https://example.com/chan/noarch/a-1.0-0.conda",
+            True,
+        ),
+        (
+            "file:///home/me/t/build2/a-1.0-0.conda",
+            "file:///home/me/t/build1/a-1.0-0.conda",
+            False,
+        ),
+    ],
+)
+def test_url_match_ignores_credentials(spec_url: str, stored_url: str, matches: bool):
+    # parse the URL string like an @EXPLICIT line, so the channel is checked too
+    spec = MatchSpec(spec_url)
+    record = PackageRecord(
+        name="a",
+        version="1.0",
+        build="0",
+        build_number=0,
+        channel="https://example.com/chan",
+        subdir="noarch",
+        fn="a-1.0-0.conda",
+        url=stored_url,
+    )
+    assert spec.match(record) is matches
+
+
 @pytest.mark.parametrize(
     "url,expected_url",
     [

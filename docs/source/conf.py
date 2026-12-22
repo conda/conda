@@ -249,6 +249,7 @@ redirects = {
     "user-guide/configuration/sample-condarc": "../configuration/use-condarc.html#sample-condarc",
     "user-guide/configuration/enable-tab-completion": "../configuration/index.html",
     "user-guide/conda-pypi": "../user-guide/tasks/install-packages-from-pypi.html",
+    "user-guide/concepts/installing-with-conda": "../../dev-guide/deep-dives/install.html",
     # external redirects
     "travis": "https://github.com/conda-incubator/setup-miniconda",
     "user-guide/tasks/use-conda-with-travis-ci": "https://github.com/conda-incubator/setup-miniconda",
