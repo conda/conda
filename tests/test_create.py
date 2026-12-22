@@ -2630,18 +2630,18 @@ def test_upgrade_conda_creates_windows_entry_point(
 
 
 def test_force_remove(
-    tmp_env: TmpEnvFixture, conda_cli: CondaCLIFixture, monkeypatch: MonkeyPatch
+    test_recipes_channel: Path, tmp_env: TmpEnvFixture, conda_cli: CondaCLIFixture
 ):
-    with tmp_env("libarchive") as prefix:
-        assert package_is_installed(prefix, "libarchive")
-        assert package_is_installed(prefix, "bzip2")
+    with tmp_env("dependent") as prefix:
+        assert package_is_installed(prefix, "dependent")
+        assert package_is_installed(prefix, "dependency")
 
-        conda_cli("remove", f"--prefix={prefix}", "bzip2", "--force", "--yes")
-        assert not package_is_installed(prefix, "bzip2")
-        assert package_is_installed(prefix, "libarchive")
+        conda_cli("remove", f"--prefix={prefix}", "dependency", "--force", "--yes")
+        assert not package_is_installed(prefix, "dependency")
+        assert package_is_installed(prefix, "dependent")
 
-        conda_cli("remove", f"--prefix={prefix}", "libarchive", "--yes")
-        assert not package_is_installed(prefix, "libarchive")
+        conda_cli("remove", f"--prefix={prefix}", "dependent", "--yes")
+        assert not package_is_installed(prefix, "dependent")
 
 
 def test_download_only_flag(
