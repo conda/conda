@@ -962,6 +962,7 @@ class PackagesNotFoundInChannelsError(PackagesNotFoundError):
         # headline instead of building a summary from them.
         if (
             self.guidance is not None
+            and self.packages
             and self.channel_urls
             and not any(
                 isinstance(package, str) and " -> " in package
