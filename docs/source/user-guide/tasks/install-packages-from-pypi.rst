@@ -193,7 +193,7 @@ For example:
 
 .. code-block:: text
 
-   PackagesNotFoundInChannelsError: flask is not available from the configured channels.
+   PackagesNotFoundInChannelsError: flask is not available from the configured channels (defaults, conda-pypi).
 
    Cause: conda can only find packages that a configured channel provides for your platform.
 
@@ -202,7 +202,7 @@ For example:
      - (check_channel_config) Verify the expected channels are listed:
          conda config --show channels
 
-``--json`` output keeps the searched channels in ``message``.
+The summary lists the searched channel names. ``--json`` also keeps the full channel URLs in ``message``.
 
 To diagnose, check your conda and rattler-solver versions:
 

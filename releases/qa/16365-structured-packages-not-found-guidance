@@ -69,11 +69,11 @@ with several packages.
    conda search --override-channels -c conda-forge --skip-flexible-search conda-qa-missing-package-16365 --json > "$QA_ROOT/channels.json"
    ```
 
-   Expect `PackagesNotFoundInChannelsError`. The summary should name the package,
-   and the cause should say conda can only find packages that a configured
-   channel provides for your platform. The hints are `check_package_name` and
-   `check_channel_config`. The searched conda-forge URLs are in the JSON
-   `message`.
+   Expect `PackagesNotFoundInChannelsError`. The summary should name the package
+   and list `conda-forge` in parentheses, and the cause should say conda can
+   only find packages that a configured channel provides for your platform.
+   The hints are `check_package_name` and `check_channel_config`. The searched
+   conda-forge URLs are in the JSON `message`.
 
 4. Request two packages with no channels available:
 

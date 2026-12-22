@@ -1683,19 +1683,19 @@ def test_PackagesNotFoundError_guidance_without_channels() -> None:
     [
         (
             ["single-pkg"],
-            "single-pkg is not available from the configured channels.",
+            "single-pkg is not available from the configured channels (defaults).",
         ),
         (
             ["pkg-a", "pkg-b"],
-            "pkg-a, pkg-b are not available from the configured channels.",
+            "pkg-a, pkg-b are not available from the configured channels (defaults).",
         ),
         (
             [f"pkg{i}" for i in range(5)],
-            "pkg0, pkg1, pkg2, pkg3, pkg4 are not available from the configured channels.",
+            "pkg0, pkg1, pkg2, pkg3, pkg4 are not available from the configured channels (defaults).",
         ),
         (
             [f"pkg{i}" for i in range(7)],
-            "pkg0, pkg1, pkg2, pkg3, pkg4 and 2 more are not available from the configured channels.",
+            "pkg0, pkg1, pkg2, pkg3, pkg4 and 2 more are not available from the configured channels (defaults).",
         ),
     ],
 )
@@ -1760,10 +1760,12 @@ def test_PackagesNotFoundInChannelsError_terminal_and_json(
     print_conda_exception(exc)
     stderr = capsys.readouterr().err
     if count < 5:
-        assert "pkg0 is not available from the configured channels." in stderr
+        assert (
+            "pkg0 is not available from the configured channels (defaults)." in stderr
+        )
     else:
         assert (
-            "pkg0, pkg1, pkg2, pkg3, pkg4 are not available from the configured channels."
+            "pkg0, pkg1, pkg2, pkg3, pkg4 are not available from the configured channels (defaults)."
             in stderr
         )
     assert "Searched channels:" not in stderr
@@ -1862,7 +1864,9 @@ def test_package_summaries_use_original_spec_str() -> None:
     prefix = PackageNotInstalledError("/tmp/env", [spec])
     assert channels.guidance is not None
     assert prefix.guidance is not None
-    assert channels.guidance.summary.startswith("numpy >=1.26,<2 ")
+    assert channels.guidance.summary.startswith(
+        "numpy >=1.26,<2 is not available from the configured channels ("
+    )
     assert prefix.guidance.summary.startswith("numpy >=1.26,<2 ")
     assert str(spec) not in channels.guidance.summary
 
@@ -1942,7 +1946,7 @@ def test_NoChannelsConfiguredError_message_uses_space_separated_packages(
     [
         (
             PackagesNotFoundInChannelsError(["pkg-a"], ["https://example.com"]),
-            "pkg-a is not available from the configured channels.",
+            "pkg-a is not available from the configured channels (https://example.com).",
         ),
         (
             PackageNotInstalledError("/tmp/env", "numpy"),

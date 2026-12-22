@@ -823,6 +823,13 @@ def package_names_summary(
     return f"{', '.join(names[:5])} and {len(names) - 5} more"
 
 
+def channel_names_summary(channel_urls: Iterable[str]) -> str:
+    from .common.iterators import unique
+    from .models.channel import Channel
+
+    return ", ".join(unique(Channel(url).canonical_name for url in channel_urls))
+
+
 class PackagesNotFoundError(CondaError):
     """Base error for missing packages.
 
@@ -973,9 +980,13 @@ class PackagesNotFoundInChannelsError(PackagesNotFoundError):
             # searched for. Long lists stop after five names.
             names = package_names_summary(self.packages)
             verb = "is" if len(self.packages) == 1 else "are"
+            channels = channel_names_summary(self.channel_urls)
             self._guidance = replace(
                 self.guidance,
-                summary=(f"{names} {verb} not available from the configured channels."),
+                summary=(
+                    f"{names} {verb} not available from the configured channels "
+                    f"({channels})."
+                ),
             )
 
 
