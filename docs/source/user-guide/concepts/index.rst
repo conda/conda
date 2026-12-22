@@ -13,7 +13,6 @@ Concepts
    solvers
    channels
    environments
-   installing-with-conda
    conda-performance
    data-science
    conda-plugins
@@ -44,7 +43,7 @@ in conda, including information about packages, channels, environments, and plug
     :doc:`Environments <environments>`
         Learn about how environments work and how they differ from Python's virtual environments
 
-    :doc:`Installing with conda <installing-with-conda>`
+    :doc:`Installing with conda </dev-guide/deep-dives/install>`
         Take a deep dive into exactly what happens during an installation with conda
 
     :doc:`Performance <conda-performance>`
