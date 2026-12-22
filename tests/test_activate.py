@@ -92,6 +92,8 @@ def get_prompt(default_env: str | os.PathLike | Path | None = None) -> str:
 
 @pytest.fixture(autouse=True)
 def reset_environ(monkeypatch: MonkeyPatch) -> None:
+    # values cleared for all tests belong in tests/conftest.py's
+    # do_not_inherit_activation_records; only module-local state goes here
     for name in (
         "CONDA_SHLVL",
         "CONDA_DEFAULT_ENV",
