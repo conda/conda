@@ -69,6 +69,16 @@ To install multiple packages at once, such as SciPy and cURL:
 
    conda install scipy curl
 
+To install a package from a local package archive, pass its path to
+``conda install``:
+
+.. code-block:: bash
+
+   conda install /path/to/package.conda
+
+Installing directly from a package file does not resolve dependencies. Make
+sure the dependencies are already installed in the target environment.
+
 .. note::
    It is best to install all packages at once, so that all of
    the dependencies are installed at the same time.
