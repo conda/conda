@@ -1,5 +1,27 @@
 [//]: # (current developments)
 
+## 26.11.1 (2026-12-22)
+
+### Bug fixes
+
+* Treat an empty `md5` or `sha256` in package records as a missing checksum. conda-libmamba-solver 24.11 and later wrote `""` to package caches and `conda-meta` for packages whose repodata has no checksums, and conda-rattler-solver rejected those records as invalid digests. (#17100 via #17131)
+* Show the CEP 22 freeze reason and offer a one-time override when updating plugins in frozen base interactively, as `conda plugins install` already does. Allow dry runs and cache-only downloads without a freeze override. (#17101 via #17102)
+* Fix package cache lookups for `@EXPLICIT` URLs with credentials, which broke offline installs from private channels in 26.11.0. URL matching now ignores credentials. (#17105 via #17109)
+* Read an anaconda.org token in a URL up to the next `/`, `?` or `#`.`@EXPLICIT` lines that carry the `<TOKEN>` placeholder now get the right channel, `conda list --explicit` no longer prints URLs like `https://host<TOKEN>/channel/...`, and a token with characters such as `_` or `.` is masked in full when conda writes the URL to disk. (#17105 via #17109)
+* Make `conda plugins install`, `update` and `remove` manage the `base` environment when neither `--name` nor `--prefix` is given, matching the running conda installation that `conda plugins list` and `info` inspect. Before, they acted on the active environment, so with another environment activated they missed the plugins conda actually loads, and `install` added a second copy of conda to that environment. To manage plugins in another environment, pass `--name` or `--prefix`. (#17127 via #17132)
+* Show the CEP 22 freeze reason and offer a one-time override when removing plugins from frozen base interactively, as `conda plugins install` and `conda plugins update` already do. Allow `conda plugins remove --dry-run` without a freeze override. (#17128 via #17129)
+* Apply the same downgrade protections to `conda upgrade` and `conda update` by passing `update` to the solver for both commands. (conda/conda-rattler-solver#276 via #17097)
+
+### Other
+
+* Make solver tests compatible with py-rattler >= 0.30.0 error messages. (#17106)
+
+### Contributors
+
+* @jezdez
+* @kenodegard
+
+
 ## 26.11.0 (2026-12-04)
 
 ### Enhancements
