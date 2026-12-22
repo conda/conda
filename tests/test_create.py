@@ -637,17 +637,27 @@ def test_noarch_python_package_with_entry_points(
 
 
 def test_noarch_python_package_without_entry_points(
-    tmp_env: TmpEnvFixture, conda_cli: CondaCLIFixture
+    test_recipes_channel: Path,
+    tmp_env: TmpEnvFixture,
+    conda_cli: CondaCLIFixture,
+    mocker: MockerFixture,
 ):
     """
     Regression test for issue:
 
     - https://github.com/conda/conda/issues/4546
     """
-    with tmp_env(
-        f"{TEST_RECIPES_CHANNEL.as_uri()}::sample_noarch_python",
-        PYTHON_SPEC,
-    ) as prefix:
+
+    def fake_compile(python_exe, py_paths, pyc_paths, prefix, py_ver):
+        # the stub python can't compile, so create the pyc files it would produce
+        for pyc in map(Path, pyc_paths):
+            pyc.parent.mkdir(parents=True, exist_ok=True)
+            pyc.touch()
+
+    mocker.patch(
+        "conda.core.path_actions.compile_multiple_pyc", side_effect=fake_compile
+    )
+    with tmp_env("python", "sample_noarch_python") as prefix:
         python_record = PrefixData(prefix).get("python", None)
         py_ver = get_major_minor_version(python_record.version)
         sp_dir = (
