@@ -1,6 +1,6 @@
 ### Enhancements
 
-* Add structured guidance (summary, cause and next steps) to `PackagesNotFoundError`, `PackagesNotFoundInChannelsError`, `PackageNotInstalledError`, `PackagesNotFoundInPrefixError`, and `NoChannelsConfiguredError`. For five or more missing packages, `check_package_name` and `check_channel_config` replace the `check_platform_subdir` and `clear_index_cache` hints. (#16365 via #17010)
+* Add structured guidance (summary, cause and next steps) to `PackagesNotFoundError`, `PackagesNotFoundInChannelsError`, `PackageNotInstalledError`, `PackagesNotFoundInPrefixError`, and `NoChannelsConfiguredError`. The channel and prefix error summaries name up to five packages, how many more are missing, and the searched channels or target prefix. Channel-searched errors now get guidance for any number of missing packages, not just five or more. `check_package_name` replaces the `check_platform_subdir` and `clear_index_cache` hints, `check_channel_config` remains, and a `disable_use_only_tar_bz2` hint is added when `use_only_tar_bz2` is enabled. (#16365 via #17010)
 
 ### Bug fixes
 
