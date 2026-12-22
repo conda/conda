@@ -24,7 +24,7 @@ To create a wheel (.whl) file for testing purposes:
 
 ```bash
 # From the conda source root directory
-pip wheel tests/data/recipes/small_python_package --wheel-dir tests/data/wheelhouse/ --no-deps
+pip wheel tests/data/recipes/small-python-package --wheel-dir tests/data/wheelhouse/ --no-deps
 
 # This creates or updates: tests/data/wheelhouse/small_python_package-1.0.0-py3-none-any.whl
 ```

@@ -3,7 +3,7 @@ package:
   version: "1.0.0"
 
 source:
-  path: ../small_python_package
+  path: .
 
 build:
   noarch: python
