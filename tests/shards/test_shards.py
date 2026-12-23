@@ -1919,8 +1919,7 @@ def test_fetch_shards_index_offline_keeps_state(
     cache.refresh(refresh_ns=1)
     state = cache.cache_path_state.read_text()
 
-    monkeypatch.setenv("CONDA_OFFLINE", "true")
-    reset_context()
+    monkeypatch.setattr(context, "offline", True)
     assert bool(fetch_shards_index(sd)) is index_cached
     assert cache.cache_path_state.read_text() == state
 
@@ -1930,8 +1929,7 @@ def test_fetch_shards_index_offline_without_state(old_shards_index, monkeypatch)
     sd, _ = old_shards_index
     sd.repo_cache.cache_path_state.unlink()
 
-    monkeypatch.setenv("CONDA_OFFLINE", "true")
-    reset_context()
+    monkeypatch.setattr(context, "offline", True)
     assert "old" in fetch_shards_index(sd)
 
 
