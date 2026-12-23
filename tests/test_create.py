@@ -637,29 +637,41 @@ def test_noarch_python_package_with_entry_points(
 
 
 def test_noarch_python_package_without_entry_points(
-    tmp_env: TmpEnvFixture, conda_cli: CondaCLIFixture
+    test_recipes_channel: Path,
+    tmp_env: TmpEnvFixture,
+    conda_cli: CondaCLIFixture,
+    mocker: MockerFixture,
 ):
     """
     Regression test for issue:
 
     - https://github.com/conda/conda/issues/4546
-
-    This test uses "itsdangerous" as a dependency because it is a relatively small package and
-    has no entry point scripts.
     """
-    with tmp_env("itsdangerous", PYTHON_SPEC) as prefix:
+
+    def fake_compile(python_exe, py_paths, pyc_paths, prefix, py_ver):
+        # the stub python can't compile, so create the pyc files it would produce
+        for pyc in map(Path, pyc_paths):
+            pyc.parent.mkdir(parents=True, exist_ok=True)
+            pyc.touch()
+
+    mocker.patch(
+        "conda.core.path_actions.compile_multiple_pyc", side_effect=fake_compile
+    )
+    with tmp_env("python", "sample_noarch_python") as prefix:
         python_record = PrefixData(prefix).get("python", None)
         py_ver = get_major_minor_version(python_record.version)
         sp_dir = (
             python_record.python_site_packages_path
             or get_python_site_packages_short_path(py_ver)
         )
-        py_file = sp_dir + "/itsdangerous/__init__.py"
+        py_file = sp_dir + "/sample.py"
         pyc_file = pyc_path(py_file, py_ver)
         assert (prefix / py_file).is_file()
         assert (prefix / pyc_file).is_file()
 
-        conda_cli("remove", f"--prefix={prefix}", "itsdangerous", "--yes")
+        conda_cli(
+            "remove", f"--prefix={prefix}", "sample_noarch_python", "--force", "--yes"
+        )
 
         assert not (prefix / py_file).is_file()
         assert not (prefix / pyc_file).is_file()
