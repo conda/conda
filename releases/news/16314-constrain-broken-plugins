@@ -4,7 +4,7 @@
 
 ### Bug fixes
 
-* Prevent installing conda with versions of `anaconda-anon-usage`, `conda-spawn` and `conda-which` that crash it because they use plugin types removed from `conda.plugins` in 26.9. (#16314)
+* Prevent installing conda with versions of `anaconda-anon-usage`, `conda-spawn` and `conda-which` that crash it because they use plugin types removed from `conda.plugins` in 26.9. (#16314 via #17146)
 
 ### Deprecations
 
