@@ -41,6 +41,11 @@ def get_pip_workdir(file_path: str | None) -> str | None:
 
 def pip_subprocess(args, prefix, cwd):
     """Run pip in a subprocess"""
+    if context.subdir.startswith("win-") != on_win:
+        raise CondaEnvException(
+            f"Cannot run pip to install packages into an environment for "
+            f"{context.subdir!r} from {context._native_subdir()!r}."
+        )
     if on_win:
         python_path = os.path.join(prefix, "python.exe")
     else:

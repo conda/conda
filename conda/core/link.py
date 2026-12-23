@@ -449,13 +449,14 @@ class UnlinkLinkTransaction:
 
         # make all the path actions
         # no side effects allowed when instantiating these action objects
-        python_version, python_site_packages = cls._get_python_info(
+        python_version, python_site_packages, python_subdir = cls._get_python_info(
             target_prefix,
             prefix_recs_to_unlink,
             packages_info_to_link,
         )
         transaction_context["target_python_version"] = python_version
         transaction_context["target_site_packages_short_path"] = python_site_packages
+        transaction_context["target_python_subdir"] = python_subdir
         transaction_context["temp_dir"] = join(target_prefix, ".condatmp")
 
         remove_menu_action_groups = []
@@ -1221,21 +1222,23 @@ class UnlinkLinkTransaction:
     @staticmethod
     def _get_python_info(
         target_prefix, prefix_recs_to_unlink, packages_info_to_link
-    ) -> tuple[str | None, str | None]:
+    ) -> tuple[str | None, str | None, str | None]:
         """
-        Return the python version and location of the site-packages directory at the end of the transaction
+        Return the python version, location of the site-packages directory and python subdir at the end of the transaction
         """
 
-        def version_and_sp(python_record) -> tuple[str | None, str | None]:
+        def version_sp_and_subdir(
+            python_record,
+        ) -> tuple[str | None, str | None, str | None]:
             if not python_record.version:
                 raise ValueError("Python record version is required.")
             python_version = get_major_minor_version(python_record.version)
             python_site_packages = python_record.python_site_packages_path
             if python_site_packages is None:
                 python_site_packages = get_python_site_packages_short_path(
-                    python_version
+                    python_version, python_record.subdir or None
                 )
-            return python_version, python_site_packages
+            return python_version, python_site_packages, python_record.subdir
 
         linking_new_python = next(
             (
@@ -1248,7 +1251,7 @@ class UnlinkLinkTransaction:
         if linking_new_python:
             python_record = linking_new_python.repodata_record
             log.debug("found in current transaction python: %s", python_record)
-            return version_and_sp(python_record)
+            return version_sp_and_subdir(python_record)
         python_record = PrefixData(target_prefix).get("python", None)
         if python_record:
             unlinking_python = next(
@@ -1262,10 +1265,10 @@ class UnlinkLinkTransaction:
             if unlinking_python is None:
                 # python is already linked and not being unlinked
                 log.debug("found in current prefix, python: %s", python_record)
-                return version_and_sp(python_record)
+                return version_sp_and_subdir(python_record)
         # no python in the finished environment
         log.debug("no python version found in prefix")
-        return None, None
+        return None, None, None
 
     @staticmethod
     def _make_link_actions(
@@ -1661,12 +1664,28 @@ def run_script(
     Call the post-link (or pre-unlink) script, returning True on success,
     False on failure.
     """
+    # prec is a PackageInfo when linking and a PrefixRecord when unlinking
+    subdir = getattr(prec, "repodata_record", prec).subdir
+    if subdir == "noarch":
+        subdir = context.subdir
+    target_is_win = subdir.startswith("win-")
     path = join(
         prefix,
-        BIN_DIRECTORY,
-        ".{}-{}.{}".format(prec.name, action, "bat" if on_win else "sh"),
+        "Scripts" if target_is_win else "bin",
+        ".{}-{}.{}".format(prec.name, action, "bat" if target_is_win else "sh"),
     )
     if not isfile(path):
+        return True
+
+    if target_is_win != on_win:
+        # e.g. a .bat script in a win-* environment created from linux or macOS
+        log.warning(
+            "Skipping %s script for %s: it cannot be run on this platform "
+            "when creating an environment for %s.",
+            action,
+            prec.dist_str(),
+            subdir,
+        )
         return True
 
     env = os.environ.copy()
