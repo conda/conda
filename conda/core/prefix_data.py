@@ -10,7 +10,7 @@ import warnings
 from collections import UserDict
 from datetime import UTC, datetime
 from logging import getLogger
-from os.path import basename, lexists
+from os.path import basename, lexists, normcase
 from pathlib import Path
 from stat import S_ISDIR
 from typing import TYPE_CHECKING
@@ -362,7 +362,7 @@ class PrefixData(metaclass=PrefixDataType):
                 prefix_str,
             )
         # environments in envs_dirs are never in a project root
-        if self.prefix_path.name == ".venv" and not self.name:
+        if normcase(self.prefix_path.name) == ".venv" and not self.name:
             log.warning(
                 "Environment directories should not be named '.venv'. Prefix: '%s'\n"
                 "PEP 832 reserves a project-root '.venv' for Python virtual "

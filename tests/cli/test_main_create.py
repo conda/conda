@@ -102,6 +102,7 @@ def test_create_help(conda_cli: CondaCLIFixture) -> None:
     [
         pytest.param(".venv", True, id="venv"),
         pytest.param("venv", False, id="other"),
+        pytest.param("venv-old", False, id="venv-old"),
     ],
 )
 def test_create_venv_prefix_warning(
