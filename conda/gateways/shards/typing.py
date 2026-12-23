@@ -57,7 +57,7 @@ class BuildRepodataSubset(typing.Protocol):
         self,
         root_packages: Iterable[str],
         channels: dict[str, typing.Any],
-        algorithm: Literal["bfs", "pipelined"] = "pipelined",
+        algorithm: Literal["bfs", "pipelined", "httpx2"] = "pipelined",
         repodata_version: int = 1,
         root_extras: Mapping[str, Iterable[str]] | None = None,
     ) -> dict[str, Shards] | None:
@@ -67,7 +67,7 @@ class BuildRepodataSubset(typing.Protocol):
         Args:
             root_packages: Iterable of installed and requested package names
             channels: Dictionary mapping channel URLs to Channel objects
-            algorithm: Traversal algorithm to use ("bfs" or "pipelined")
+            algorithm: Traversal algorithm to use ("bfs", "pipelined" or "httpx2")
             repodata_version: repodata format version (1 = classic, 3 = v3).
             root_extras: Optional mapping of root package name to an iterable
                 of CEP 44 extras requested for it (e.g. `{"httpx": ["cli"]}`),
