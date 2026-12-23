@@ -723,9 +723,7 @@ def fetch_shards_index(sd: SubdirData) -> Shards | None:
                 # repodata_shards converts HTTP errors to conda errors.
                 # fetch repodata.json / repodata.json.zst instead
                 if _is_http_error_most_400_codes(err.status_code):
-                    cache_state.set_has_format(FORMAT_SHARDS, False)
-                # save state, but keep the age of repodata.json (0 means now)
-                repo_cache.refresh(cache_state.get("refresh_ns", 1))
+                    repo_cache._save_has_format(FORMAT_SHARDS, False)
             except conda.exceptions.CondaHTTPError as err:
                 # repodata_shards converts HTTP errors to conda errors.
                 # fetch repodata.json / repodata.json.zst instead
@@ -736,9 +734,7 @@ def fetch_shards_index(sd: SubdirData) -> Shards | None:
                         err._caused_by.response.status_code
                     )
                 ):
-                    cache_state.set_has_format(FORMAT_SHARDS, False)
-                # save state, but keep the age of repodata.json (0 means now)
-                repo_cache.refresh(cache_state.get("refresh_ns", 1))
+                    repo_cache._save_has_format(FORMAT_SHARDS, False)
 
         # Use cached on-disk shards data in case re-fetch fails above or classic repodata.json is missing
         if shards_data is None and repo_cache.cache_path_shards.exists():
@@ -748,8 +744,11 @@ def fetch_shards_index(sd: SubdirData) -> Shards | None:
             if shards_still_ok or classic_absent:
                 with repo_cache.lock("r+"):
                     shards_data = repo_cache.cache_path_shards.read_bytes()
-                cache_state.set_has_format(FORMAT_SHARDS, True)
-                repo_cache.refresh()
+                if cache_state.get("refresh_ns"):
+                    cache_state.set_has_format(FORMAT_SHARDS, True)
+                    repo_cache.refresh()
+                else:  # state describes repodata.json
+                    repo_cache._save_has_format(FORMAT_SHARDS, True)
 
         if shards_data:
             return _shards_from_bytes(shards_data, shards_index_url)

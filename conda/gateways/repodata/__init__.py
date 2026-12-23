@@ -719,6 +719,23 @@ class RepodataCache:
             self.state["refresh_ns"] = refresh_ns or time.time_ns()
             state_file.write(json.dumps(self._sanitized_state(), indent=2))
 
+    def _save_has_format(self, format: str, value: bool):
+        """
+        Save only has_{format}. The rest of the state file may describe the other
+        cached file, which a failed request says nothing about.
+        """
+        self.state.set_has_format(format, value)
+        with self.lock() as state_file:
+            state_file.seek(0)
+            try:
+                state = json.loads(state_file.read())
+            except json.JSONDecodeError:  # new or broken file
+                state = {}
+            state[f"has_{format}"] = self.state[f"has_{format}"]
+            state_file.seek(0)
+            state_file.truncate()
+            state_file.write(json.dumps(state, indent=2))
+
     @contextmanager
     def lock(self, mode="a+"):
         """
@@ -953,9 +970,7 @@ class RepodataFetch:
             except UnavailableInvalidChannel:  # for noarch case
                 if self.repodata_fn == REPODATA_FN:
                     if cache._shards_known():
-                        cache.state.set_has_format(FORMAT_JSON, False)
-                        # save state, but keep the age of the shards index (0 means now)
-                        cache.refresh(cache.state.get("refresh_ns", 1))
+                        cache._save_has_format(FORMAT_JSON, False)
                 raise
             except RepodataOnDisk:
                 # used as a sentinel, not the raised exception object
