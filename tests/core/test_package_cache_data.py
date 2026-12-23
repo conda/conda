@@ -1459,9 +1459,7 @@ def test_progressive_fetch_extract_progress_labels():
     label_wheel = _format_fetch_description(
         *_fetch_task_label(wheel_spec), wheel_spec.get("size")
     )
-    assert (
-        label_wheel == "%-20.20s | " % "profiletools-0.2.0-py3-none-any.whl"
-    )
+    assert label_wheel == "%-20.20s | " % "profiletools-0.2.0-py3-none-any.whl"
 
     auth_query_spec = MatchSpec(
         {
@@ -1487,7 +1485,5 @@ def test_progressive_fetch_extract_progress_labels():
         build_number=0,
         size=1048576,
     )
-    label_rec = _format_fetch_description(
-        *_fetch_task_label(rec), rec.get("size")
-    )
+    label_rec = _format_fetch_description(*_fetch_task_label(rec), rec.get("size"))
     assert label_rec == "%-20.20s | %-9s | " % ("numpy-1.24.0", "1.0 MB")

@@ -136,9 +136,7 @@ class JSONReporterRenderer(ReporterRendererBase):
         self._fetch_bars.clear()
 
     def _fetch_task_start(self, event: FetchTaskStartEvent) -> None:
-        description = (
-            f"{event.name}-{event.version}" if event.version else event.name
-        )
+        description = f"{event.name}-{event.version}" if event.version else event.name
         # Match the legacy gating: fetch progress must never pollute stdout when
         # output is quiet or not attached to a terminal (e.g. CI, piped output).
         enabled = (
