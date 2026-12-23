@@ -19,6 +19,8 @@ from textwrap import wrap
 from typing import TYPE_CHECKING, Literal
 
 from ..exceptions import ArgumentError
+from ..plugins.reporter_backends.events import StructuredDataEvent, TextEvent
+from ..reporters import get_reporter
 
 if TYPE_CHECKING:
     from argparse import ArgumentParser, Namespace, _SubParsersAction
@@ -73,16 +75,21 @@ def configure_parser(sub_parsers: _SubParsersAction, **kwargs) -> ArgumentParser
         action="store_true",
         help="List all known conda environments. Combine with `--json` to obtain more details.",
     )
+    from ..base.context import context
+
+    for field_name in context.plugin_manager.get_envs_list_fields():
+        p.add_argument(
+            f"--{field_name}",
+            dest="fields",
+            action="append_const",
+            const=field_name,
+            help=f"Include the {field_name} field in the environments list.",
+        )
     p.add_argument(
         "-s",
         "--system",
         action="store_true",
         help="List environment variables.",
-    )
-    p.add_argument(
-        "--size",
-        action="store_true",
-        help="Show conda-managed disk usage for each environment (excludes untracked files created after installation).",
     )
     p.add_argument(
         "--unsafe-channels",
@@ -459,9 +466,23 @@ class InfoRenderer:
     Provides a ``render`` method for rendering ``InfoComponents``
     """
 
-    def __init__(self, context: Context, show_size: bool = False):
+    def __init__(
+        self,
+        context: Context,
+        requested_fields: Iterable[str] = (),
+        all_fields: bool = False,
+    ):
+        """
+        Args:
+            context: The conda context.
+            requested_fields: Named fields to include; fields are strictly opt-in.
+                An empty sequence (the default) means no fields are displayed.
+            all_fields: When ``True``, every registered envs-list field is included,
+                overriding ``requested_fields``.
+        """
         self._context = context
-        self._show_size = show_size
+        self._requested_fields = set(requested_fields)
+        self._all_fields = all_fields
         self._component_style_map = {
             "base": None,
             "channels": None,
@@ -485,9 +506,16 @@ class InfoRenderer:
         return list_all_known_prefixes()
 
     @cached_property
-    def _info_dict_envs_details(self) -> dict[str, dict[str, str | bool | None | int]]:
+    def _requested_envs_list_fields(self):
+        return self._context.plugin_manager.get_envs_list_fields(
+            self._all_fields or self._requested_fields
+        )
+
+    @cached_property
+    def _info_dict_envs_details(self) -> dict[str, dict[str, Any]]:
         from ..core.prefix_data import PrefixData
 
+        fields = self._requested_envs_list_fields
         result = {}
         for prefix in self._info_dict_envs:
             prefix_data = PrefixData(prefix)
@@ -497,7 +525,7 @@ class InfoRenderer:
                 last_modified = last_modified.isoformat()
             if last_activated := prefix_data.last_activated:
                 last_activated = last_activated.isoformat()
-            result[prefix] = {
+            row: dict[str, Any] = {
                 "name": prefix_data.name,
                 "created": created,
                 "last_modified": last_modified,
@@ -507,8 +535,18 @@ class InfoRenderer:
                 "frozen": prefix_data.is_frozen(),
                 "writable": prefix_data.is_writable,
             }
-            if self._show_size:
-                result[prefix]["size"] = prefix_data.size()
+            for field in fields.values():
+                try:
+                    row[field.name] = field.action(prefix, row)
+                except Exception:
+                    log.debug(
+                        "envs list field %r failed for %s",
+                        field.name,
+                        prefix,
+                        exc_info=True,
+                    )
+                    row[field.name] = None
+            result[prefix] = row
         return result
 
     def render(self, components: Iterable[InfoComponents]):
@@ -528,10 +566,7 @@ class InfoRenderer:
             data = data_func()
 
             if data:
-                kwargs = {}
-                if component == "envs" and self._show_size:
-                    kwargs["show_size"] = True
-                render(data, style=style, **kwargs)
+                render(data, style=style)
 
     def _base_component(self) -> str | dict:
         if self._context.json:
@@ -554,7 +589,31 @@ class InfoRenderer:
                 "envs": self._info_dict_envs,
                 "envs_details": self._info_dict_envs_details,
             }
-        return self._info_dict_envs
+        # Non-JSON: dispatch events so the renderer owns formatting.  The
+        # "key" pseudo-field renders the mapping key (the prefix path).
+        fields = [
+            "name",
+            "active",
+            "frozen",
+            *self._requested_envs_list_fields,
+            "key",
+        ]
+        formats = {
+            "active": ("mapping", {True: "*"}),
+            "frozen": ("mapping", {True: "+"}),
+            "size": "human_bytes",
+        }
+        get_reporter().send(
+            TextEvent(text="\n# conda environments:\n#\n# * -> active\n# + -> frozen")
+        )
+        get_reporter().send(
+            StructuredDataEvent(
+                payload=self._info_dict_envs_details,
+                fields=fields,
+                formats=formats,
+            )
+        )
+        return None  # falsy: render() skips the render(data, style=.) call
 
     def _system_component(self) -> str:
 
@@ -646,12 +705,16 @@ def execute(args: Namespace, parser: ArgumentParser) -> int:
 
     from ..base.context import context
 
-    if args.size and not args.envs:
-        raise ArgumentError("--size can only be used with --envs")
+    # `conda info --all` shows all sections and all fields; the `conda env list`
+    # alias maps its own `--all` to `all_fields`, rendering only the environments
+    # listing with every registered field.
+    all_fields = bool(getattr(args, "all", False) or getattr(args, "all_fields", False))
+    requested = set(getattr(args, "fields", None) or ())
+    if requested and not args.envs and not all_fields:
+        raise ArgumentError(f"--{sorted(requested)[0]} can only be used with --envs")
 
     components = iter_info_components(args, context)
-    show_size = getattr(args, "size", False)
-    renderer = InfoRenderer(context, show_size=show_size)
+    renderer = InfoRenderer(context, requested_fields=requested, all_fields=all_fields)
     renderer.render(components)
 
     return 0

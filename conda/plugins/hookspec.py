@@ -337,7 +337,8 @@ class CondaSpecs:
         Register value formatters for structured output rendering.
 
         Formatters convert raw values to human-readable strings.  They are
-        looked up by name when rendering structured output.
+        looked up by name when rendering a
+        :class:`~conda.plugins.reporter_backends.events.StructuredDataEvent`.
 
         Example:
 

@@ -10,6 +10,7 @@ from conda.base.constants import (
     DEFAULT_JSON_REPORTER_BACKEND,
 )
 from conda.plugins.reporter_backends import plugins as default_plugins
+from conda.plugins.reporter_backends.events import StructuredDataEvent
 from conda.plugins.types import CondaReporterBackend, ReporterRendererBase
 
 
@@ -105,3 +106,17 @@ def test_console_reporter_backend(
     output = getattr(renderer, method)(argument)
 
     assert output == expected
+
+
+def test_structured_data_falls_back_to_envs_list(mocker, capsys):
+    """Backends that only implement ``envs_list`` still print the env list."""
+    mocker.patch.object(ReporterRendererBase, "__abstractmethods__", frozenset())
+    mocker.patch.object(ReporterRendererBase, "envs_list", lambda self, data: str(data))
+
+    ReporterRendererBase().handle(
+        StructuredDataEvent(
+            payload={"/envs/a": {}, "/envs/b": {}}, fields=[], formats={}
+        )
+    )
+
+    assert capsys.readouterr().out == "['/envs/a', '/envs/b']"

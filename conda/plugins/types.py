@@ -573,20 +573,51 @@ class ReporterRendererBase(ABC):
     Base class for all reporter renderers.
 
     Renderers respond to events sent through :meth:`conda.reporters.CondaReporter.send`
-    by overriding :meth:`handle`.
+    by overriding :meth:`structured_data`, :meth:`text` or :meth:`handle`.
     """
+
+    def structured_data(self, data: Event) -> str:
+        """
+        Render a :class:`~conda.plugins.reporter_backends.events.StructuredDataEvent`
+        to a string.
+
+        The default implementation falls back to :meth:`envs_list` with the
+        mapping keys (e.g. prefix paths) so that existing third-party backends
+        that only implement ``envs_list`` keep printing the environment list.
+        Override in a subclass for full structured-data rendering.
+        """
+        return self.envs_list(list(data.payload))  # type: ignore[attr-defined]
+
+    def text(self, data: Event) -> str:
+        """
+        Render a :class:`~conda.plugins.reporter_backends.events.TextEvent`
+        to a string.
+
+        The default implementation returns the event's ``text`` attribute
+        verbatim.  Override in a subclass for custom text rendering.
+        """
+        return data.text  # type: ignore[attr-defined]
 
     def handle(self, event: Event) -> None:
         """
-        Handle an event sent to the reporter.
+        Handle a structured reporter event.
 
-        The default implementation ignores every event, so existing renderers keep
-        working while they migrate. Override this method and dispatch on the event
-        type, e.g. with a ``match`` statement.
-
-        Args:
-            event: The event to handle.
+        Dispatches a
+        :class:`~conda.plugins.reporter_backends.events.StructuredDataEvent`
+        to :meth:`structured_data` and a
+        :class:`~conda.plugins.reporter_backends.events.TextEvent` to
+        :meth:`text`, writing the result to stdout.  Other event types are
+        ignored.  Subclasses that need custom rendering should override
+        :meth:`structured_data` or :meth:`text` rather than ``handle``.
         """
+        import sys
+
+        from .reporter_backends.events import StructuredDataEvent, TextEvent
+
+        if isinstance(event, StructuredDataEvent):
+            sys.stdout.write(self.structured_data(event))
+        elif isinstance(event, TextEvent):
+            sys.stdout.write(self.text(event))
 
     def render(self, data: Any, **kwargs) -> str:
         return str(data)

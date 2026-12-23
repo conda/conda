@@ -1,0 +1,27 @@
+### Title
+Environment list fields
+
+### Why
+The environment list is rendered through reporter events; columns could be missing or misaligned.
+
+### Platforms
+- [ ] Windows
+- [ ] macOS
+- [ ] Linux
+
+### Prerequisites
+At least two environments, one of them activated.
+
+### Steps
+1. Run `conda env list`.
+2. Run `conda env list --size`.
+3. Run `conda env list --all`.
+4. Run `conda info --size`.
+
+### Pass criteria
+- Every environment is listed with aligned columns, and the active one is marked with `*`.
+- Steps 2 and 3 also show a size for each environment.
+- Step 4 fails with `--size can only be used with --envs`.
+
+### Out of scope / notes
+Plugin-provided fields are covered by `tests/cli/test_main_info.py`.
