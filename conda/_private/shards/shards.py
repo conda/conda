@@ -712,11 +712,14 @@ def fetch_shards_index(sd: SubdirData) -> Shards | None:
         if shards_data is None:
             try:
                 shards_data = _repodata_shards(shards_index_url, repo_cache)
-                cache_state.set_has_format(FORMAT_SHARDS, True)
                 # this will also set state["refresh_ns"] = time.time_ns(); we could
                 # call cache.refresh() if we got a 304 instead:
-                repo_cache.save(shards_data)
+                if not context.offline:  # nothing was checked, keep the state
+                    cache_state.set_has_format(FORMAT_SHARDS, True)
+                    repo_cache.save(shards_data)
             except conda.gateways.repodata.UnavailableInvalidChannel as err:
+                if context.offline:
+                    return None  # no cached index; the channel may still have one
                 # repodata_shards converts HTTP errors to conda errors.
                 # fetch repodata.json / repodata.json.zst instead
                 if _is_http_error_most_400_codes(err.status_code):
