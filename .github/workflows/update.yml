@@ -8,6 +8,8 @@ on:
 
   # re-sync whenever the template-file config changes
   push:
+    branches:
+      - main
     paths:
       - .github/template-files/config.yml
 

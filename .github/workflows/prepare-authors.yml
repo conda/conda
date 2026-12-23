@@ -18,12 +18,13 @@ permissions:
 
 jobs:
   prepare:
+    name: Prepare authors
     if: '!github.event.repository.fork'
     runs-on: ubuntu-slim
     steps:
       - name: Prepare Authors
         uses: conda/actions/prepare-authors@a1d166f400edfdab4760d354644be1d36bf74f43 # v26.12.2
         with:
-          token: ${{ secrets.RELEASE_TOKEN }}
+          token: ${{ secrets.RELEASE_TOKEN }} # zizmor: ignore[secrets-outside-env] Release automation token; environment policy unchanged.
           since: tag
           base-branch: main

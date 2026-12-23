@@ -57,6 +57,7 @@ from .conftest import (
 
 if TYPE_CHECKING:
     from conda._private.shards.typing import ShardsIndexDict
+    from conda.gateways.repodata import RepodataCache
 
     from .conftest import MockCache, ShardFactory
 
@@ -1793,6 +1794,114 @@ def test_cached_shards_when_shards_check_skipped(monkeypatch, tmp_path):
     found = fetch_shards_index(sd)
     assert found is not None
     assert "foo" in found  # loaded cached index
+
+
+def shards_index_bytes(package: str) -> bytes:
+    """Compressed shards index listing a single package."""
+    index: ShardsIndexDict = {
+        "info": {"subdir": "noarch", "base_url": "", "shards_base_url": ""},
+        "version": 1,
+        "shards": {package: hashlib.sha256(b"x").digest()},
+    }
+    return zstd.compress(msgpack.dumps(index))
+
+
+@pytest.fixture
+def old_shards_index(temp_package_cache, mocker):
+    """Cache an old shards index; return its SubdirData and a mock session."""
+    sd = SubdirData(Channel("http://localhost/mock/noarch"))
+    cache = sd.repo_cache
+    cache.state.etag = "shards-etag"
+    cache.state.cache_control = "max-age=1200"
+    cache.state.set_has_format(FORMAT_SHARDS, True)
+    cache.save(shards_index_bytes("old"))
+
+    session = mocker.Mock(proxies=None)
+    session.get.return_value = Response()
+    session.get.return_value.headers["Cache-Control"] = "max-age=1200"
+    mocker.patch.object(shards, "get_session", return_value=session)
+    return sd, session
+
+
+def save_newer_json(sd: SubdirData) -> RepodataCache:
+    """Save repodata.json so that the shared state describes it."""
+    cache = sd.repo_cache
+    cache.load_state(binary=True)
+    cache.state.etag = "json-etag"
+    cache.state.mod = "json-mod"
+    cache.save("{}")
+    return cache
+
+
+@pytest.mark.parametrize(
+    "ttl,refresh_ns",
+    [
+        pytest.param(1, 0, id="fresh json"),
+        pytest.param(1200, 0, id="fresh json, fixed ttl"),
+        pytest.param(1, 1, id="expired json"),
+    ],
+)
+def test_fetch_shards_index_ignores_json_state(
+    old_shards_index, monkeypatch, ttl, refresh_ns
+):
+    """Age and validators of repodata.json do not apply to the shards index."""
+    monkeypatch.setenv("CONDA_LOCAL_REPODATA_TTL", str(ttl))
+    reset_context()
+    sd, session = old_shards_index
+    save_newer_json(sd).refresh(refresh_ns)
+    session.get.return_value.status_code = 200
+    session.get.return_value._content = shards_index_bytes("new")
+
+    assert "new" in fetch_shards_index(sd)
+    assert session.get.call_args.kwargs["headers"] == {}
+
+    # state describes the new index, which is now fresh
+    assert "new" in fetch_shards_index(sd)
+    assert session.get.call_count == 1
+
+
+def test_fetch_shards_index_drops_json_cache_control(old_shards_index):
+    """A new index sent without Cache-Control must not keep repodata.json's value."""
+    sd, session = old_shards_index
+    cache = save_newer_json(sd)
+    cache.cache_path_shards.unlink()
+    assert cache.state.cache_control
+    session.get.return_value.status_code = 200
+    session.get.return_value._content = shards_index_bytes("new")
+    del session.get.return_value.headers["Cache-Control"]
+
+    assert "new" in fetch_shards_index(sd)
+    assert cache.load_state(binary=True).cache_control == ""
+
+
+def test_fetch_shards_index_not_modified(old_shards_index):
+    """An expired index is revalidated with its own etag and reused on 304."""
+    sd, session = old_shards_index
+    cache = sd.repo_cache
+    cache.load_state(binary=True)
+    cache.refresh(refresh_ns=1)
+    session.get.return_value.status_code = 304
+
+    assert "old" in fetch_shards_index(sd)
+    assert session.get.call_args.kwargs["headers"] == {"If-None-Match": "shards-etag"}
+
+    assert "old" in fetch_shards_index(sd)
+    assert session.get.call_count == 1
+
+
+def test_fetch_shards_index_offline_after_json(old_shards_index, monkeypatch):
+    """Offline mode uses the cached index; the next online run requests it."""
+    sd, session = old_shards_index
+    save_newer_json(sd)
+    session.get.return_value.status_code = 200
+    session.get.return_value._content = shards_index_bytes("new")
+
+    monkeypatch.setattr(context, "offline", True)
+    assert "old" in fetch_shards_index(sd)
+    assert not session.get.called
+
+    monkeypatch.setattr(context, "offline", False)
+    assert "new" in fetch_shards_index(sd)
 
 
 def test_fetch_channels_skips_classic_for_shards_only_url(

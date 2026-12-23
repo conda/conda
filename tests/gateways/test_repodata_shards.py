@@ -6,6 +6,9 @@ Test bytes cache used for sharded repodata.
 
 from pathlib import Path
 
+import pytest
+
+from conda.base.context import reset_context
 from conda.gateways.repodata import FORMAT_JSON, FORMAT_SHARDS, RepodataCache
 
 
@@ -43,3 +46,29 @@ def test_load_state_preserves_state_without_classic_json(tmp_path: Path):
     # assert state is preserved after reload
     assert state.has_format(FORMAT_SHARDS)[0] is True
     assert state.has_format(FORMAT_JSON)[0] is False
+
+
+@pytest.mark.parametrize("ttl", (1, 1200))
+@pytest.mark.parametrize(
+    "old,new,binary",
+    [
+        pytest.param("{}", b"index", False, id="json"),
+        pytest.param(b"index", "{}", True, id="shards"),
+    ],
+)
+def test_stale_if_state_describes_other_file(
+    tmp_path: Path, monkeypatch, old, new, binary, ttl
+):
+    """Saving one format must not make the other look fresh."""
+    monkeypatch.setenv("CONDA_LOCAL_REPODATA_TTL", str(ttl))
+    reset_context()
+    cache = RepodataCache(tmp_path / "cache", "repodata.json")
+    cache.state.cache_control = "max-age=1200"
+    cache.save(old)
+    cache.save(new)
+
+    cache.load_state(binary=not binary)
+    assert not cache.stale()
+
+    cache.load_state(binary=binary)
+    assert cache.stale()
