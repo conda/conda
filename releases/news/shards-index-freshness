@@ -1,3 +1,0 @@
-### Bug fixes
-
-* Fix conda reusing an outdated sharded repodata index, and missing newer packages, after `repodata.json` was downloaded to the same cache. (#TODO)
