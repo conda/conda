@@ -146,6 +146,9 @@ class CondaRepoInterface(RepoInterface):
         headers = {}
         etag = state.etag
         last_modified = state.mod
+        if not state.cache_path_json.exists():
+            # avoid 304 not modified if we don't have the file
+            etag = last_modified = ""
         if etag:
             headers["If-None-Match"] = str(etag)
         if last_modified:

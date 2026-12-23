@@ -29,6 +29,7 @@ from conda.gateways.connection import (
     HTTPError,
     InvalidSchema,
     RequestsProxyError,
+    Response,
     SSLError,
 )
 from conda.gateways.repodata import (
@@ -527,6 +528,38 @@ def test_classic_noarch_404_records_no_repodata_json(tmp_path, mocker):
     with pytest.raises(UnavailableInvalidChannel):
         fetch.fetch_latest()
     assert fetch.repo_cache.load_state().has_format(FORMAT_JSON)[0] is False
+
+
+@pytest.mark.parametrize(
+    "cached,headers",
+    [
+        pytest.param(
+            "{}", {"If-None-Match": "etag", "If-Modified-Since": "mod"}, id="json"
+        ),
+        pytest.param(b"shards", {}, id="shards"),
+    ],
+)
+def test_validators_need_cached_json(tmp_path, mocker, cached, headers):
+    """Without repodata.json, the state may describe the shards index."""
+    session = mocker.patch("conda.gateways.repodata.get_session").return_value
+    session.get.return_value = Response()
+    session.get.return_value.status_code = 200
+    session.get.return_value._content = b"{}"
+    fetch = RepodataFetch(
+        tmp_path / "cache",
+        Channel("http://example.com/noarch"),
+        REPODATA_FN,
+        repo_interface_cls=CondaRepoInterface,
+    )
+    cache = fetch.repo_cache
+    cache.state.etag = "etag"
+    cache.state.mod = "mod"
+    cache.save(cached)
+    cache.refresh(refresh_ns=1)
+
+    fetch.fetch_latest()
+
+    assert session.get.call_args.kwargs["headers"] == headers
 
 
 def test_fetch_latest_is_skipped_when_repodata_json_False(tmp_path, mocker):
