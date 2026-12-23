@@ -1,0 +1,11 @@
+### Enhancements
+
+* Warn when an environment directory is named `.venv`. PEP 832 reserves a project-root `.venv` for Python virtual environments, and tools that implement it may report a conda environment there as invalid. (#17119 via #17120)
+
+### Bug fixes
+
+### Deprecations
+
+### Docs
+
+### Other
