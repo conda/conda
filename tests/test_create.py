@@ -599,10 +599,12 @@ def test_conda_update_package_is_not_name_only_spec(
             conda_cli("update", f"--prefix={prefix}", "conda-forge::*")
 
 
+@pytest.mark.parametrize("compile_pyc", [True, False])
 def test_noarch_python_package_with_entry_points(
-    tmp_env: TmpEnvFixture, conda_cli: CondaCLIFixture
+    tmp_env: TmpEnvFixture, conda_cli: CondaCLIFixture, compile_pyc: bool
 ):
     with tmp_env(
+        *(() if compile_pyc else ("--no-compile-pyc",)),
         f"{TEST_RECIPES_CHANNEL.as_uri()}::small-python-package",
         PYTHON_SPEC,
     ) as prefix:
@@ -615,7 +617,7 @@ def test_noarch_python_package_with_entry_points(
         py_file = sp_dir + "/small_python_package/__init__.py"
         pyc_file = pyc_path(py_file, py_ver)
         assert (prefix / py_file).is_file()
-        assert (prefix / pyc_file).is_file()
+        assert (prefix / pyc_file).is_file() is compile_pyc
         exe_path = prefix / BIN_DIRECTORY / ("spp.exe" if on_win else "spp")
         assert exe_path.is_file()
         if context.subdir == "win-arm64":
@@ -627,12 +629,20 @@ def test_noarch_python_package_with_entry_points(
         output = check_output([exe_path, "--help"], text=True)
         assert "usage: spp" in output
 
+        # Python caches bytecode on import when conda did not compile it
+        run(
+            [prefix / PYTHON_BINARY, "-I", "-c", "import small_python_package"],
+            check=True,
+        )
+        assert (prefix / pyc_file).is_file()
+
         conda_cli(
             "remove", f"--prefix={prefix}", "small-python-package", "--force", "--yes"
         )
 
         assert not (prefix / py_file).is_file()
         assert not (prefix / pyc_file).is_file()
+        assert not (prefix / py_file).parent.exists()
         assert not exe_path.is_file()
 
 
