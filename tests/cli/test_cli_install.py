@@ -9,8 +9,8 @@ from typing import TYPE_CHECKING
 import pytest
 
 from conda.base.context import context, reset_context
+from conda.cli.install import handle_txn, reinstall_packages
 from conda.cli.install import install as install_command
-from conda.cli.install import reinstall_packages
 from conda.common.serialize import json
 from conda.core import link
 from conda.core.prefix_data import PrefixData
@@ -102,11 +102,17 @@ def test_pre_link_message_json(
         assert code == 0, f"conda {command} --json failed ({code}): {stderr}"
         parsed = json.loads(stdout)
         assert parsed["success"] is True
-        assert "PRELINK MESSAGES" not in stdout
-        assert "Lorem ipsum dolor sit amet" not in stdout
-        assert "The following PRELINK MESSAGES are INCLUDED:" in stderr
-        assert "Lorem ipsum dolor sit amet" in stderr
-        assert "Spam spam spam" in stderr
+        pre_link = parsed["messages"]["pre_link"]
+        texts = [item["text"] for item in pre_link]
+        files = [item["file"] for item in pre_link]
+        assert any("Lorem ipsum dolor sit amet" in text for text in texts)
+        assert any("Spam spam spam" in text for text in texts)
+        assert "message-from-pkg.txt" in files
+        assert "message-from-pkg2.txt" in files
+        assert parsed["messages"]["post_link"] == []
+        assert "The following PRELINK MESSAGES are INCLUDED:" not in stdout
+        assert "The following PRELINK MESSAGES are INCLUDED:" not in stderr
+        assert "Lorem ipsum dolor sit amet" not in stderr
         confirm.assert_called()
 
 
@@ -454,3 +460,159 @@ def test_install_combines_pip_dependencies_from_multiple_env_files(
             (["aiobotocore==3.6.0"], str(tmp_path)),
         ],
     )
+
+
+def test_handle_txn_json_includes_messages(
+    mocker: MockerFixture, monkeypatch: MonkeyPatch
+):
+    monkeypatch.setenv("CONDA_JSON", "yes")
+    reset_context()
+    assert context.json
+
+    txn = mocker.Mock()
+    txn.nothing_to_do = False
+    txn._make_legacy_action_groups.return_value = [{"LINK": []}]
+    txn.json_success_kwargs.return_value = {
+        "messages": {
+            "pre_link": [{"file": "LICENSE.txt", "text": "Read me."}],
+            "post_link": [],
+        }
+    }
+    stdout_json_success = mocker.patch("conda.cli.install.common.stdout_json_success")
+
+    handle_txn(txn, "/prefix", Namespace(), newenv=False)
+
+    stdout_json_success.assert_called_once_with(
+        prefix="/prefix",
+        actions={"LINK": []},
+        messages={
+            "pre_link": [{"file": "LICENSE.txt", "text": "Read me."}],
+            "post_link": [],
+        },
+    )
+
+
+def test_handle_txn_defer_json_does_not_emit_success(
+    mocker: MockerFixture, monkeypatch: MonkeyPatch
+):
+    monkeypatch.setenv("CONDA_JSON", "yes")
+    reset_context()
+    assert context.json
+
+    txn = mocker.Mock()
+    txn.nothing_to_do = False
+    txn._make_legacy_action_groups.return_value = [{"LINK": []}]
+    txn.json_success_kwargs.return_value = {
+        "messages": {
+            "pre_link": [{"file": "LICENSE.txt", "text": "Read me."}],
+            "post_link": [],
+        }
+    }
+    stdout_json_success = mocker.patch("conda.cli.install.common.stdout_json_success")
+
+    actions = handle_txn(
+        txn, "/prefix", Namespace(), newenv=False, defer_json_success=True
+    )
+
+    stdout_json_success.assert_not_called()
+    assert actions == {"LINK": []}
+
+
+def test_handle_txn_json_omits_empty_messages(
+    mocker: MockerFixture, monkeypatch: MonkeyPatch
+):
+    monkeypatch.setenv("CONDA_JSON", "yes")
+    reset_context()
+    assert context.json
+
+    txn = mocker.Mock()
+    txn.nothing_to_do = False
+    txn._make_legacy_action_groups.return_value = [{"LINK": []}]
+    txn.json_success_kwargs.return_value = {}
+    stdout_json_success = mocker.patch("conda.cli.install.common.stdout_json_success")
+
+    handle_txn(txn, "/prefix", Namespace(), newenv=False)
+
+    stdout_json_success.assert_called_once_with(prefix="/prefix", actions={"LINK": []})
+
+
+def test_install_defer_json_includes_transaction_messages(
+    tmp_path: Path,
+    mocker: MockerFixture,
+    monkeypatch: MonkeyPatch,
+):
+    class FakeTxn:
+        nothing_to_do = False
+
+        def download_and_extract(self):
+            return None
+
+        def execute(self):
+            return None
+
+        def _make_legacy_action_groups(self):
+            return [{"LINK": []}]
+
+        def json_success_kwargs(self):
+            return {
+                "messages": {
+                    "pre_link": [{"file": "LICENSE.txt", "text": "Read me."}],
+                    "post_link": [],
+                }
+            }
+
+    class FakeSolver:
+        def __init__(self, *args, **kwargs):
+            pass
+
+        def solve_for_transaction(self, *args, **kwargs):
+            return FakeTxn()
+
+    env_file = tmp_path / "env.yml"
+    env_file.touch()
+    prefix = tmp_path / "prefix"
+    env = Environment(
+        platform=context.subdir,
+        external_packages={"pip": ["boto3"]},
+    )
+    mocker.patch(
+        "conda.cli.install.Environment.from_cli_with_file_envs",
+        return_value=(env, {str(env_file): env}),
+    )
+    args = Namespace(
+        cmd="create",
+        file=[str(env_file)],
+        name=None,
+        no_default_packages=True,
+        override_channels=False,
+        packages=[],
+        prefix=str(prefix),
+        repodata_fns=None,
+        use_local=False,
+    )
+    monkeypatch.setenv("CONDA_JSON", "yes")
+    reset_context(argparse_args=args)
+    assert context.json
+
+    mocker.patch(
+        "conda.cli.install.context.plugin_manager.get_cached_solver_backend",
+        return_value=FakeSolver,
+    )
+    mocker.patch("conda.cli.install.validate_install_command")
+    mock_pip_installer = mocker.Mock(install=mocker.Mock(return_value=["installed"]))
+    mocker.patch(
+        "conda.env.installers.base.get_installer",
+        return_value=mock_pip_installer,
+    )
+    stdout_json_success = mocker.patch("conda.cli.install.common.stdout_json_success")
+
+    install_command(args, parser=None, command="create")
+
+    stdout_json_success.assert_called_once()
+    kwargs = stdout_json_success.call_args.kwargs
+    assert kwargs["prefix"] == str(prefix)
+    assert kwargs["actions"]["PIP"] == ["installed"]
+    assert kwargs["messages"] == {
+        "pre_link": [{"file": "LICENSE.txt", "text": "Read me."}],
+        "post_link": [],
+    }

@@ -776,7 +776,7 @@ def _prelink_action_group(
 
 
 @pytest.mark.parametrize("json_output", [False, True])
-def test_verify_pre_link_message_stdout_vs_stderr(
+def test_verify_pre_link_message_stdout_vs_json(
     json_output: bool,
     tmp_path: Path,
     capsys: CaptureFixture[str],
@@ -791,16 +791,25 @@ def test_verify_pre_link_message_stdout_vs_stderr(
     group = _prelink_action_group(
         tmp_path / "pkg", {"LICENSE.txt": "Read the license.\n"}
     )
-    UnlinkLinkTransaction()._verify_pre_link_message([group])
+    txn = UnlinkLinkTransaction()
+    txn._verify_pre_link_message([group])
 
     stdout, stderr = capsys.readouterr()
-    printed = stderr if json_output else stdout
-    other = stdout if json_output else stderr
-    assert "The following PRELINK MESSAGES are INCLUDED:" in printed
-    assert "File LICENSE.txt:" in printed
-    assert "Read the license." in printed
-    assert "PRELINK MESSAGES" not in other
-    assert "Read the license." not in other
+    assert txn.messages["pre_link"] == [
+        {"file": "LICENSE.txt", "text": "Read the license.\n"}
+    ]
+    assert txn.messages["post_link"] == []
+    if json_output:
+        assert not stdout
+        assert not stderr
+        assert txn.json_success_kwargs() == {"messages": txn.messages}
+    else:
+        assert "The following PRELINK MESSAGES are INCLUDED:" in stdout
+        assert "File LICENSE.txt:" in stdout
+        assert "Read the license." in stdout
+        assert "PRELINK MESSAGES" not in stderr
+        assert "Read the license." not in stderr
+        assert txn.json_success_kwargs() == {"messages": txn.messages}
     confirm.assert_called_once_with()
 
 
@@ -818,11 +827,14 @@ def test_verify_pre_link_message_skips_without_files(
     confirm = mocker.patch("conda.core.link.confirm_yn", return_value=True)
 
     group = _prelink_action_group(tmp_path / "pkg", files)
-    UnlinkLinkTransaction()._verify_pre_link_message([group])
+    txn = UnlinkLinkTransaction()
+    txn._verify_pre_link_message([group])
 
     stdout, stderr = capsys.readouterr()
     assert "PRELINK MESSAGES" not in stdout
     assert "PRELINK MESSAGES" not in stderr
+    assert txn.messages == {"pre_link": [], "post_link": []}
+    assert txn.json_success_kwargs() == {}
     confirm.assert_not_called()
 
 
@@ -849,16 +861,19 @@ def test_verify_pre_link_message_multiple_packages_and_files(
         _prelink_action_group(tmp_path / "pkg3", None),
         _prelink_action_group(tmp_path / "pkg4", {}),
     ]
-    UnlinkLinkTransaction()._verify_pre_link_message(groups)
+    txn = UnlinkLinkTransaction()
+    txn._verify_pre_link_message(groups)
 
     stdout, stderr = capsys.readouterr()
     assert not stdout
-    assert "License text." in stderr
-    assert "Notice text." in stderr
-    assert "Readme text." in stderr
-    assert "LICENSE.txt" in stderr
-    assert "NOTICE.txt" in stderr
-    assert "README.txt" in stderr
+    assert not stderr
+    by_file = {item["file"]: item["text"] for item in txn.messages["pre_link"]}
+    assert by_file == {
+        "LICENSE.txt": "License text.\n",
+        "NOTICE.txt": "Notice text.\n",
+        "README.txt": "Readme text.\n",
+    }
+    assert txn.messages["post_link"] == []
     confirm.assert_called_once_with()
 
 
@@ -878,10 +893,51 @@ def test_verify_pre_link_message_quiet_still_prints_to_stdout(
     group = _prelink_action_group(
         tmp_path / "pkg", {"LICENSE.txt": "Read the license.\n"}
     )
-    UnlinkLinkTransaction()._verify_pre_link_message([group])
+    txn = UnlinkLinkTransaction()
+    txn._verify_pre_link_message([group])
 
     stdout, stderr = capsys.readouterr()
     assert "The following PRELINK MESSAGES are INCLUDED:" in stdout
     assert "Read the license." in stdout
     assert "PRELINK MESSAGES" not in stderr
+    assert txn.messages["pre_link"] == [
+        {"file": "LICENSE.txt", "text": "Read the license.\n"}
+    ]
     confirm.assert_called_once_with()
+
+
+def test_messages_property_returns_copies():
+    txn = UnlinkLinkTransaction()
+    txn._messages["pre_link"].append({"file": "a.txt", "text": "a"})
+    copied = txn.messages
+    copied["pre_link"][0]["text"] = "mutated"
+    copied["pre_link"].append({"file": "b.txt", "text": "b"})
+    assert txn.messages["pre_link"] == [{"file": "a.txt", "text": "a"}]
+
+
+def test_json_success_kwargs_omits_empty_messages():
+    txn = UnlinkLinkTransaction()
+    assert txn.json_success_kwargs() == {}
+    txn._messages["post_link"].append({"file": ".messages.txt", "text": "done\n"})
+    assert txn.json_success_kwargs() == {
+        "messages": {
+            "pre_link": [],
+            "post_link": [{"file": ".messages.txt", "text": "done\n"}],
+        }
+    }
+
+
+def test_messages_collects_post_link_text(tmp_path: Path, capsys: CaptureFixture[str]):
+    prefix = tmp_path / "prefix"
+    prefix.mkdir()
+    (prefix / ".messages.txt").write_text("Hello from post-link.\n")
+    collected: list[dict[str, str]] = []
+
+    text = link.messages(str(prefix), collected=collected)
+
+    stdout, stderr = capsys.readouterr()
+    assert text == "Hello from post-link.\n"
+    assert collected == [{"file": ".messages.txt", "text": "Hello from post-link.\n"}]
+    assert "Hello from post-link." in stdout
+    assert not stderr
+    assert not (prefix / ".messages.txt").exists()

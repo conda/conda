@@ -4,7 +4,7 @@
 
 ### Bug fixes
 
-* Do not print prelink messages to stdout when `--json` is enabled, so `conda create --json` and `conda install --json` remain valid JSON. (#17118 via #17122)
+* Put pre-link messages in the `--json` result under `messages.pre_link` instead of printing them to stdout, so `conda create --json` and `conda install --json` remain valid JSON. (#17118 via #17122)
 
 ### Deprecations
 

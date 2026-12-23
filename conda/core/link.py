@@ -83,6 +83,7 @@ from .prefix_data import PrefixData
 
 if TYPE_CHECKING:
     from collections.abc import Generator, Iterable
+    from typing import Any
 
     from ..models.package_info import PackageInfo
     from ..models.records import PackageRecord
@@ -249,6 +250,10 @@ class UnlinkLinkTransaction:
         self._pfe = None
         self._prepared = False
         self._verified = False
+        self._messages: dict[str, list[dict[str, str]]] = {
+            "pre_link": [],
+            "post_link": [],
+        }
         # this can be CPU-bound.  Use ProcessPoolExecutor.
         self.verify_executor = (
             DummyExecutor()
@@ -261,6 +266,29 @@ class UnlinkLinkTransaction:
             if context.debug or context.execute_threads == 1
             else ThreadLimitedThreadPoolExecutor(context.execute_threads)
         )
+
+    @property
+    def messages(self) -> dict[str, list[dict[str, str]]]:
+        """Collected pre-link and post-link messages.
+
+        Returns a copy of ``{"pre_link": [...], "post_link": [...]}``. Each item
+        is ``{"file": <filename>, "text": <contents>}``.
+        """
+        return {
+            "pre_link": [dict(item) for item in self._messages["pre_link"]],
+            "post_link": [dict(item) for item in self._messages["post_link"]],
+        }
+
+    def json_success_kwargs(self) -> dict[str, Any]:
+        """Return extra kwargs for :func:`~conda.cli.common.stdout_json_success`.
+
+        Omits ``messages`` when both lists are empty so existing JSON callers keep
+        the same schema when no messages were collected.
+        """
+        messages = self.messages
+        if messages["pre_link"] or messages["post_link"]:
+            return {"messages": messages}
+        return {}
 
     @property
     def nothing_to_do(self):
@@ -344,28 +372,34 @@ class UnlinkLinkTransaction:
             rm_rf(prefix)
 
     def _verify_pre_link_message(self, all_link_groups):
-        flag_pre_link = False
-        # Match post-link messages(): keep --json stdout as a single JSON document.
-        stream = sys.stderr if context.json else sys.stdout
+        # Human-readable output stays on stdout. JSON mode accumulates messages on
+        # the transaction so callers can include them in stdout_json_success.
+        stream = None if context.json else sys.stdout
         for act in all_link_groups:
             prelink_msg_dir = (
                 Path(act.pkg_data.extracted_package_dir) / "info" / "prelink_messages"
             )
-            all_msg_subdir = list(
-                item for item in prelink_msg_dir.glob("**/*") if item.is_file()
+            all_msg_subdir = sorted(
+                (item for item in prelink_msg_dir.glob("**/*") if item.is_file()),
+                key=str,
             )
             if prelink_msg_dir.is_dir() and all_msg_subdir:
-                print(
-                    "\n\nThe following PRELINK MESSAGES are INCLUDED:\n\n",
-                    file=stream,
-                )
-                flag_pre_link = True
+                if stream is not None:
+                    print(
+                        "\n\nThe following PRELINK MESSAGES are INCLUDED:\n\n",
+                        file=stream,
+                    )
 
                 for msg_file in all_msg_subdir:
-                    print(f"  File {msg_file.name}:\n", file=stream)
-                    print(indent(msg_file.read_text(), "  "), file=stream)
-                    print(file=stream)
-        if flag_pre_link:
+                    text = msg_file.read_text()
+                    self._messages["pre_link"].append(
+                        {"file": msg_file.name, "text": text}
+                    )
+                    if stream is not None:
+                        print(f"  File {msg_file.name}:\n", file=stream)
+                        print(indent(text, "  "), file=stream)
+                        print(file=stream)
+        if self._messages["pre_link"]:
             confirm_yn()
 
     def execute(self):
@@ -1013,7 +1047,7 @@ class UnlinkLinkTransaction:
                     #    because they may depend on files in the prefix.  Additionally, run
                     #    them serially, just in case order matters (hopefully not)
                     for axngroup in group:
-                        exc = UnlinkLinkTransaction._execute_post_link_actions(axngroup)
+                        exc = self._execute_post_link_actions(axngroup)
                         if exc:
                             exceptions.append(exc)
 
@@ -1151,8 +1185,7 @@ class UnlinkLinkTransaction:
                 )
             )
 
-    @staticmethod
-    def _execute_post_link_actions(axngroup):
+    def _execute_post_link_actions(self, axngroup):
         target_prefix = axngroup.target_prefix
         is_unlink = axngroup.type == "unlink"
         prec = axngroup.pkg_data
@@ -1173,6 +1206,7 @@ class UnlinkLinkTransaction:
                     prec,
                     "post-unlink" if is_unlink else "post-link",
                     activate=True,
+                    collected=None if is_unlink else self._messages["post_link"],
                 )
                 if path_stats is not None:
                     _refresh_changed_sha256_in_prefix(axngroup.actions, path_stats)
@@ -1661,6 +1695,7 @@ def run_script(
     action: str = "post-link",
     env_prefix: str = None,
     activate: bool = False,
+    collected: list[dict[str, str]] | None = None,
 ) -> bool:
     """
     Call the post-link (or pre-unlink) script, returning True on success,
@@ -1756,7 +1791,7 @@ def run_script(
             command_args, env=env, path=dirname(path), raise_on_error=False
         )
         if response.rc != 0:
-            m = messages(prefix)
+            m = messages(prefix, collected=collected)
             if action in ("pre-link", "post-link"):
                 if "openssl" in prec.dist_str():
                     # this is a hack for conda-build string parsing in the conda_build/build.py
@@ -1796,7 +1831,7 @@ def run_script(
                 )
                 return False
         else:
-            messages(prefix)
+            messages(prefix, collected=collected)
             return True
     finally:
         if script_caller is not None:
@@ -1808,7 +1843,7 @@ def run_script(
                 )
 
 
-def messages(prefix):
+def messages(prefix, collected: list[dict[str, str]] | None = None):
     path = join(prefix, ".messages.txt")
     try:
         if isfile(path):
@@ -1816,6 +1851,8 @@ def messages(prefix):
                 m = fi.read()
                 if hasattr(m, "decode"):
                     m = m.decode("utf-8")
+                if collected is not None:
+                    collected.append({"file": ".messages.txt", "text": m})
                 print(m, file=sys.stderr if context.json else sys.stdout)
                 return m
     finally:

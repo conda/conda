@@ -13,10 +13,12 @@ from conda.cli.common import (
     get_name_prefix_from_env_file,
     is_active_prefix,
     print_activate,
+    stdout_json_success,
     validate_file_exists,
     validate_subdir_config,
 )
 from conda.common.compat import on_win
+from conda.common.serialize import json
 from conda.exceptions import EnvironmentFileNotFound, OperationNotAllowed
 
 
@@ -289,3 +291,33 @@ def test_get_name_prefix_from_env_file_exception_in_environment_spec(
 
     assert name is None
     assert prefix is None
+
+
+def test_stdout_json_success_includes_messages(capsys, monkeypatch: MonkeyPatch):
+    monkeypatch.setenv("CONDA_JSON", "yes")
+    reset_context()
+    stdout_json_success(
+        prefix="/tmp/env",
+        messages={
+            "pre_link": [{"file": "LICENSE.txt", "text": "Read me."}],
+            "post_link": [],
+        },
+    )
+    parsed = json.loads(capsys.readouterr().out)
+    assert parsed["success"] is True
+    assert parsed["prefix"] == "/tmp/env"
+    assert parsed["messages"] == {
+        "pre_link": [{"file": "LICENSE.txt", "text": "Read me."}],
+        "post_link": [],
+    }
+
+
+def test_stdout_json_success_omits_messages_when_not_passed(
+    capsys, monkeypatch: MonkeyPatch
+):
+    monkeypatch.setenv("CONDA_JSON", "yes")
+    reset_context()
+    stdout_json_success(prefix="/tmp/env")
+    parsed = json.loads(capsys.readouterr().out)
+    assert parsed["success"] is True
+    assert "messages" not in parsed
