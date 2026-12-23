@@ -27,6 +27,17 @@ Example
    def conda_envs_list_fields():
        yield plugins.types.CondaEnvsListField(name="pinned", action=has_pins)
 
+Each field gets a matching command line flag, and ``--all`` includes every field:
+
+.. code-block:: bash
+
+   conda env list --pinned
+   conda info --envs --pinned
+   conda env list --all
+
+If an ``action`` raises an exception, conda logs it at DEBUG level and leaves the
+value empty (``null`` in ``--json`` output).
+
 API Reference
 =============
 
