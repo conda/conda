@@ -1,0 +1,3 @@
+### Bug fixes
+
+* Fix a failed request for the sharded repodata index marking an expired `repodata.json` as up to date, and the other way around. (#TODO)

@@ -724,7 +724,8 @@ def fetch_shards_index(sd: SubdirData) -> Shards | None:
                 # fetch repodata.json / repodata.json.zst instead
                 if _is_http_error_most_400_codes(err.status_code):
                     cache_state.set_has_format(FORMAT_SHARDS, False)
-                repo_cache.refresh()
+                # save state, but keep the age of repodata.json (0 means now)
+                repo_cache.refresh(cache_state.get("refresh_ns", 1))
             except conda.exceptions.CondaHTTPError as err:
                 # repodata_shards converts HTTP errors to conda errors.
                 # fetch repodata.json / repodata.json.zst instead
@@ -736,7 +737,8 @@ def fetch_shards_index(sd: SubdirData) -> Shards | None:
                     )
                 ):
                     cache_state.set_has_format(FORMAT_SHARDS, False)
-                repo_cache.refresh()
+                # save state, but keep the age of repodata.json (0 means now)
+                repo_cache.refresh(cache_state.get("refresh_ns", 1))
 
         # Use cached on-disk shards data in case re-fetch fails above or classic repodata.json is missing
         if shards_data is None and repo_cache.cache_path_shards.exists():

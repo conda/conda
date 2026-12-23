@@ -1889,6 +1889,45 @@ def test_fetch_shards_index_not_modified(old_shards_index):
     assert session.get.call_count == 1
 
 
+@pytest.mark.parametrize("status_code", (404, 500))
+@pytest.mark.parametrize("expired", (True, False))
+def test_failed_shards_request_keeps_json_age(old_shards_index, status_code, expired):
+    """A failed shards request says nothing about the age of repodata.json."""
+    sd, session = old_shards_index
+    sd.repo_cache.cache_path_shards.unlink()
+    save_newer_json(sd).refresh(refresh_ns=1 if expired else 0)
+    session.get.return_value.url = sd.url_w_credentials
+    session.get.return_value.status_code = status_code
+
+    assert fetch_shards_index(sd) is None
+    assert session.get.called
+
+    cache = sd.repo_cache
+    cache.load_state()
+    assert cache.stale() is expired
+    assert cache.state.has_format(FORMAT_SHARDS)[0] is (status_code != 404)
+
+
+def test_failed_json_request_keeps_shards_age(old_shards_index, mocker):
+    """A 404 for repodata.json says nothing about the age of the shards index."""
+    sd, _ = old_shards_index
+    cache = sd.repo_cache
+    cache.load_state(binary=True)
+    cache.refresh(refresh_ns=1)
+    mocker.patch.object(
+        sd.RepoInterface,
+        "repodata_parsed",
+        side_effect=UnavailableInvalidChannel(sd.channel, 404, response=None),
+    )
+
+    with pytest.raises(UnavailableInvalidChannel):
+        sd.repo_fetch.fetch_latest()
+
+    cache.load_state(binary=True)
+    assert cache.stale()
+    assert cache.state.has_format(FORMAT_JSON)[0] is False
+
+
 def test_fetch_shards_index_offline_after_json(old_shards_index, monkeypatch):
     """Offline mode uses the cached index; the next online run requests it."""
     sd, session = old_shards_index

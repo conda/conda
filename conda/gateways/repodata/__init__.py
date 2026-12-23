@@ -954,7 +954,8 @@ class RepodataFetch:
                 if self.repodata_fn == REPODATA_FN:
                     if cache._shards_known():
                         cache.state.set_has_format(FORMAT_JSON, False)
-                        cache.refresh()
+                        # save state, but keep the age of the shards index (0 means now)
+                        cache.refresh(cache.state.get("refresh_ns", 1))
                 raise
             except RepodataOnDisk:
                 # used as a sentinel, not the raised exception object
