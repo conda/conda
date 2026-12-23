@@ -9,7 +9,6 @@ from __future__ import annotations
 
 import abc
 import concurrent.futures
-import json  # noqa
 import logging
 from collections import defaultdict
 from typing import TYPE_CHECKING
@@ -690,24 +689,9 @@ def fetch_shards_index(sd: SubdirData) -> Shards | None:
     fetch = sd.repo_fetch
     repo_cache = fetch.repo_cache
 
-    # repo_cache.load_state() will clear the file on JSONDecodeError but cache.load()
-    # will raise the exception.
-    # repo_cache.load_state(
-    #     binary=True
-    # )  # won't succeed when .msgpack.zst is missing as it wants to compare the timestamp (returns empty state)
-
-    # Load state ourselves to avoid clearing when binary cached data is missing.
-    # If we fall back to monolithic repodata.json, the standard fetch code will
-    # load the state again in text mode.
-    try:
-        with repo_cache.lock("r+") as state_file:
-            # cannot use pathlib.read_text / write_text on any locked file, as
-            # it will release the lock early
-            state = json.loads(state_file.read())
-            repo_cache.state.update(state)
-    except (FileNotFoundError, json.JSONDecodeError):
-        pass
-
+    # The state file is shared with repodata.json. binary=True drops the validators
+    # and age if they do not belong to the cached shards index.
+    repo_cache.load_state(binary=True)
     cache_state = repo_cache.state
     shards_index_url = f"{sd.url_w_credentials}/{REPODATA_SHARDS_FN}"
 
