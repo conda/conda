@@ -1,0 +1,102 @@
+{
+  "hints": [
+    {
+      "hint_code": "channel_priority_flexible",
+      "locations": [
+        "conda.exceptions.UnsatisfiableError._get_guidance"
+      ],
+      "text": "Strict channel priority is enabled. Try flexible priority:\n      conda config --set channel_priority flexible"
+    },
+    {
+      "hint_code": "check_available_installer",
+      "locations": [
+        "conda.exceptions.InvalidInstaller.__init__"
+      ],
+      "text": "Please ensure you are requesting an available installer."
+    },
+    {
+      "hint_code": "check_channel_config",
+      "locations": [
+        "conda.exceptions.PackagesNotFoundError.__init__"
+      ],
+      "text": "Verify the expected channels are listed:\n      conda config --show channels"
+    },
+    {
+      "hint_code": "check_pinned_packages",
+      "locations": [
+        "conda.exceptions.UnsatisfiableError._get_guidance"
+      ],
+      "text": "Check for pinned packages:\n      conda config --show pinned_packages"
+    },
+    {
+      "hint_code": "check_platform_subdir",
+      "locations": [
+        "conda.exceptions.PackagesNotFoundError.__init__"
+      ],
+      "text": "Confirm the platform (subdir) matches your system:\n      conda info"
+    },
+    {
+      "hint_code": "clear_index_cache",
+      "locations": [
+        "conda.exceptions.PackagesNotFoundError.__init__"
+      ],
+      "text": "Clear the index cache, then retry:\n      conda clean -i"
+    },
+    {
+      "hint_code": "enable_repodata_shards",
+      "locations": [
+        "conda.exceptions.UnavailableInvalidChannel.__init__"
+      ],
+      "text": "Enable shards with `conda config --set repodata_use_shards true` or pass `--repodata-use-shards`"
+    },
+    {
+      "hint_code": "enable_unsatisfiable_hints",
+      "locations": [
+        "conda.exceptions.UnsatisfiableError._get_guidance"
+      ],
+      "text": "Enable unsatisfiable hints for more detail:\n      conda config --set unsatisfiable_hints True"
+    },
+    {
+      "hint_code": "install_conda_version",
+      "locations": [
+        "conda.core.link.UnlinkLinkTransaction._verify_transaction_level"
+      ],
+      "text": "Install a specific conda version first, for example:\n      conda install conda=<version>"
+    },
+    {
+      "hint_code": "pip_conda_mix",
+      "locations": [
+        "conda.core.link.UnlinkLinkTransaction._verify_transaction_level"
+      ],
+      "text": "If you mix pip and conda, reinstall affected packages with conda so conda can track them."
+    },
+    {
+      "hint_code": "review_conflicting_specs",
+      "locations": [
+        "conda.exceptions.UnsatisfiableError._get_guidance"
+      ],
+      "text": "Review the conflicting specifications above and adjust version ranges or package names."
+    },
+    {
+      "hint_code": "update_conda",
+      "locations": [
+        "conda.exceptions.UnsatisfiableError._get_guidance"
+      ],
+      "text": "Update conda and try again:\n      conda update conda"
+    },
+    {
+      "hint_code": "use_non_base_env",
+      "locations": [
+        "conda.core.link.UnlinkLinkTransaction._verify_transaction_level"
+      ],
+      "text": "Create a new environment for your work instead of installing everything in base, for example:\n      conda create -n myenv python=..."
+    },
+    {
+      "hint_code": "use_non_base_env",
+      "locations": [
+        "conda.core.link.UnlinkLinkTransaction._verify_transaction_level"
+      ],
+      "text": "Use a separate environment for other packages instead of changing the base environment where conda runs."
+    }
+  ]
+}
