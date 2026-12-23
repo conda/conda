@@ -1,0 +1,3 @@
+### Bug fixes
+
+* Fix offline runs marking an expired sharded repodata index as up to date, and disabling sharded repodata for 7 days for channels without a cached index. (#17145 via #17142)
