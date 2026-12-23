@@ -620,12 +620,13 @@ class RepodataCache:
                 state.get("mtime_ns") == json_stat.st_mtime_ns
                 and state.get("size") == json_stat.st_size
             ):
-                # clear mod, etag, cache_control to encourage re-download
+                # clear mod, etag, cache_control, age to encourage re-download
                 state.update(
                     {
                         ETAG_KEY: "",
                         LAST_MODIFIED_KEY: "",
                         CACHE_CONTROL_KEY: "",
+                        "refresh_ns": 0,
                         "size": 0,
                     }
                 )
