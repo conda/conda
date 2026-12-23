@@ -1882,13 +1882,11 @@ def test_fetch_shards_index_offline_after_json(old_shards_index, monkeypatch):
     session.get.return_value.status_code = 200
     session.get.return_value._content = shards_index_bytes("new")
 
-    monkeypatch.setenv("CONDA_OFFLINE", "true")
-    reset_context()
+    monkeypatch.setattr(context, "offline", True)
     assert "old" in fetch_shards_index(sd)
     assert not session.get.called
 
-    monkeypatch.setenv("CONDA_OFFLINE", "false")
-    reset_context()
+    monkeypatch.setattr(context, "offline", False)
     assert "new" in fetch_shards_index(sd)
 
 
