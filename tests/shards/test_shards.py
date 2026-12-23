@@ -1904,6 +1904,37 @@ def test_fetch_shards_index_offline_after_json(old_shards_index, monkeypatch):
     assert "new" in fetch_shards_index(sd)
 
 
+@pytest.mark.parametrize("index_cached", (True, False))
+def test_fetch_shards_index_offline_keeps_state(
+    old_shards_index, monkeypatch, index_cached
+):
+    """Nothing is checked offline, so age and format flags must not change."""
+    sd, _ = old_shards_index
+    cache = sd.repo_cache
+    cache.load_state(binary=True)
+    if not index_cached:
+        cache.cache_path_shards.unlink()
+        cache.state.clear_has_format(FORMAT_SHARDS)
+        cache.save("{}")
+    cache.refresh(refresh_ns=1)
+    state = cache.cache_path_state.read_text()
+
+    monkeypatch.setenv("CONDA_OFFLINE", "true")
+    reset_context()
+    assert bool(fetch_shards_index(sd)) is index_cached
+    assert cache.cache_path_state.read_text() == state
+
+
+def test_fetch_shards_index_offline_without_state(old_shards_index, monkeypatch):
+    """Offline mode can use an index whose state file is missing."""
+    sd, _ = old_shards_index
+    sd.repo_cache.cache_path_state.unlink()
+
+    monkeypatch.setenv("CONDA_OFFLINE", "true")
+    reset_context()
+    assert "old" in fetch_shards_index(sd)
+
+
 def test_fetch_channels_skips_classic_for_shards_only_url(
     monkeypatch, tmp_path, mocker
 ):
