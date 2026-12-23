@@ -193,7 +193,7 @@ def test_channels_append(conda_cli: CondaCLIFixture):
         assert stdout == stderr == ""
         assert (
             _read_test_condarc(rc)
-            == CONDARC_CHANNELS + "\n  - mychannel\n" + CONDARC_OTHER
+            == CONDARC_CHANNELS + "  - mychannel\n\n" + CONDARC_OTHER
         )
 
 
@@ -210,7 +210,7 @@ def test_channels_append_duplicate(conda_cli: CondaCLIFixture):
             stderr.strip()
             == "Warning: 'test' already in 'channels' list, moving to the bottom"
         )
-        assert _read_test_condarc(rc) == channels_expected + CONDARC_OTHER
+        assert _read_test_condarc(rc) == channels_expected + "\n" + CONDARC_OTHER
 
 
 def test_channels_remove(conda_cli: CondaCLIFixture):
@@ -222,7 +222,7 @@ def test_channels_remove(conda_cli: CondaCLIFixture):
             *("--remove", "channels", "test"),
         )
         assert stdout == stderr == ""
-        assert _read_test_condarc(rc) == channels_expected + CONDARC_OTHER
+        assert _read_test_condarc(rc) == channels_expected + "\n" + CONDARC_OTHER
 
 
 def test_channels_remove_duplicate(conda_cli: CondaCLIFixture):
