@@ -412,7 +412,12 @@ def replace_long_shebang(mode: FileMode, data: bytes) -> bytes:
         if shebang_match:
             whole_shebang, executable, options = shebang_match.groups()
             prefix, executable_name = executable.decode("utf-8").rsplit("/", 1)
-            if len(whole_shebang) > MAX_SHEBANG_LENGTH or "\\ " in prefix:
+            # the kernel cannot execute interpreter paths containing '#' (macOS)
+            if (
+                len(whole_shebang) > MAX_SHEBANG_LENGTH
+                or "\\ " in prefix
+                or "#" in prefix
+            ):
                 new_shebang = (
                     f"#!/usr/bin/env {executable_name}{options.decode('utf-8')}"
                 )
@@ -464,9 +469,9 @@ def generate_shebang_for_entry_point(
             return shebang
 
     # In principle, the naive shebang will work as long as the path
-    # to the python executable does not contain spaces AND it's not
+    # to the python executable does not contain spaces or '#' AND it's not
     # longer than 127 characters. Otherwise, we must fix it
-    if len(shebang) > MAX_SHEBANG_LENGTH or " " in executable:
+    if len(shebang) > MAX_SHEBANG_LENGTH or " " in executable or "#" in executable:
         if with_usr_bin_env:
             # This approach works well for all cases BUT it requires
             # the executable to be in PATH. In other words, the environment

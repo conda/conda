@@ -636,6 +636,23 @@ def test_noarch_python_package_with_entry_points(
         assert not exe_path.is_file()
 
 
+@pytest.mark.skipif(on_win, reason="shebangs are not used on Windows")
+def test_noarch_python_entry_point_pound_in_prefix(
+    tmp_env: TmpEnvFixture, tmp_path: Path
+):
+    """Entry points must run from a prefix containing '#' (macOS truncates there)."""
+    with tmp_env(
+        f"{TEST_RECIPES_CHANNEL.as_uri()}::small-python-package",
+        PYTHON_SPEC,
+        prefix=tmp_path / "dir#1" / "env",
+    ) as prefix:
+        result = run(
+            [prefix / BIN_DIRECTORY / "spp", "--help"], capture_output=True, text=True
+        )
+        assert result.returncode == 0, result.stderr
+        assert "usage: spp" in result.stdout
+
+
 def test_noarch_python_package_without_entry_points(
     tmp_env: TmpEnvFixture, conda_cli: CondaCLIFixture
 ):
