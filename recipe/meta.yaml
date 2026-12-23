@@ -87,6 +87,10 @@ requirements:
     # minimum version when conda-content-trust plugin is installed
     - conda-content-trust >=0.3.0
     - conda-env >=2.6
+    # older versions use plugin types removed from conda.plugins in 26.9
+    - anaconda-anon-usage >=0.7.6
+    - conda-spawn >=0.2.0
+    - conda-which >0.2.2
 
 test:
   imports:
