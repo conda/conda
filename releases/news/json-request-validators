@@ -1,3 +1,0 @@
-### Bug fixes
-
-* Fix requests for `repodata.json` sending the `ETag` of the sharded repodata index when `repodata_use_zst` is false, which could end in a `FileNotFoundError`. (#TODO)
