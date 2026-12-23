@@ -24,7 +24,6 @@ from conda.gateways.connection.session import get_session
 from conda.gateways.repodata import (
     FORMAT_JSON,
     FORMAT_SHARDS,
-    _add_http_value_to_dict,
     conda_http_errors,
 )
 from conda.models.channel import Channel
@@ -649,7 +648,8 @@ def _repodata_shards(url, cache: RepodataCache) -> bytes:
         ),
         ("Cache-Control", conda.gateways.repodata.CACHE_CONTROL_KEY),
     ):
-        _add_http_value_to_dict(response, header, saved_fields, key)
+        # "" if missing, or a value saved for repodata.json would stay
+        saved_fields[key] = response.headers.get(header, "")
 
     state.update(saved_fields)
 

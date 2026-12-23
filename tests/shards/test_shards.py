@@ -1860,6 +1860,20 @@ def test_fetch_shards_index_ignores_json_state(
     assert session.get.call_count == 1
 
 
+def test_fetch_shards_index_drops_json_cache_control(old_shards_index):
+    """A new index sent without Cache-Control must not keep repodata.json's value."""
+    sd, session = old_shards_index
+    cache = save_newer_json(sd)
+    cache.cache_path_shards.unlink()
+    assert cache.state.cache_control
+    session.get.return_value.status_code = 200
+    session.get.return_value._content = shards_index_bytes("new")
+    del session.get.return_value.headers["Cache-Control"]
+
+    assert "new" in fetch_shards_index(sd)
+    assert cache.load_state(binary=True).cache_control == ""
+
+
 def test_fetch_shards_index_not_modified(old_shards_index):
     """An expired index is revalidated with its own etag and reused on 304."""
     sd, session = old_shards_index
