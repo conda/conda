@@ -137,8 +137,11 @@ def test_fetch_shards_index_mark_unavailable(monkeypatch, tmp_path, error_code):
     fetch_shards_index(subdir_data)
 
     # load json directly due to issues with repo_cache API, also
-    # fetch_shards_index gets a different repo_cache instance:
-    repo_cache.state.update(json.loads(repo_cache.cache_path_state.read_text()))
+    # fetch_shards_index gets a different repo_cache instance. Nothing is saved
+    # if the error does not say whether the channel has shards:
+    assert repo_cache.cache_path_state.exists() is not expect_should_check_shards
+    if not expect_should_check_shards:
+        repo_cache.state.update(json.loads(repo_cache.cache_path_state.read_text()))
     # Always check for shards if json has not been cached:
     assert repo_cache.state.should_check_format(FORMAT_SHARDS) == (
         expect_should_check_shards or not repo_cache.cache_path_json.exists()
@@ -1887,6 +1890,63 @@ def test_fetch_shards_index_not_modified(old_shards_index):
 
     assert "old" in fetch_shards_index(sd)
     assert session.get.call_count == 1
+
+
+@pytest.mark.parametrize("status_code", (404, 500))
+@pytest.mark.parametrize("index_cached", (True, False))
+def test_failed_shards_request_keeps_json_state(
+    old_shards_index, status_code, index_cached
+):
+    """A failed shards request says nothing about repodata.json."""
+    sd, session = old_shards_index
+    cache = save_newer_json(sd)
+    if not index_cached:
+        cache.cache_path_shards.unlink()
+    state = json.loads(cache.cache_path_state.read_text())
+    session.get.return_value.url = sd.url_w_credentials
+    session.get.return_value.status_code = status_code
+
+    fetch_shards_index(sd)
+    assert session.get.called
+
+    new_state = json.loads(cache.cache_path_state.read_text())
+    assert new_state.pop("has_shards")["value"] is (status_code != 404)
+    del state["has_shards"]
+    assert new_state == state
+
+
+def test_failed_shards_request_replaces_broken_state(old_shards_index):
+    """A state file that cannot be parsed does not break a failed request."""
+    sd, session = old_shards_index
+    cache = sd.repo_cache
+    cache.cache_path_state.write_text("{")
+    session.get.return_value.url = sd.url_w_credentials
+    session.get.return_value.status_code = 404
+
+    assert fetch_shards_index(sd) is None
+    assert cache.load_state().has_format(FORMAT_SHARDS)[0] is False
+
+
+@pytest.mark.parametrize("json_cached", (True, False))
+def test_failed_json_request_keeps_shards_state(old_shards_index, mocker, json_cached):
+    """A 404 for repodata.json says nothing about the shards index."""
+    sd, _ = old_shards_index
+    cache = sd.repo_cache
+    if json_cached:
+        cache.cache_path_json.write_text("{}")
+    state = json.loads(cache.cache_path_state.read_text())
+    mocker.patch.object(
+        sd.RepoInterface,
+        "repodata_parsed",
+        side_effect=UnavailableInvalidChannel(sd.channel, 404, response=None),
+    )
+
+    with pytest.raises(UnavailableInvalidChannel):
+        sd.repo_fetch.fetch_latest()
+
+    new_state = json.loads(cache.cache_path_state.read_text())
+    assert new_state.pop("has_json")["value"] is False
+    assert new_state == state
 
 
 def test_fetch_shards_index_offline_after_json(old_shards_index, monkeypatch):
