@@ -229,7 +229,8 @@ _MODULE_BUDGETS: dict[str, _BudgetSpec] = {
             "    def reconfigure(self, *args, **kwargs):\n"
             "        pass\n"
             "with contextlib.redirect_stdout(CapturedStdout()):\n"
-            "    main_sourced('shell.posix', 'hook')"
+            "    main_sourced('shell.posix', 'hook')\n"
+            "assert 'conda.plugins.manager' not in sys.modules"
         ),
         "max_modules": 760,
     },
