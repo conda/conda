@@ -1,0 +1,11 @@
+### Enhancements
+
+* Speed up `conda list` by avoiding repeated field checks when reading installed package metadata. (#13115)
+
+### Bug fixes
+
+### Deprecations
+
+### Docs
+
+### Other
