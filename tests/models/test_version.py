@@ -258,7 +258,10 @@ def test_version_spec_1():
 
 def test_version_spec_2():
     v1 = VersionSpec("( (1.5|((1.6|1.7), 1.8), 1.9 |2.0))|2.1")
-    assert v1.spec == "1.5|1.6|1.7,1.8,1.9|2.0|2.1"
+    # gh-17087: the groups keep the parentheses they need, so the printed spec
+    # reads back as the same spec instead of a looser one.
+    assert v1.spec == "1.5|(1.6|1.7),1.8,1.9|2.0|2.1"
+    assert VersionSpec(v1.spec).spec == v1.spec
     for spec in ["(1.5", "1.5)", "1.5||1.6", "^1.5"]:
         with pytest.raises(InvalidVersionSpec):
             VersionSpec(spec)
@@ -434,3 +437,23 @@ def test_pep_440_arbitrary_equality_operator():
     # We're going to leave the not implemented for now.
     with pytest.raises(InvalidVersionSpec):
         VersionSpec("===3.3.2")
+
+def test_and_group_keeps_or_group_parentheses():
+    # gh-17087: "|" binds looser than ",", so an |-group nested in a ,-group
+    # has to stay parenthesized when the spec is printed.
+    spec = VersionSpec("(>=1.0|<0.5),<2.0")
+    assert spec.spec == "(>=1.0|<0.5),<2.0"
+    assert not spec.match("3.0")
+    assert not VersionSpec(spec.spec).match("3.0")
+
+
+def test_and_group_without_nesting_is_unchanged():
+    assert VersionSpec(">=1.0,<2.0").spec == ">=1.0,<2.0"
+    assert VersionSpec("3.*|1.*").spec == "3.*|1.*"
+
+
+def test_merge_keeps_or_group_parentheses():
+    merged = VersionSpec("3.*|1.*").merge(VersionSpec("<2"))
+    assert merged.spec == "(3.*|1.*),<2"
+    assert merged.match("1.6")
+    assert not merged.match("3.0")
