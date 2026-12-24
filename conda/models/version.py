@@ -517,6 +517,12 @@ class BaseSpec:
         return True
 
 
+def _and_operand(spec):
+    # "," binds tighter than "|", so an "|" group must keep its parentheses
+    # when it is written as one operand of a "," group.
+    return f"({spec.spec})" if spec.match == spec.any_match else spec.spec
+
+
 class VersionSpec(BaseSpec, metaclass=SingleStrArgCachingType):
     _cache_ = {}
 
@@ -532,7 +538,10 @@ class VersionSpec(BaseSpec, metaclass=SingleStrArgCachingType):
             vspec_tree = vspec
             _matcher = self.any_match if vspec_tree[0] == "|" else self.all_match
             tup = tuple(VersionSpec(s) for s in vspec_tree[1:])
-            vspec_str = untreeify((vspec_tree[0],) + tuple(t.spec for t in tup))
+            if vspec_tree[0] == ",":
+                vspec_str = untreeify((",",) + tuple(_and_operand(t) for t in tup))
+            else:
+                vspec_str = untreeify(("|",) + tuple(t.spec for t in tup))
             self.tup = tup
             matcher = _matcher
             is_exact = False
@@ -622,7 +631,9 @@ class VersionSpec(BaseSpec, metaclass=SingleStrArgCachingType):
             )
         if self.raw_value == other.raw_value:
             return self
-        return self.__class__(",".join(sorted((self.raw_value, other.raw_value))))
+        return self.__class__(
+            ",".join(sorted((_and_operand(self), _and_operand(other))))
+        )
 
     def union(self, other):
         if not isinstance(other, self.__class__):
