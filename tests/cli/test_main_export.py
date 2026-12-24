@@ -11,7 +11,7 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from conda.base.context import context
+from conda.base.context import context, reset_context
 from conda.cli.main_export import CondaExportWarning
 from conda.cli.main_export import epilog as export_epilog
 from conda.common.serialize import yaml
@@ -21,6 +21,7 @@ from conda.exceptions import (
     CondaValueError,
     EnvironmentExporterNotDetected,
 )
+from conda.models.match_spec import MatchSpec
 from conda.plugins import hookimpl
 from conda.plugins.types import CondaEnvironmentExporter, EnvironmentFormat
 
@@ -28,6 +29,8 @@ from .. import PYTHON_SPEC
 
 if TYPE_CHECKING:
     from pathlib import Path
+
+    from pytest_mock import MockerFixture
 
     from conda.plugins.manager import CondaPluginManager
     from conda.testing.fixtures import CondaCLIFixture, PipCLIFixture, TmpEnvFixture
@@ -917,6 +920,78 @@ def test_export_multiple_platforms(
     yaml_data = yaml.loads(output.read_text())
     assert yaml_data["name"] == name
     assert yaml_data["multi-platforms"] == platforms
+
+
+def test_export_multiple_platforms_independent_virtual_packages(
+    conda_cli: CondaCLIFixture,
+    plugin_manager_with_exporters: CondaPluginManager,
+    mocker: MockerFixture,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    """Multi-platform export solves each foreign target with its own virtual packages."""
+    from conda.plugins import virtual_packages
+
+    plugin_manager_with_exporters.load_plugins(*virtual_packages.plugins)
+
+    for var in (
+        "CONDA_OVERRIDE_GLIBC",
+        "CONDA_OVERRIDE_LINUX",
+        "CONDA_OVERRIDE_OSX",
+        "CONDA_OVERRIDE_WIN",
+        "CONDA_OVERRIDE_CUDA",
+    ):
+        monkeypatch.delenv(var, raising=False)
+    monkeypatch.setenv("CONDA_SUBDIR", "win-64")
+    reset_context()
+
+    mocker.patch("conda.base.context.Context._native_subdir", return_value="win-64")
+    mocker.patch(
+        "conda.models.environment.Environment.from_history",
+        return_value=[MatchSpec("ruff>=0.7.1")],
+    )
+
+    solved_virtual_pkgs: dict[str, dict[str, str]] = {}
+
+    class RecordingSolver:
+        def __init__(self, **kwargs):
+            self._subdirs = kwargs.get("subdirs")
+
+        def solve_final_state(self):
+            target = self._subdirs[0]
+            solved_virtual_pkgs[target] = {
+                rec.name: rec.version
+                for rec in context.plugin_manager.get_virtual_package_records()
+            }
+            return []
+
+    mocker.patch(
+        "conda.base.context.context.plugin_manager.get_cached_solver_backend",
+        return_value=RecordingSolver,
+    )
+
+    output = tmp_path / "test.yaml"
+    stdout, stderr, code = conda_cli(
+        "export",
+        f"--name={uuid.uuid4().hex}",
+        "--override-platforms",
+        "--platform=osx-arm64",
+        "--platform=linux-aarch64",
+        "--format=test-multi-platform",
+        f"--file={output}",
+    )
+    assert not stderr
+    assert not code
+
+    assert set(solved_virtual_pkgs) == {"osx-arm64", "linux-aarch64"}
+    assert solved_virtual_pkgs["osx-arm64"]["__osx"] == "11.0"
+    assert "__glibc" not in solved_virtual_pkgs["osx-arm64"]
+    assert "__win" not in solved_virtual_pkgs["osx-arm64"]
+
+    assert solved_virtual_pkgs["linux-aarch64"]["__glibc"] == "2.28"
+    assert solved_virtual_pkgs["linux-aarch64"]["__linux"] == "5.10"
+    assert "__osx" not in solved_virtual_pkgs["linux-aarch64"]
+    assert "__win" not in solved_virtual_pkgs["linux-aarch64"]
 
 
 def test_export_single_platform_different_platform(
