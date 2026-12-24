@@ -113,7 +113,6 @@ def main_sourced(shell, *args, **kwargs):
 def main(*args, **kwargs):
     # conda.common.compat contains only stdlib imports
     from ..common.compat import ensure_text_type
-    from ..exception_handler import conda_exception_handler
 
     # cleanup argv
     args = args or sys.argv[1:]  # drop executable/script
@@ -130,5 +129,7 @@ def main(*args, **kwargs):
         main = main_sourced
     else:
         main = main_subshell
+
+    from ..exception_handler import conda_exception_handler
 
     return conda_exception_handler(main, *args, **kwargs)
