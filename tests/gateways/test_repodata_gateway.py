@@ -411,6 +411,29 @@ def test_repodata_fetch_formats(
     assert isinstance(state, RepodataState)
 
 
+@pytest.mark.parametrize("env_var", ("CONDA_OFFLINE", "CONDA_USE_INDEX_CACHE"))
+def test_repodata_fetch_without_state(
+    env_var: str, tmp_path: Path, monkeypatch: MonkeyPatch
+):
+    """Cached repodata.json can be used when its state file is missing."""
+    monkeypatch.setenv(env_var, "true")
+    reset_context()
+
+    fetch = RepodataFetch(
+        tmp_path / "cache",
+        Channel("https://example.com/noarch"),
+        REPODATA_FN,
+        repo_interface_cls=CondaRepoInterface,
+    )
+    fetch.cache_path_json.write_text('{"packages": {}}')
+
+    repodata, state = fetch.fetch_latest_parsed()
+    assert repodata == {"packages": {}}
+    # nothing is known about the file, so the next online run must request it
+    assert not state
+    assert not fetch.cache_path_state.exists()
+
+
 @pytest.mark.parametrize("use_network", [False, True])
 @pytest.mark.parametrize("use_index", ["false", "true"])
 def test_repodata_fetch_cached(
