@@ -12,7 +12,7 @@ Object inheritance:
 from __future__ import annotations
 
 from collections import defaultdict
-from logging import getLogger
+from logging import DEBUG, getLogger
 from typing import TYPE_CHECKING
 
 from ..base.context import context
@@ -226,6 +226,12 @@ class PrefixGraph:
 
     @classmethod
     def _toposort_raise_on_cycles(cls, graph):
+        yield from cls._toposort_until_cycle(graph)
+        if graph:
+            raise CyclicalDependencyError(tuple(graph))
+
+    @classmethod
+    def _toposort_until_cycle(cls, graph):
         if not graph:
             return
 
@@ -265,9 +271,6 @@ class PrefixGraph:
 
             no_parent_nodes.sort(key=sort_key)
 
-        if len(graph) != 0:
-            raise CyclicalDependencyError(tuple(graph))
-
     @classmethod
     def _topo_sort_handle_cycles(cls, graph):
         # remove edges that point directly back to the node
@@ -291,24 +294,13 @@ class PrefixGraph:
             graph.pop(node, None)
         yield from disconnected_nodes
 
-        t = cls._toposort_raise_on_cycles(graph)
-
-        while True:
-            try:
-                value = next(t)
-                yield value
-            except CyclicalDependencyError as e:
-                # TODO: Turn this into a warning, but without being too annoying with
-                #       multiple messages.  See https://github.com/conda/conda/issues/4067
-                log.debug("%r", e)
-
+        while graph:
+            yield from cls._toposort_until_cycle(graph)
+            if graph:
+                # Each cycle diagnostic copies every remaining record.
+                if log.isEnabledFor(DEBUG):
+                    log.debug("%r", CyclicalDependencyError(tuple(graph)))
                 yield cls._toposort_pop_key(graph)
-
-                t = cls._toposort_raise_on_cycles(graph)
-                continue
-
-            except StopIteration:
-                return
 
     @staticmethod
     def _toposort_pop_key(graph):

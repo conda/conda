@@ -842,6 +842,22 @@ def test_prefix_graph_keeps_dependency_levels_separate():
     )
 
 
+@pytest.mark.parametrize(("level", "expected"), [("WARNING", 0), ("DEBUG", 1)])
+def test_cycle_diagnostics_are_only_built_for_debug_logs(
+    caplog, mocker, level, expected
+):
+    records = (
+        record("cycle-a", depends=("cycle-b",)),
+        record("cycle-b", depends=("cycle-a",)),
+    )
+    init = mocker.spy(CyclicalDependencyError, "__init__")
+    with caplog.at_level(level, logger=conda.models.prefix_graph.__name__):
+        graph = PrefixGraph(records)
+
+    assert tuple(rec.name for rec in graph.records) == ("cycle-a", "cycle-b")
+    assert init.call_count == expected
+
+
 def test_prefix_graph_handles_cycle_after_acyclic_nodes():
     records = (
         record("cycle-child", depends=("cycle-a",)),

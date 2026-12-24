@@ -1,0 +1,3 @@
+### Enhancements
+
+* Speed up `conda list` in environments with dependency cycles by skipping unused debug messages during package sorting. (#13115)
