@@ -46,6 +46,7 @@ from ..exceptions import (
 from . import (
     environment_exporters,
     environment_specifiers,
+    envs_list_fields,
     package_extractors,
     post_solves,
     prefix_data_loaders,
@@ -56,6 +57,7 @@ from . import (
 )
 from .config import PluginConfig
 from .hookspec import CondaSpecs
+from .reporter_backends import formatters
 from .subcommands.doctor import health_checks
 from .types import CondaErrorHint, CondaExceptionEvent
 
@@ -79,7 +81,10 @@ if TYPE_CHECKING:
         CondaAuthHandler,
         CondaEnvironmentExporter,
         CondaEnvironmentSpecifier,
+        CondaEnvsListField,
         CondaExceptionObserver,
+        CondaFormatter,
+        CondaFormatterCallable,
         CondaHealthCheck,
         CondaPackageExtractor,
         CondaPlugin,
@@ -188,6 +193,9 @@ class CondaPluginManager(pluggy.PluginManager):
     get_cached_request_headers: Callable[[str, str], dict[str, str]]
     """Cached version of the :meth:`~conda.plugins.manager.CondaPluginManager.get_request_headers` method."""
 
+    get_cached_formatters: Callable[[], dict[str, CondaFormatterCallable]]
+    """Cached version of the :meth:`~conda.plugins.manager.CondaPluginManager.get_formatters` method."""
+
     def __init__(self, *args, **kwargs):
         super().__init__(APP_NAME, *args, **kwargs)
         self.plugin_aliases: dict[str, set[str]] = {}
@@ -197,6 +205,7 @@ class CondaPluginManager(pluggy.PluginManager):
         self.get_cached_solver_backend = functools.cache(self.get_solver_backend)
         self.get_cached_session_headers = functools.cache(self.get_session_headers)
         self.get_cached_request_headers = functools.cache(self.get_request_headers)
+        self.get_cached_formatters = functools.cache(self.get_formatters)
 
     def get_canonical_name(self, plugin: object) -> str:
         def module_name(module, fallback: str | None = None) -> str:
@@ -506,6 +515,14 @@ class CondaPluginManager(pluggy.PluginManager):
     def get_hook_results(
         self, name: Literal["health_checks"]
     ) -> list[CondaHealthCheck]: ...
+
+    @overload
+    def get_hook_results(self, name: Literal["formatters"]) -> list[CondaFormatter]: ...
+
+    @overload
+    def get_hook_results(
+        self, name: Literal["envs_list_fields"]
+    ) -> list[CondaEnvsListField]: ...
 
     @overload
     def get_hook_results(self, name: Literal["pre_solves"]) -> list[CondaPreSolve]: ...
@@ -903,6 +920,35 @@ class CondaPluginManager(pluggy.PluginManager):
     def get_health_checks(self) -> dict[str, CondaHealthCheck]:
         """Return a mapping of health check name to health check."""
         return {check.name: check for check in self.get_hook_results("health_checks")}
+
+    def get_formatters(self) -> dict[str, CondaFormatterCallable]:
+        """
+        Return a mapping of formatter name to formatter callable.
+
+        Please use the cached version of this method called
+        :meth:`get_cached_formatters` for high-throughput code paths
+        which is set up as a instance-specific LRU cache.
+        """
+        return {f.name: f.formatter for f in self.get_hook_results("formatters")}
+
+    def get_envs_list_fields(
+        self,
+        requested: Iterable[str] | bool = True,
+    ) -> dict[str, CondaEnvsListField]:
+        """
+        Return a mapping of requested envs list field name to field.
+
+        ``requested`` is ``True`` for every registered field, an iterable of
+        field names for just those fields, or falsy for no fields at all —
+        nothing is implicitly included.
+        """
+        fields = self.get_hook_results("envs_list_fields")
+        if requested is True:
+            return {field.name: field for field in fields}
+        if not requested:
+            return {}
+        names = set(requested)
+        return {field.name: field for field in fields if field.name in names}
 
     def get_reporter_backends(self) -> tuple[CondaReporterBackend, ...]:
         return tuple(self.get_hook_results("reporter_backends"))
@@ -1587,6 +1633,8 @@ def get_plugin_manager() -> CondaPluginManager:
         *virtual_packages.plugins,
         *subcommands.plugins,
         *health_checks.plugins,
+        *formatters.plugins,
+        *envs_list_fields.plugins,
         *post_solves.plugins,
         *reporter_backends.plugins,
         *package_extractors.plugins,

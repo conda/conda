@@ -202,6 +202,57 @@ class ConsoleReporterRenderer(ReporterRendererBase):
         # leading and trailing newlines
         return "\n" + "\n".join(table_parts) + "\n\n"
 
+    def structured_data(self, data) -> str:
+        """Generic tabular renderer driven entirely by the event's payload/fields/formats.
+
+        No field names are special-cased here: active/frozen/size/prefix are
+        all rendered through :func:`~.formatters.format_value` using whatever
+        spec ``data.formats`` provides.  The caller (e.g.
+        :meth:`~conda.cli.main_info.InfoRenderer._envs_component`) is
+        responsible for supplying a preceding
+        :class:`~conda.plugins.reporter_backends.events.TextEvent` for any
+        header lines.
+
+        Layout:
+        - Each column is padded to the maximum cell width in that column
+          (minimum width 1).  The first column has a minimum width of 20.
+        - The last column is never padded (left-aligned, raw value).
+        - Columns are space-joined.
+        - Output is ``"\\n" + rows + "\\n\\n"`` when rows are present, else
+          ``"\\n\\n"``.
+        """
+        from .formatters import format_value
+
+        # Build cell values for all rows
+        rows_cells: list[list[str]] = []
+        for key, row in data.payload.items():
+            cells = []
+            for field_name in data.fields:
+                value = key if field_name == "key" else row.get(field_name)
+                cells.append(format_value(value, data.formats.get(field_name)))
+            rows_cells.append(cells)
+
+        row_lines: list[str] = []
+
+        if rows_cells:
+            n_cols = len(data.fields)
+            col_widths = []
+            for c in range(n_cols):
+                min_w = 20 if c == 0 else 1
+                w = max(min_w, max(len(cells[c]) for cells in rows_cells))
+                col_widths.append(w)
+
+            for cells in rows_cells:
+                padded = []
+                for c, cell in enumerate(cells):
+                    if c < n_cols - 1:
+                        padded.append(cell.ljust(col_widths[c]))
+                    else:
+                        padded.append(cell)
+                row_lines.append(" ".join(padded))
+
+        return ("\n" + "\n".join(row_lines) if row_lines else "") + "\n\n"
+
     @staticmethod
     def envs_list(prefixes: Iterable[PathType | PrefixData], **kwargs) -> str:
         show_size = kwargs.get("show_size", False)
