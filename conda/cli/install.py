@@ -517,7 +517,11 @@ def install(args, parser, command="install"):
         PrefixData(prefix).set_environment_env_vars(env.variables)
 
     if defer_json:
-        common.stdout_json_success(prefix=prefix, actions=conda_actions)
+        common.stdout_json_success(
+            prefix=prefix,
+            actions=conda_actions,
+            **unlink_link_transaction.json_success_kwargs(),
+        )
 
 
 def install_clone(args, parser):
@@ -660,7 +664,8 @@ def handle_txn(
                 if defer_json_success:
                     return {}
                 common.stdout_json_success(
-                    message="All requested packages already installed."
+                    message="All requested packages already installed.",
+                    **unlink_link_transaction.json_success_kwargs(),
                 )
             else:
                 print("\n# All requested packages already installed.\n")
@@ -698,4 +703,8 @@ def handle_txn(
         actions = unlink_link_transaction._make_legacy_action_groups()[0]
         if defer_json_success:
             return actions
-        common.stdout_json_success(prefix=prefix, actions=actions)
+        common.stdout_json_success(
+            prefix=prefix,
+            actions=actions,
+            **unlink_link_transaction.json_success_kwargs(),
+        )
