@@ -23,7 +23,7 @@ jobs:
     runs-on: ubuntu-slim
     steps:
       - name: Prepare Authors
-        uses: conda/actions/prepare-authors@a1d166f400edfdab4760d354644be1d36bf74f43 # v26.12.2
+        uses: conda/actions/prepare-authors@7b7522653ba4562a1b87a8613c9bcc902ccf27c6 # v26.12.4
         with:
           token: ${{ secrets.RELEASE_TOKEN }} # zizmor: ignore[secrets-outside-env] Release automation token; environment policy unchanged.
           since: tag
