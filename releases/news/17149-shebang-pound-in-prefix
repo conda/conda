@@ -1,0 +1,19 @@
+### Enhancements
+
+* <news item>
+
+### Bug fixes
+
+* Rewrite shebangs when the prefix contains `#`, which the macOS kernel treats as the end of the shebang line. (#17149 via #17150)
+
+### Deprecations
+
+* <news item>
+
+### Docs
+
+* <news item>
+
+### Other
+
+* <news item>
