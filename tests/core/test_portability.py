@@ -125,6 +125,25 @@ def test_replace_long_shebang_spaces_in_prefix():
     assert new_expected_data == new_data
 
 
+def test_replace_normal_shebang_pound_in_prefix():
+    shebang = b"#!/she#bang/python --and --flags -x"
+    data = b"\n".join((shebang, CONTENT, CONTENT, CONTENT))
+    new_data = replace_long_shebang(FileMode.text, data)
+    new_shebang = b"#!/usr/bin/env python --and --flags -x"
+    assert new_data == b"\n".join((new_shebang, CONTENT, CONTENT, CONTENT))
+
+
+@pytest.mark.parametrize("with_usr_bin_env", (True, False))
+def test_generate_shebang_pound_in_executable(tmp_path, with_usr_bin_env):
+    executable = str(tmp_path / "pre#fix" / "bin" / "python")
+    shebang = generate_shebang_for_entry_point(executable, with_usr_bin_env)
+    if with_usr_bin_env:
+        assert shebang == "#!/usr/bin/env python\n"
+    else:
+        assert shebang.startswith("#!/bin/sh\n")
+        assert f'"{executable}"' in shebang
+
+
 # conda-build and rattler-build use different host prefix naming conventions.
 @pytest.mark.parametrize(
     "prefix_name",

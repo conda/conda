@@ -105,7 +105,7 @@ Stub for private-channel token search tests
 Stub conda dependency for root-prefix removal protection tests
 
 ## [22] python
-Stub python with custom python_site_packages_path
+Stub python with custom python_site_packages_path and a fake interpreter
 
 ## [23] run_constrained
 Package with run_constrained: dependency>=2.0
