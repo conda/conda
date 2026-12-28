@@ -1,4 +1,4 @@
-# empty python package with python_site_packages_path defined
+# stub python package with python_site_packages_path defined
 package:
   name: python
   version: 3.99.99
@@ -6,6 +6,13 @@ package:
 build:
   noarch: generic
   python_site_packages_path: "lib/python3.99t/site-packages"
+  script:
+    # fake interpreter; prints usage like an argparse-based entry point would
+    - |
+      mkdir -p ${PREFIX}/bin
+      echo '#!/bin/sh' > ${PREFIX}/bin/python3.99
+      echo 'echo "usage: $(basename "$1")"' >> ${PREFIX}/bin/python3.99
+      chmod +x ${PREFIX}/bin/python3.99
 
 about:
-  summary: Stub python with custom python_site_packages_path
+  summary: Stub python with custom python_site_packages_path and a fake interpreter

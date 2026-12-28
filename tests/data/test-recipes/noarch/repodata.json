@@ -364,14 +364,14 @@
       "build": "0",
       "build_number": 0,
       "depends": [],
-      "md5": "c21c61494fef1028c0cfcb8a687db392",
+      "md5": "ef8e0f64bcf934ba614325971aa6b6c7",
       "name": "python",
       "noarch": "generic",
       "python_site_packages_path": "lib/python3.99t/site-packages",
-      "sha256": "17c37feb42d345221cc0c1ed4ebaeabff72a48e3d90722e921ad5354906f1f2a",
-      "size": 3854,
+      "sha256": "1d49070bb3052b33554a2f6729287463c76194aedf1cf9488a224505a5f557bd",
+      "size": 4230,
       "subdir": "noarch",
-      "timestamp": 1785276685262,
+      "timestamp": 1798478148146,
       "version": "3.99.99"
     },
     "run_constrained-1.0-0.conda": {
