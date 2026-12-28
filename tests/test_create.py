@@ -638,7 +638,9 @@ def test_noarch_python_package_with_entry_points(
 
 @pytest.mark.skipif(on_win, reason="shebangs are not used on Windows")
 def test_noarch_python_entry_point_pound_in_prefix(
-    test_recipes_channel: Path, tmp_env: TmpEnvFixture, tmp_path: Path
+    test_recipes_channel: Path,
+    tmp_env: TmpEnvFixture,
+    tmp_path: Path,
 ):
     """Entry points must run from a prefix containing '#' (macOS truncates there)."""
     with tmp_env(
@@ -647,7 +649,9 @@ def test_noarch_python_entry_point_pound_in_prefix(
         prefix=tmp_path / "dir#1" / "env",
     ) as prefix:
         result = run(
-            [prefix / BIN_DIRECTORY / "spp", "--help"], capture_output=True, text=True
+            [prefix / BIN_DIRECTORY / "spp", "--help"],
+            capture_output=True,
+            text=True,
         )
         assert result.returncode == 0, result.stderr
         assert "usage: spp" in result.stdout
