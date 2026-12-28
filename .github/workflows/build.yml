@@ -166,7 +166,7 @@ jobs:
           Path(environ["GITHUB_ENV"]).write_text("\n".join(f"{name}={value}" for name, value in envs.items()))
 
       - name: Create & Upload
-        uses: conda/actions/canary-release@a1d166f400edfdab4760d354644be1d36bf74f43 # v26.12.2
+        uses: conda/actions/canary-release@7b7522653ba4562a1b87a8613c9bcc902ccf27c6 # v26.12.4
         env:
           _CONDA_BUILD_ISOLATED_ACTIVATION: 1
         with:
