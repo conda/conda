@@ -412,7 +412,9 @@ def replace_long_shebang(mode: FileMode, data: bytes) -> bytes:
         if shebang_match:
             whole_shebang, executable, options = shebang_match.groups()
             prefix, executable_name = executable.decode("utf-8").rsplit("/", 1)
-            # the kernel cannot execute interpreter paths containing '#' (macOS)
+            # the macOS kernel ends the shebang line at '#' or newline:
+            # https://github.com/apple-oss-distributions/xnu/blob/f6217f891ac0bb64f3d375211650a4c1ff8ca1ea/bsd/kern/kern_exec.c#L584-L591
+            # https://github.com/apple-oss-distributions/xnu/blob/f6217f891ac0bb64f3d375211650a4c1ff8ca1ea/bsd/kern/kern_exec.c#L345
             if (
                 len(whole_shebang) > MAX_SHEBANG_LENGTH
                 or "\\ " in prefix
@@ -471,6 +473,7 @@ def generate_shebang_for_entry_point(
     # In principle, the naive shebang will work as long as the path
     # to the python executable does not contain spaces or '#' AND it's not
     # longer than 127 characters. Otherwise, we must fix it
+    # '#' ends the shebang line on macOS (see replace_long_shebang)
     if len(shebang) > MAX_SHEBANG_LENGTH or " " in executable or "#" in executable:
         if with_usr_bin_env:
             # This approach works well for all cases BUT it requires
