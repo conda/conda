@@ -1197,6 +1197,13 @@ class CondaPluginManager(pluggy.PluginManager):
         ]
 
         if len(found) > 1:
+            # Versions of a format can share a filename, so check the contents
+            found = (
+                self._detect_content_env_spec(source, {h.name: h for h in found})
+                or found
+            )
+
+        if len(found) > 1:
             raise AmbiguousEnvironmentSpecPlugin(
                 msg=f"File '{source}' matches the default filename pattern for multiple formats.",
                 plugins=found,

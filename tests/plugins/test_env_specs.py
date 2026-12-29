@@ -174,6 +174,25 @@ class XMLSpecPlugin2:
         )
 
 
+class OtherVersionXmlEnvSpec(XmlEnvSpec):
+    def can_handle(self):
+        raise ValueError("Unsupported version")
+
+
+class OtherVersionXMLSpecPlugin:
+    """
+    XML environment spec parser that shares its filename but rejects the contents
+    """
+
+    @plugins.hookimpl
+    def conda_environment_specifiers(self):
+        yield CondaEnvironmentSpecifier(
+            name="xml-spec-other-version",
+            environment_spec=OtherVersionXmlEnvSpec,
+            default_filenames=("environment.xml",),
+        )
+
+
 class RandomSpecNoAutoDetect(RandomSpec):
     detection_supported = False
 
@@ -353,12 +372,15 @@ def test_raise_error_for_multiple_registered_installers(
     assert "rand-spec-2" in str(error.value)
 
 
+@pytest.mark.parametrize("env_fixture", ["xml_env", "xml_env_invalid"])
 def test_raise_error_for_overlapping_default_filename(
-    plugin_manager_with_xml_spec_2, xml_env
+    plugin_manager_with_xml_spec_2, env_fixture, request
 ):
     """
     Ensure that we raise an error when default filenames overlap(``*.xml``)
+    and all or none of the plugins can handle the file
     """
+    xml_env = request.getfixturevalue(env_fixture)
     with pytest.raises(
         AmbiguousEnvironmentSpecPlugin,
         match=r"File '(.+)environment.xml' matches the default filename pattern for multiple formats.",
@@ -369,6 +391,19 @@ def test_raise_error_for_overlapping_default_filename(
     assert "Matched formats:" in str(error.value)
     assert "xml-spec" in str(error.value)
     assert "xml-spec-2" in str(error.value)
+
+
+def test_overlapping_default_filename_uses_contents(
+    plugin_manager_with_xml_spec, xml_env
+):
+    """
+    Ensure that the contents decide when only one plugin can handle a shared filename
+    """
+    plugin_manager_with_xml_spec.load_plugins(OtherVersionXMLSpecPlugin())
+
+    specifier = plugin_manager_with_xml_spec.detect_environment_specifier(str(xml_env))
+
+    assert specifier.name == "xml-spec"
 
 
 def test_raises_an_error_if_no_plugins_found(dummy_random_spec_plugin_no_autodetect):

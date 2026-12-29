@@ -1,0 +1,11 @@
+### Enhancements
+
+### Bug fixes
+
+* Fix environment file detection when multiple plugins share a default filename but only one can handle the file. (#17165)
+
+### Deprecations
+
+### Docs
+
+### Other
