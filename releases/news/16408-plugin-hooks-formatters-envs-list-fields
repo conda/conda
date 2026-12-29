@@ -1,4 +1,4 @@
 ### Enhancements
 
 * Add `conda_formatters` plugin hook for registering named value formatters. (#16408)
-* Add `conda_envs_list_fields` plugin hook for registering extra environment list fields, and a built-in opt-in `size` field. (#16408)
+* Add `conda_envs_list_fields` plugin hook for registering extra environment list fields, and a built-in opt-in `size` field. (#16408 via #17167)
