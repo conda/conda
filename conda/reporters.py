@@ -20,9 +20,50 @@ from .exceptions import CondaSystemExit, DryRunExit
 if TYPE_CHECKING:
     from collections.abc import Callable
 
-    from .plugins.types import ProgressBarBase, SpinnerBase
+    from .plugins.reporter_backends.events import Event
+    from .plugins.types import ProgressBarBase, ReporterRendererBase, SpinnerBase
 
 logger = logging.getLogger(__name__)
+
+
+class CondaReporter:
+    """
+    Thin wrapper around a renderer that dispatches structured events.
+
+    ``send`` forwards the event to ``renderer.handle``; renderers that do
+    not override ``handle`` receive a no-op from :class:`ReporterRendererBase`.
+    """
+
+    def __init__(self, renderer: ReporterRendererBase) -> None:
+        self._renderer = renderer
+
+    def send(self, event: Event) -> None:
+        """Forward *event* to the renderer's ``handle`` method."""
+        self._renderer.handle(event)
+
+
+_reporter: CondaReporter | None = None
+
+
+def get_reporter() -> CondaReporter:
+    """
+    Return the process-level :class:`CondaReporter`, building it on first call.
+
+    The reporter is cached for the lifetime of the process (or until
+    :func:`reset_reporter` is called).
+    """
+    global _reporter
+    if _reporter is None:
+        backend = context.plugin_manager.get_reporter_backend(context.console)
+        renderer = backend.renderer()
+        _reporter = CondaReporter(renderer)
+    return _reporter
+
+
+def reset_reporter() -> None:
+    """Clear the cached :class:`CondaReporter` so it is rebuilt on next use."""
+    global _reporter
+    _reporter = None
 
 
 @cache

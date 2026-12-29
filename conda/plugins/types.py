@@ -40,11 +40,14 @@ if TYPE_CHECKING:
     from ..models.environment import Environment
     from ..models.match_spec import MatchSpec
     from ..models.records import PrefixRecord
+    from .reporter_backends.events import Event
 
     CondaPrefixDataLoaderCallable: TypeAlias = Callable[
         [PathType, dict[str, PrefixRecord]],
         dict[str, PrefixRecord],
     ]
+
+    CondaFormatterCallable: TypeAlias = Callable[..., str]
 
     PackageExtract: TypeAlias = Callable[
         [PathType, PathType],  # (source_path, destination_directory)
@@ -406,6 +409,73 @@ class CondaHealthCheck(CondaPlugin):
 
 
 @dataclass
+class CondaFormatter(CondaPlugin):
+    """
+    Return type to use when defining a conda formatter plugin hook.
+
+    Formatters convert a raw value to a human-readable string for display.
+    They are collected via the ``conda_formatters`` hook and looked up by name
+    when rendering structured output.
+
+    Example:
+
+        @plugins.hookimpl
+        def conda_formatters():
+            yield plugins.types.CondaFormatter(
+                name="upper",
+                formatter=lambda v: str(v).upper(),
+            )
+
+    For details on how this is used, see
+    :meth:`~conda.plugins.hookspec.CondaSpecs.conda_formatters`.
+
+    Args:
+        name: Formatter name (e.g., ``"human_bytes"``).  Used as the lookup key.
+        formatter: Callable ``(value: object, *args) -> str`` that renders the
+            value.  Simple formatters take only *value*; formatters that accept
+            extra parameters (e.g. ``mapping``) receive additional positional
+            arguments from the format spec tuple.
+    """
+
+    name: str
+    formatter: CondaFormatterCallable
+
+
+@dataclass
+class CondaEnvsListField(CondaPlugin):
+    """
+    Return type to use when defining a conda envs list field plugin hook.
+
+    Envs list fields extend the rows emitted by ``conda info --envs`` with
+    additional columns.  Each field's :attr:`action` is called once per
+    environment row and its return value is stored under :attr:`name`.
+
+    Example:
+
+        from conda import plugins
+
+
+        @plugins.hookimpl
+        def conda_envs_list_fields():
+            yield plugins.types.CondaEnvsListField(
+                name="sigstore",
+                action=lambda prefix, row: "ok",
+            )
+
+    For details on how this is used, see
+    :meth:`~conda.plugins.hookspec.CondaSpecs.conda_envs_list_fields`.
+
+    Args:
+        name: Field name (e.g., ``"sigstore"``).  Used as the column key.
+        action: Callable ``(prefix: str, row: dict) -> Any`` that computes
+            the field value for a single environment row.
+    """
+
+    name: str
+    action: Callable[[str, dict], Any]
+
+
+@dataclass
 class CondaPreSolve(CondaPlugin):
     """
     Return type to use when defining a conda pre-solve plugin hook.
@@ -554,6 +624,49 @@ class ReporterRendererBase(ABC):
         """
         Allows for defining an implementation of a "yes/no" confirmation function
         """
+
+    def structured_data(self, data: Event) -> str:
+        """
+        Render a :class:`~conda.plugins.reporter_backends.events.StructuredDataEvent`
+        to a string.
+
+        The default implementation falls back to :meth:`envs_list` with the
+        mapping keys (e.g. prefix paths) so that existing third-party backends
+        that only implement ``envs_list`` keep printing the environment list.
+        Override in a subclass for full structured-data rendering.
+        """
+        return self.envs_list(list(data.payload))  # type: ignore[attr-defined]
+
+    def text(self, data: Event) -> str:
+        """
+        Render a :class:`~conda.plugins.reporter_backends.events.TextEvent`
+        to a string.
+
+        The default implementation returns the event's ``text`` attribute
+        verbatim.  Override in a subclass for custom text rendering.
+        """
+        return data.text  # type: ignore[attr-defined]
+
+    def handle(self, event: Event) -> None:
+        """
+        Handle a structured reporter event.
+
+        Dispatches a
+        :class:`~conda.plugins.reporter_backends.events.StructuredDataEvent`
+        to :meth:`structured_data` and a
+        :class:`~conda.plugins.reporter_backends.events.TextEvent` to
+        :meth:`text`, writing the result to stdout.  Other event types are
+        ignored.  Subclasses that need custom rendering should override
+        :meth:`structured_data` or :meth:`text` rather than ``handle``.
+        """
+        import sys
+
+        from .reporter_backends.events import StructuredDataEvent, TextEvent
+
+        if isinstance(event, StructuredDataEvent):
+            sys.stdout.write(self.structured_data(event))
+        elif isinstance(event, TextEvent):
+            sys.stdout.write(self.text(event))
 
 
 @dataclass
