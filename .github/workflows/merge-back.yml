@@ -16,6 +16,7 @@ permissions:
 
 jobs:
   merge-back:
+    name: Merge back
     if: '!github.event.repository.fork'
     runs-on: ubuntu-slim
     env:
@@ -39,7 +40,7 @@ jobs:
         # reset (rather than fast-forward) in case the connector branch still
         # exists from an earlier patch release on the same release branch
         env:
-          GH_TOKEN: ${{ secrets.RELEASE_TOKEN }}
+          GH_TOKEN: ${{ secrets.RELEASE_TOKEN }} # zizmor: ignore[secrets-outside-env] Release automation token; environment policy unchanged.
           RELEASE_BRANCH: ${{ steps.branches.outputs.release }}
           CONNECTOR_BRANCH: ${{ steps.branches.outputs.connector }}
         run: |
@@ -74,7 +75,7 @@ jobs:
 
       - name: Open pull request
         env:
-          GH_TOKEN: ${{ secrets.RELEASE_TOKEN }}
+          GH_TOKEN: ${{ secrets.RELEASE_TOKEN }} # zizmor: ignore[secrets-outside-env] Release automation token; environment policy unchanged.
           RELEASE_BRANCH: ${{ steps.branches.outputs.release }}
           CONNECTOR_BRANCH: ${{ steps.branches.outputs.connector }}
         run: |
