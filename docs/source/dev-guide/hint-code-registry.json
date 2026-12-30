@@ -85,6 +85,13 @@
       "text": "Update conda and try again:\n      conda update conda"
     },
     {
+      "hint_code": "use_install_for_version",
+      "locations": [
+        "conda.exceptions.CondaUpdatePackageError.__init__"
+      ],
+      "text": "Install a specific version, for example:\n      conda install numpy=2.0"
+    },
+    {
       "hint_code": "use_non_base_env",
       "locations": [
         "conda.core.link.UnlinkLinkTransaction._verify_transaction_level"

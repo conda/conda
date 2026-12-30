@@ -6,7 +6,7 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from conda.exceptions import CondaUpdatePackageError
+from conda.exceptions import CondaUpdatePackageError, print_conda_exception
 from conda.testing.integration import package_is_installed
 
 if TYPE_CHECKING:
@@ -41,11 +41,22 @@ def test_dont_update_explicit_packages(
 
 
 def test_dont_update_packages_with_version_constraints(
+    capsys: pytest.CaptureFixture[str],
     conda_cli: CondaCLIFixture,
     test_recipes_channel: Path,
 ):
     with pytest.raises(
         CondaUpdatePackageError,
         match=r"`conda update` only supports name-only spec",
-    ):
+    ) as exc:
         conda_cli("update", "versioned=1.0")
+
+    payload = exc.value.dump_map()
+    assert "versioned=1.0" in payload["message"]
+    assert "conda install" not in payload["message"]
+    assert payload["guidance"]["hint_codes"] == ("use_install_for_version",)
+
+    print_conda_exception(exc.value)
+    stderr = capsys.readouterr().err
+    assert "`conda update` requires package names only." in stderr
+    assert "\n      conda install numpy=2.0" in stderr
