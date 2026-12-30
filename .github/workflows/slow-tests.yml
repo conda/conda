@@ -76,6 +76,7 @@ env:
 
 jobs:
   review:
+    name: Review slow tests
     if: '!github.event.repository.fork'
     runs-on: ubuntu-slim
     steps:

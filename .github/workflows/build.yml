@@ -133,9 +133,10 @@ jobs:
           from os import environ
           from subprocess import check_output
 
-          # unless otherwise specified, commits are uploaded to the dev label
-          # e.g., `main` branch commits
-          envs = {"ANACONDA_ORG_LABEL": "dev"}
+          # unless otherwise specified, commits are uploaded without a label,
+          # i.e., to the default `main` label, e.g., `main` branch commits
+          # (installable as `conda install conda-canary::<package>`)
+          envs = {}
 
           if "${{ github.event_name }}" == "pull_request":
               # e.g., conda/conda/pr/123 -> conda-conda-pr-123
@@ -159,12 +160,13 @@ jobs:
                   envs["VERSION_OVERRIDE"] = f"{prefix}0"
 
           # workaround for anaconda.org's 404 error when trying to install from a slash label
-          envs["ANACONDA_ORG_LABEL"] = envs["ANACONDA_ORG_LABEL"].replace("/", "-")
+          if "ANACONDA_ORG_LABEL" in envs:
+              envs["ANACONDA_ORG_LABEL"] = envs["ANACONDA_ORG_LABEL"].replace("/", "-")
 
           Path(environ["GITHUB_ENV"]).write_text("\n".join(f"{name}={value}" for name, value in envs.items()))
 
       - name: Create & Upload
-        uses: conda/actions/canary-release@a1d166f400edfdab4760d354644be1d36bf74f43 # v26.12.2
+        uses: conda/actions/canary-release@7b7522653ba4562a1b87a8613c9bcc902ccf27c6 # v26.12.4
         env:
           _CONDA_BUILD_ISOLATED_ACTIVATION: 1
         with:
