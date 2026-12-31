@@ -269,6 +269,15 @@ class CondaSessionType(type):
         return session
 
 
+def _disable_revocation_checks(obj: Session | BaseAdapter) -> None:
+    """Disable niquests' OCSP/CRL revocation checks, matching requests' behavior.
+
+    No-op when running on requests, which never checks revocation.
+    """
+    if hasattr(obj, "_revocation_configuration"):
+        obj._revocation_configuration = None
+
+
 class CondaSession(Session, metaclass=CondaSessionType):
     def __init__(
         self,
@@ -279,6 +288,7 @@ class CondaSession(Session, metaclass=CondaSessionType):
             auth: Optionally provide ``requests.AuthBase`` compliant objects
         """
         super().__init__()
+        _disable_revocation_checks(self)
 
         self.auth = auth or CondaHttpAuth()
 
@@ -318,6 +328,7 @@ class CondaSession(Session, metaclass=CondaSessionType):
                 respect_retry_after_header=False,
             )
             http_adapter = HTTPAdapter(max_retries=retry, ssl_context=ssl_context)
+            _disable_revocation_checks(http_adapter)
             self.mount("http://", http_adapter)
             self.mount("https://", http_adapter)
             self.mount("ftp://", FTPAdapter())
