@@ -14,8 +14,23 @@ modifying, and writing conda configuration files (`.condarc`). It handles:
 - Configuration file validation
 - Type checking and conversion
 - Parameter existence checking
+- File writes with conflict detection
 - Automatic writes on successful exit from a context manager
 - Support for sequence, map, and primitive parameters
+
+## File writes
+
+`ConfigurationFile` handles YAML serialization, text encoding, and no-op
+detection. It delegates byte persistence to the
+{doc}`file-writing API </dev-guide/file-writes>` and reports filesystem and
+conflict errors as `CondaError`.
+
+Changed contents normally use atomic replacement. On POSIX, an existing writable
+file in a read-only directory can instead be updated in place. This fallback is
+non-atomic and attempts to restore the original contents after a caught write
+error. Restoration can fail, and cannot recover from process termination or a
+system crash. Successful context-manager exit calls `write()` with these same
+guarantees.
 
 ## Concurrent edits
 
@@ -26,20 +41,17 @@ reapply the intended changes before retrying. A failed conflict check leaves the
 competing file intact. Writing to another path starts tracking that destination
 when `write()` begins. Supplying `content=` without reading does the same.
 
-Conda normally locks a persistent `<target>.lock` file next to the resolved
-target. It holds the lock through the final conflict check and atomic
-replacement. Cooperating editors need write access to the lock file and must
-leave it in place between writes. A separate lock serializes writes within the
-same process. Configuration locking stays enabled even when `no_lock` is set
-for the index cache. An unchanged write does not require a lock file or a
-writable directory.
+Writers using this API coordinate through a persistent `<target>.lock` file next
+to the resolved target. The lock covers the final conflict check and replacement.
+It also serializes writers in the same process. Do not remove the lock file while
+writers may exist. The `no_lock` setting affects the index cache and does not
+disable configuration locking.
+An unchanged write does not create a lock file or require a writable directory.
 
 On POSIX, conda also locks the existing configuration file before changing it.
 If permissions prevent opening the sibling lock file, conda can proceed with
-the configuration file locked. If directory permissions prevent creating a
-temporary file, conda writes in place while holding that lock. It tries to
-restore the original contents if the write fails. An interruption can leave
-the file partially written.
+the configuration file locked. In-place writes also happen while holding that
+lock.
 
 The containing directory and its parent directories must be controlled by trusted
 users. conda checks observed changes to the destination, lock file, and staged
@@ -472,4 +484,5 @@ threads, consider using locks or creating separate instances for each thread.
 
 - {ref}`deep_dive_context` - Understanding the conda context object
 - {doc}`/configuration` - User-facing configuration documentation
+- {doc}`/dev-guide/file-writes` - File snapshots and byte writes
 - {doc}`/dev-guide/api/conda/cli/index` - CLI API documentation
