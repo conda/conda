@@ -1034,6 +1034,10 @@ class RepodataFetch:
         try:
             raw_repodata_str = cache.load()
             return raw_repodata_str, cache.state
+        except FileNotFoundError:
+            # repodata.json is usable without its state file, which other tools
+            # may not write. The empty state counts as stale once online.
+            return cache.cache_path_json.read_text(), cache.state
         except ValueError as e:
             # OSError (locked) may happen here
             # ValueError: Expecting object: line 11750 column 6 (char 303397)

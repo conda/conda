@@ -1,0 +1,3 @@
+### Bug fixes
+
+* Fix `FileNotFoundError` with `--offline` or `--use-index-cache` when a cached `repodata.json` has no `.info.json` state file. (#15804)
