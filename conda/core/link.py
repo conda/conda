@@ -7,6 +7,7 @@ from __future__ import annotations  # noqa: I001
 from dataclasses import dataclass, fields
 import itertools
 import os
+import re
 import sys
 import warnings
 from collections import defaultdict
@@ -109,11 +110,39 @@ def determine_link_type(extracted_package_dir, target_prefix):
     return LinkType.copy
 
 
+# <module>.<tag>.pyc or <module>.<tag>.opt-<level>.pyc (PEP 3147, PEP 488)
+_PYC_NAME_RE = re.compile(r"([^.]+)\.[^.]+(?:\.opt-[^.]+)?\.pyc")
+
+
+def _unrecorded_pyc_files(
+    target_prefix: str, files: Iterable[str]
+) -> Generator[str, None, None]:
+    """Yield bytecode Python cached for recorded ``.py`` files after installation."""
+    files = set(files)
+    modules = defaultdict(set)
+    for path in files:
+        if path.endswith(".py"):
+            directory, sep, name = path.rpartition("/")
+            modules[f"{directory}{sep}__pycache__"].add(name[:-3])
+    for cache_dir, names in modules.items():
+        try:
+            cached = os.listdir(join(target_prefix, cache_dir))
+        except OSError:
+            continue
+        for name in cached:
+            match = _PYC_NAME_RE.fullmatch(name)
+            if match and match[1] in names and f"{cache_dir}/{name}" not in files:
+                yield f"{cache_dir}/{name}"
+
+
 def make_unlink_actions(transaction_context, target_prefix, prefix_record):
     # no side effects in this function!
     unlink_path_actions = tuple(
         UnlinkPathAction(transaction_context, prefix_record, target_prefix, trgt)
-        for trgt in prefix_record.files
+        for trgt in chain(
+            prefix_record.files,
+            _unrecorded_pyc_files(target_prefix, prefix_record.files),
+        )
     )
 
     meta_short_path = f"conda-meta/{prefix_record._get_json_fn()}"
