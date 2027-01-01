@@ -63,8 +63,7 @@ def test_format_guidance_no_summary_uses_message() -> None:
 def test_format_guidance_with_cause() -> None:
     g = ErrorGuidance(summary="Failed.", cause="Root cause.")
     result = g.format(CondaError("fallback"))
-    assert "CondaError: Failed." in result
-    assert "Cause: Root cause." in result
+    assert result == "CondaError: Failed.\n\nCause: Root cause."
 
 
 def test_format_guidance_with_hints() -> None:
@@ -120,6 +119,7 @@ def test_format_guidance_full() -> None:
         "CondaError: Failed.",
         "",
         "Cause: Because of X.",
+        "",
         "Next steps:",
         "  - (try_y) Try Y.",
         "  - (try_z) Try Z.",
