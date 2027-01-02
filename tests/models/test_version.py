@@ -258,10 +258,35 @@ def test_version_spec_1():
 
 def test_version_spec_2():
     v1 = VersionSpec("( (1.5|((1.6|1.7), 1.8), 1.9 |2.0))|2.1")
-    assert v1.spec == "1.5|1.6|1.7,1.8,1.9|2.0|2.1"
+    assert v1.spec == "1.5|(1.6|1.7),1.8,1.9|2.0|2.1"
     for spec in ["(1.5", "1.5)", "1.5||1.6", "^1.5"]:
         with pytest.raises(InvalidVersionSpec):
             VersionSpec(spec)
+
+
+@pytest.mark.parametrize(
+    "spec,expected",
+    [
+        ("(>=1.0|<0.5),<2.0", "(>=1.0|<0.5),<2.0"),
+        ("(1|2),(3|4)", "(1|2),(3|4)"),
+        (">=1,(<2|>3),!=5", ">=1,(<2|>3),!=5"),
+        ("((1.6|1.7), 1.8)", "(1.6|1.7),1.8"),
+    ],
+)
+def test_version_spec_or_inside_and_keeps_parentheses(spec, expected):
+    v = VersionSpec(spec)
+    assert v.spec == expected
+    assert not v.match("3.0")
+    assert VersionSpec(v.spec) == v
+    for version in ("0.1", "1.0", "1.5", "1.6", "1.8", "2.5", "3.0", "5"):
+        assert VersionSpec(v.spec).match(version) == v.match(version)
+
+
+def test_version_spec_merge_keeps_or_group():
+    merged = VersionSpec("3.*|1.*").merge(VersionSpec("<2"))
+    assert merged.spec == "(3.*|1.*),<2"
+    assert merged.match("1.5")
+    assert not merged.match("3.0")
 
 
 def test_version_spec_3():
