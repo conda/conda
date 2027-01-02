@@ -79,6 +79,10 @@ Guides for writing tests, managing deprecations, and cutting releases.
         Guidelines for adding and improving type annotations in the conda codebase,
         including custom types and local tooling.
 
+    :doc:`Error guidelines <error-guidelines>`
+        Guidelines for writing error messages, summaries, causes, and hints,
+        including tone, length, and common antipatterns.
+
 API reference :octicon:`code;1em;sd-text-primary`
 ..................................................
 
@@ -105,3 +109,4 @@ API reference :octicon:`code;1em;sd-text-primary`
    plugins/index
    previews
    typing
+   error-guidelines
