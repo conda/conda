@@ -1949,8 +1949,16 @@ class CondaUpdatePackageError(CondaError):
         from .common.io import dashlist
 
         spec_format = dashlist(spec, 4) if isinstance(spec, list) else spec
-        msg = (
-            f"`conda update` only supports name-only spec, but received: {spec_format}\n"
-            f"Use `conda install` to install a specific version of a package."
+        super().__init__(
+            f"`conda update` only supports name-only spec, but received: {spec_format}",
+            guidance={
+                "summary": "`conda update` requires package names only.",
+                "hints": [
+                    {
+                        "hint_code": "use_install_for_version",
+                        "text": "Install a specific version, for example:\n"
+                        "      conda install numpy=2.0",
+                    }
+                ],
+            },
         )
-        super().__init__(msg)

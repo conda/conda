@@ -1,0 +1,3 @@
+### Bug fixes
+
+* Add structured guidance for invalid package specifications in `conda update`. (#16379)
