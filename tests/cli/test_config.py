@@ -924,3 +924,15 @@ def test_conda_config_validate_sslverify_truststore(
         assert not stdout
         assert not stderr
         assert not err
+
+
+def test_accessible_colors_set_and_describe(conda_cli: CondaCLIFixture):
+    with make_temp_condarc() as rc:
+        conda_cli("config", f"--file={rc}", "--set", "accessible_colors", "true")
+        assert "accessible_colors: true" in _read_test_condarc(rc)
+
+        stdout, stderr, _ = conda_cli(
+            "config", f"--file={rc}", "--describe", "accessible_colors"
+        )
+        assert not stderr
+        assert re.search(r"^# # accessible_colors \(", stdout, flags=re.MULTILINE)

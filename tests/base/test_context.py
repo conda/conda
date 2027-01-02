@@ -998,6 +998,27 @@ def test_category_map_covers_all_parameters(context_testdata: None) -> None:
     assert not set(parameters).difference(mapped)
 
 
+def test_accessible_colors_default_is_false(context_testdata: None) -> None:
+    assert context.accessible_colors is False
+
+
+def test_accessible_colors_loads_from_env_var(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("CONDA_ACCESSIBLE_COLORS", "true")
+    reset_context()
+    assert context.accessible_colors is True
+
+
+def test_accessible_colors_loads_from_condarc(context_testdata: None) -> None:
+    reset_context()
+    rd = {
+        "testdata": YamlRawParameter.make_raw_parameters(
+            "testdata", yaml.loads("accessible_colors: true\n")
+        )
+    }
+    context._set_raw_data(rd)
+    assert context.accessible_colors is True
+
+
 def test_preview_default_is_empty(context_testdata: None) -> None:
     assert context.preview == ()
 

@@ -257,6 +257,30 @@ command line. The default is ``False``.
 
   always_yes: True
 
+.. _accessible-colors:
+
+``accessible_colors``: Limit color palette
+------------------------------------------
+
+.. versionadded:: 26.11.0
+
+Limit terminal output to the standard 4-bit (16-color) ANSI palette,
+regardless of what the terminal reports it supports. This can help with
+color-limited terminals, low-contrast terminal themes, and color vision
+differences. The setting does not remove color entirely; to disable color,
+set the ``NO_COLOR`` environment variable, which takes precedence over this
+setting. It applies independently of the ``console`` reporter backend.
+The default is ``False``.
+
+The setting can also be enabled with ``conda config --set accessible_colors true``
+or the ``CONDA_ACCESSIBLE_COLORS`` environment variable.
+
+**Example:**
+
+.. code-block:: yaml
+
+  accessible_colors: True
+
 .. _show-channel-urls:
 
 ``show_channel_urls``: Show channel URLs
