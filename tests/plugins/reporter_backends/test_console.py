@@ -8,6 +8,7 @@ from types import SimpleNamespace
 
 import pytest
 
+from conda.base.context import reset_context
 from conda.exceptions import CondaError
 from conda.plugins.reporter_backends.console import (
     ConsoleReporterRenderer,
@@ -16,7 +17,20 @@ from conda.plugins.reporter_backends.console import (
     Spinner,
     TQDMProgressBar,
 )
-from conda.plugins.reporter_backends.events import StructuredDataEvent, TextEvent
+from conda.plugins.reporter_backends.events import (
+    DetailViewEvent,
+    Event,
+    FetchSectionEndEvent,
+    FetchSectionStartEvent,
+    FetchTaskEndEvent,
+    FetchTaskProgressEvent,
+    FetchTaskStartEvent,
+    RenderDataEvent,
+    SpinnerEndEvent,
+    SpinnerStartEvent,
+    StructuredDataEvent,
+    TextEvent,
+)
 
 
 def test_console_reporter_renderer(monkeypatch):
@@ -353,6 +367,14 @@ def test_spinner_tty_returns_animated_spinner(monkeypatch):
     assert isinstance(spinner, Spinner)
 
 
+def set_console_context(monkeypatch, quiet: bool = False) -> None:
+    """Pin the context flags the console renderer reads, ignoring ambient state."""
+    monkeypatch.setenv("CONDA_QUIET", str(quiet).lower())
+    monkeypatch.setenv("CONDA_JSON", "false")
+    monkeypatch.setenv("CONDA_VERBOSITY", "0")
+    reset_context()
+
+
 @pytest.mark.parametrize(
     "row,fields,formats,expected",
     [
@@ -397,3 +419,154 @@ def test_text_event_is_written_verbatim(capsys):
     ConsoleReporterRenderer().handle(TextEvent(text="\n# header"))
 
     assert capsys.readouterr().out == "\n# header"
+
+
+@pytest.mark.parametrize(
+    "text,expected", [("hello", "hello\n"), ("hello\n", "hello\n")]
+)
+def test_handle_render_data(capsys, text, expected):
+    ConsoleReporterRenderer().handle(RenderDataEvent(data=text))
+
+    assert capsys.readouterr().out == expected
+
+
+def test_handle_detail_view_matches_legacy(capsys):
+    data = {"one": "value_one", "three": "value_three"}
+    renderer = ConsoleReporterRenderer()
+
+    renderer.handle(DetailViewEvent(data=data))
+
+    assert capsys.readouterr().out == renderer.detail_view(data)
+
+
+@pytest.mark.parametrize(
+    "tty,expected_cls",
+    [(True, Spinner), (False, QuietSpinner)],
+)
+def test_handle_spinner_events(monkeypatch, mocker, tty, expected_cls):
+    set_console_context(monkeypatch)
+    monkeypatch.setattr("conda.plugins.reporter_backends.console.is_tty", lambda: tty)
+    monkeypatch.setattr(
+        "conda.plugins.reporter_backends.console.term_dumb", lambda: False
+    )
+    enter = mocker.patch.object(expected_cls, "__enter__")
+    exit_ = mocker.patch.object(expected_cls, "__exit__")
+    renderer = ConsoleReporterRenderer()
+
+    renderer.handle(SpinnerStartEvent(message="msg"))
+    assert isinstance(renderer._spinners["msg"], expected_cls)
+    enter.assert_called_once()
+
+    renderer.handle(SpinnerEndEvent(message="msg", success=False))
+    exit_.assert_called_once_with(Exception, None, None)
+    assert not renderer._spinners
+
+
+def test_handle_spinner_end_without_start_is_ignored():
+    ConsoleReporterRenderer().handle(
+        SpinnerEndEvent(message="never-started", success=True)
+    )
+
+
+def test_handle_spinner_success_exits_cleanly(monkeypatch, capsys):
+    set_console_context(monkeypatch)
+    monkeypatch.setattr("conda.plugins.reporter_backends.console.is_tty", lambda: False)
+    renderer = ConsoleReporterRenderer()
+
+    renderer.handle(SpinnerStartEvent(message="Solving"))
+    renderer.handle(SpinnerEndEvent(message="Solving", success=True))
+
+    assert capsys.readouterr().out == "Solving: ...working... done\n"
+
+
+@pytest.mark.parametrize(
+    "tty,expected_cls",
+    [(True, TQDMProgressBar), (False, QuietProgressBar)],
+)
+def test_handle_fetch_events(monkeypatch, mocker, tty, expected_cls):
+    set_console_context(monkeypatch)
+    monkeypatch.setattr("conda.plugins.reporter_backends.console.is_tty", lambda: tty)
+    monkeypatch.setattr(
+        "conda.plugins.reporter_backends.console.term_dumb", lambda: False
+    )
+    mocker.patch.object(TQDMProgressBar, "_tqdm")
+    renderer = ConsoleReporterRenderer()
+
+    renderer.handle(FetchSectionStartEvent())
+    renderer.handle(
+        FetchTaskStartEvent(task_id=1, name="numpy", version="1.0", size=2048)
+    )
+    bar = renderer._fetch_bars[1]
+    assert isinstance(bar, expected_cls)
+    assert "numpy-1.0" in bar.description
+    assert "2 KB" in bar.description
+
+    update_to = mocker.spy(bar, "update_to")
+    renderer.handle(FetchTaskProgressEvent(task_id=1, fraction=0.5))
+    update_to.assert_called_once_with(0.5)
+
+    renderer.handle(FetchTaskEndEvent(task_id=1, success=True))
+    assert update_to.call_args.args == (1,)
+
+    renderer.handle(FetchSectionEndEvent(success=True))
+    assert not renderer._fetch_bars
+
+
+def test_handle_fetch_task_end_failure_does_not_finish_bar(monkeypatch, mocker):
+    set_console_context(monkeypatch)
+    renderer = ConsoleReporterRenderer()
+    renderer.handle(FetchTaskStartEvent(task_id=1, name="n", version="1"))
+    update_to = mocker.spy(renderer._fetch_bars[1], "update_to")
+
+    renderer.handle(FetchTaskEndEvent(task_id=1, success=False))
+
+    update_to.assert_not_called()
+
+
+def test_handle_fetch_events_for_unknown_task_are_ignored():
+    renderer = ConsoleReporterRenderer()
+
+    renderer.handle(FetchTaskProgressEvent(task_id=9, fraction=1))
+    renderer.handle(FetchTaskEndEvent(task_id=9, success=True))
+
+
+@pytest.mark.parametrize(
+    "tty,expected_start,expected_end",
+    [
+        (True, "\nDownloading and Extracting Packages:\n", "\r\n"),
+        (False, "\nDownloading and Extracting Packages: ...working...", " done\n"),
+    ],
+)
+def test_handle_fetch_section_messages(
+    monkeypatch, capsys, tty, expected_start, expected_end
+):
+    set_console_context(monkeypatch)
+    monkeypatch.setattr("conda.plugins.reporter_backends.console.is_tty", lambda: tty)
+    monkeypatch.setattr(
+        "conda.plugins.reporter_backends.console.term_dumb", lambda: False
+    )
+    renderer = ConsoleReporterRenderer()
+
+    renderer.handle(FetchSectionStartEvent())
+    start = capsys.readouterr().out
+    renderer.handle(FetchSectionEndEvent(success=True))
+    end = capsys.readouterr().out
+
+    assert start == expected_start
+    assert end == expected_end
+
+
+def test_handle_fetch_section_is_silent_when_quiet(monkeypatch, capsys):
+    set_console_context(monkeypatch, quiet=True)
+    renderer = ConsoleReporterRenderer()
+
+    renderer.handle(FetchSectionStartEvent())
+    renderer.handle(FetchSectionEndEvent(success=True))
+
+    assert capsys.readouterr().out == ""
+
+
+def test_handle_unknown_event_is_ignored(capsys):
+    ConsoleReporterRenderer().handle(Event())
+
+    assert capsys.readouterr().out == ""
