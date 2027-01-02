@@ -41,6 +41,8 @@ if TYPE_CHECKING:
     from ..models.match_spec import MatchSpec
     from ..models.records import PrefixRecord
 
+    CondaFormatterCallable: TypeAlias = Callable[..., str]
+
     CondaPrefixDataLoaderCallable: TypeAlias = Callable[
         [PathType, dict[str, PrefixRecord]],
         dict[str, PrefixRecord],
@@ -403,6 +405,73 @@ class CondaHealthCheck(CondaPlugin):
     fixer: Callable[[str, Namespace, ConfirmCallback], int] | None = None
     summary: str | None = None
     fix: str | None = None
+
+
+@dataclass
+class CondaFormatter(CondaPlugin):
+    """
+    Return type to use when defining a conda formatter plugin hook.
+
+    Formatters convert a raw value to a human-readable string for display.
+    They are collected via the ``conda_formatters`` hook and looked up by name
+    when rendering structured output.
+
+    Example:
+
+        @plugins.hookimpl
+        def conda_formatters():
+            yield plugins.types.CondaFormatter(
+                name="upper",
+                formatter=lambda v: str(v).upper(),
+            )
+
+    For details on how this is used, see
+    :meth:`~conda.plugins.hookspec.CondaSpecs.conda_formatters`.
+
+    Args:
+        name: Formatter name (e.g., ``"human_bytes"``).  Used as the lookup key.
+        formatter: Callable ``(value: object, *args) -> str`` that renders the
+            value.  Simple formatters take only *value*; formatters that accept
+            extra parameters (e.g. ``mapping``) receive additional positional
+            arguments from the format spec tuple.
+    """
+
+    name: str
+    formatter: CondaFormatterCallable
+
+
+@dataclass
+class CondaEnvsListField(CondaPlugin):
+    """
+    Return type to use when defining a conda envs list field plugin hook.
+
+    Envs list fields extend the rows emitted by ``conda info --envs`` with
+    additional columns.  Each field's :attr:`action` is called once per
+    environment row and its return value is stored under :attr:`name`.
+
+    Example:
+
+        from conda import plugins
+
+
+        @plugins.hookimpl
+        def conda_envs_list_fields():
+            yield plugins.types.CondaEnvsListField(
+                name="sigstore",
+                action=lambda prefix, row: "ok",
+            )
+
+    For details on how this is used, see
+    :meth:`~conda.plugins.hookspec.CondaSpecs.conda_envs_list_fields`.
+
+    Args:
+        name: Field name (e.g., ``"sigstore"``).  Used as the column key.
+        action: Callable ``(prefix: str, row: dict) -> Any`` that computes
+            the field value for a single environment row.
+    """
+
+    name: str
+    action: Callable[[str, dict], Any]
 
 
 @dataclass

@@ -884,3 +884,39 @@ def test_get_request_headers(plugin_manager: CondaPluginManager):
     """
     url = urlparse("https://example.com")
     assert plugin_manager.get_request_headers(host=url.netloc, path=url.path) == {}
+
+
+def test_get_formatters_collects_registered_formatters(
+    plugin_manager: CondaPluginManager,
+):
+    class UpperPlugin:
+        @plugins.hookimpl
+        def conda_formatters(self):
+            yield plugins.types.CondaFormatter(name="upper", formatter=str.upper)
+
+    plugin_manager.register(UpperPlugin())
+
+    assert plugin_manager.get_formatters()["upper"] is str.upper
+
+
+@pytest.mark.parametrize(
+    "requested,expected",
+    [
+        (True, {"size", "other"}),
+        (["size"], {"size"}),
+        (False, set()),
+        ([], set()),
+    ],
+)
+def test_get_envs_list_fields(
+    plugin_manager: CondaPluginManager, requested, expected: set[str]
+):
+    class FieldsPlugin:
+        @plugins.hookimpl
+        def conda_envs_list_fields(self):
+            yield plugins.types.CondaEnvsListField(name="size", action=lambda p, r: 1)
+            yield plugins.types.CondaEnvsListField(name="other", action=lambda p, r: 2)
+
+    plugin_manager.register(FieldsPlugin())
+
+    assert set(plugin_manager.get_envs_list_fields(requested)) == expected
