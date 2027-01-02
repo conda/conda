@@ -21,6 +21,7 @@ def configure_parser(sub_parsers: _SubParsersAction, **kwargs) -> ArgumentParser
             conda env list
             conda env list --json
             conda env list --size
+            conda env list --all
 
         """
     )
@@ -35,10 +36,23 @@ def configure_parser(sub_parsers: _SubParsersAction, **kwargs) -> ArgumentParser
     add_parser_json(p)
 
     p.add_argument(
-        "--size",
+        "-a",
+        "--all",
+        dest="all_fields",
         action="store_true",
-        help="Show conda-managed disk usage for each environment (excludes untracked files created after installation).",
+        help="Include every registered field in the environments list.",
     )
+
+    from ..base.context import context
+
+    for field_name in context.plugin_manager.get_envs_list_fields():
+        p.add_argument(
+            f"--{field_name}",
+            dest="fields",
+            action="append_const",
+            const=field_name,
+            help=f"Include the {field_name} field in the environments list.",
+        )
 
     p.set_defaults(
         func="conda.cli.main_info.execute",

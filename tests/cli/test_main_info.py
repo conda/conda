@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING
 
 import pytest
 
+from conda import plugins
 from conda.base.constants import PREFIX_FROZEN_FILE, PREFIX_LAST_ACTIVATED_FILE
 from conda.base.context import context
 from conda.cli.main_info import get_installer_info, iter_info_components
@@ -22,11 +23,14 @@ from conda.common.path import paths_equal
 from conda.core.envs_manager import list_all_known_prefixes
 from conda.core.prefix_data import PrefixData
 from conda.exceptions import ArgumentError
+from conda.plugins import envs_list_fields
+from conda.plugins.reporter_backends import formatters
 from conda.plugins.reporter_backends.console import ConsoleReporterRenderer
 
 if TYPE_CHECKING:
     from pytest_mock import MockerFixture
 
+    from conda.plugins.manager import CondaPluginManager
     from conda.testing.fixtures import CondaCLIFixture, TmpEnvFixture
 
 
@@ -226,7 +230,8 @@ def test_get_installer_info_invalid(tmp_path: Path, contents: str) -> None:
 # conda info --all [--json]
 def test_info_all(conda_cli: CondaCLIFixture):
     stdout_detail, _, _ = conda_cli("info")
-    stdout_envs, _, _ = conda_cli("info", "--envs")
+    # --all includes every registered field; size is the only built-in one
+    stdout_envs, _, _ = conda_cli("info", "--envs", "--size")
     stdout_system, _, _ = conda_cli("info", "--system")
 
     stdout, stderr, err = conda_cli("info", "--all")
@@ -403,3 +408,58 @@ def test_compute_prefix_size_empty_env(tmp_env: TmpEnvFixture):
 def test_info_size_without_envs(conda_cli: CondaCLIFixture):
     with pytest.raises(ArgumentError, match="--size can only be used with --envs"):
         conda_cli("info", "--size")
+
+
+@pytest.fixture
+def envs_list_fields_plugins(
+    plugin_manager_with_reporter_backends: CondaPluginManager,
+) -> None:
+    def fail(prefix, row):
+        raise RuntimeError("fail")
+
+    class FirstPlugin:
+        @plugins.hookimpl
+        def conda_envs_list_fields(self):
+            yield plugins.types.CondaEnvsListField(
+                name="sig-store", action=lambda prefix, row: "ok"
+            )
+
+    class SecondPlugin:
+        @plugins.hookimpl
+        def conda_envs_list_fields(self):
+            yield plugins.types.CondaEnvsListField(name="broken", action=fail)
+
+    plugin_manager_with_reporter_backends.load_plugins(
+        *envs_list_fields.plugins, *formatters.plugins, FirstPlugin(), SecondPlugin()
+    )
+
+
+@pytest.mark.parametrize("command", [("info", "--envs"), ("env", "list")])
+@pytest.mark.parametrize(
+    "flags,expected",
+    [
+        ((), {}),
+        (("--sig-store",), {"sig-store": "ok"}),
+        (("--sig-store", "--broken"), {"sig-store": "ok", "broken": None}),
+    ],
+)
+def test_envs_list_plugin_fields(
+    envs_list_fields_plugins, conda_cli: CondaCLIFixture, command, flags, expected
+):
+    stdout, _, _ = conda_cli(*command, *flags, "--json")
+    rows = json.loads(stdout)["envs_details"].values()
+    assert rows
+    for row in rows:
+        contributed = {k: v for k, v in row.items() if k in ("sig-store", "broken")}
+        assert contributed == expected
+
+    stdout, _, _ = conda_cli(*command, *flags)
+    assert (" ok " in stdout) is bool(flags)
+
+
+def test_env_list_all(envs_list_fields_plugins, conda_cli: CondaCLIFixture):
+    stdout, _, _ = conda_cli("env", "list", "--all", "--json")
+    for row in json.loads(stdout)["envs_details"].values():
+        assert isinstance(row["size"], int)
+        assert row["sig-store"] == "ok"
+        assert row["broken"] is None

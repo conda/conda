@@ -16,6 +16,7 @@ from conda.plugins.reporter_backends.console import (
     Spinner,
     TQDMProgressBar,
 )
+from conda.plugins.reporter_backends.events import StructuredDataEvent, TextEvent
 
 
 def test_console_reporter_renderer(monkeypatch):
@@ -350,3 +351,49 @@ def test_spinner_tty_returns_animated_spinner(monkeypatch):
     renderer = ConsoleReporterRenderer()
     spinner = renderer.spinner("test")
     assert isinstance(spinner, Spinner)
+
+
+@pytest.mark.parametrize(
+    "row,fields,formats,expected",
+    [
+        (
+            {"name": "a", "active": True, "size": 2794192896},
+            ["name", "active", "size", "key"],
+            {"active": ("mapping", {True: "*"}), "size": "human_bytes"},
+            ["a", "*", "2.60", "GB", "/envs/a"],
+        ),
+        (
+            {"name": "a", "active": False},
+            ["name", "active", "key"],
+            {"active": ("mapping", {True: "*"})},
+            ["a", "/envs/a"],
+        ),
+        ({"name": "a", "cve": None}, ["name", "cve", "key"], {}, ["a", "/envs/a"]),
+        ({"name": "a"}, ["name", "missing", "key"], {}, ["a", "/envs/a"]),
+    ],
+)
+def test_structured_data_event_row(capsys, row, fields, formats, expected):
+    event = StructuredDataEvent(
+        payload={"/envs/a": row}, fields=fields, formats=formats
+    )
+    ConsoleReporterRenderer().handle(event)
+
+    assert capsys.readouterr().out.split() == expected
+
+
+def test_structured_data_event_aligns_columns(capsys):
+    event = StructuredDataEvent(
+        payload={"/envs/a": {"name": "a"}, "/envs/b": {"name": "b" * 30}},
+        fields=["name", "key"],
+        formats={},
+    )
+    ConsoleReporterRenderer().handle(event)
+
+    first, second = capsys.readouterr().out.strip().splitlines()
+    assert first.index("/envs/a") == second.index("/envs/b") == 31
+
+
+def test_text_event_is_written_verbatim(capsys):
+    ConsoleReporterRenderer().handle(TextEvent(text="\n# header"))
+
+    assert capsys.readouterr().out == "\n# header"

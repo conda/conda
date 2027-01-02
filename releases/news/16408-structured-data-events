@@ -1,0 +1,5 @@
+### Enhancements
+
+* Add `StructuredDataEvent` and `TextEvent` reporter events, and render the environment list with them. (#16408)
+* Add `--all` to `conda env list` and a `--<field>` flag to `conda env list` and `conda info --envs` for each registered environment list field. (#16408)
+* Include environment sizes in `conda info --all`. (#16408)

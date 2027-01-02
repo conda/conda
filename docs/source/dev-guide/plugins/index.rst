@@ -101,7 +101,9 @@ For examples of how to use other plugin hooks, please read their respective docu
    error_hints
    environment_exporters
    environment_specifiers
+   envs_list_fields
    exception_observers
+   formatters
    health_checks
    package_extractors
    post_commands

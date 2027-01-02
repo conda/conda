@@ -1,6 +1,7 @@
 # Copyright (C) 2012 Anaconda, Inc
 # SPDX-License-Identifier: BSD-3-Clause
 from conda.common.serialize import json
+from conda.plugins.reporter_backends.events import StructuredDataEvent, TextEvent
 from conda.plugins.reporter_backends.json import (
     JSONProgressBar,
     JSONReporterRenderer,
@@ -71,3 +72,13 @@ def test_json_spinner(capsys):
     capture = capsys.readouterr()
 
     assert capture.out == ""
+
+
+def test_env_list_events_produce_valid_json(capsys):
+    renderer = JSONReporterRenderer()
+    renderer.handle(TextEvent(text="# conda environments:"))
+    renderer.handle(
+        StructuredDataEvent(payload={"/envs/a": {"name": "a"}}, fields=[], formats={})
+    )
+
+    assert json.loads(capsys.readouterr().out) == {"envs": ["/envs/a"]}

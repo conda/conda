@@ -27,6 +27,8 @@ from ..types import (
 if TYPE_CHECKING:
     from typing import Any
 
+    from .events import StructuredDataEvent, TextEvent
+
 
 class JSONProgressBar(ProgressBarBase):
     """
@@ -88,6 +90,13 @@ class JSONReporterRenderer(ReporterRendererBase):
         if isinstance(data, (list, tuple)):
             return json.dumps({"envs": data})
         return json.dumps(data)
+
+    def structured_data(self, data: StructuredDataEvent) -> str:
+        return json.dumps({"envs": list(data.payload)})
+
+    def text(self, data: TextEvent) -> str:
+        """Omit human-oriented text so that stdout stays valid JSON."""
+        return ""
 
     def progress_bar(
         self,
