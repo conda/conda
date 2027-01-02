@@ -747,6 +747,14 @@ class EntityType(type):
             fields.update(sorted(clz_fields, key=_field_sort_key))
 
         cls.__fields__ = frozendict(fields)
+        cls.__required_fields__ = tuple(
+            name for name, field in fields.items() if field.required
+        )
+        # An omitted field can still have an alias or a value from a subclass.
+        cls.__optional_fields__ = frozenset(
+            name for name, field in fields.items()
+            if not field.required and not field._aliases
+        ).difference(getattr(cls, KEY_OVERRIDES_MAP))
         if hasattr(cls, '__register__'):
             cls.__register__()
 
@@ -766,6 +774,8 @@ class Entity(metaclass=EntityType):
 
     def __init__(self, **kwargs):
         for key, field in self.__fields__.items():
+            if key not in kwargs and key in self.__optional_fields__:
+                continue
             try:
                 setattr(self, key, kwargs[key])
             except KeyError:
@@ -828,7 +838,7 @@ class Entity(metaclass=EntityType):
         try:
             reduce(
                 lambda _, name: getattr(self, name),
-                (name for name, field in self.__fields__.items() if field.required),
+                self.__required_fields__,
             )
         except TypeError as e:
             if str(e) == "reduce() of empty sequence with no initial value":
