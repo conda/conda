@@ -28,6 +28,7 @@ from conda.core.package_cache_data import (
     PackageCacheRecord,
     PackageRecord,
     ProgressiveFetchExtract,
+    _fetch_task_label,
 )
 from conda.core.path_actions import CacheUrlAction
 from conda.core.subdir_data import SubdirData
@@ -41,6 +42,13 @@ from conda.models.channel import Channel
 from conda.models.enums import LinkType
 from conda.models.match_spec import MatchSpec
 from conda.models.records import PrefixRecord
+from conda.plugins.reporter_backends.console import _format_fetch_description
+from conda.plugins.reporter_backends.events import (
+    FetchSectionEndEvent,
+    FetchSectionStartEvent,
+    FetchTaskEndEvent,
+    FetchTaskStartEvent,
+)
 from conda.testing.helpers import CHANNEL_DIR_V1, package_cache_record
 from conda.testing.http_test_server import (
     AUTH_PASSWORD,
@@ -251,7 +259,6 @@ def test_process_extract_finishes_when_later_fetch_fails(mocker):
         "get_package_extractor",
         return_value=SimpleNamespace(name="conda-package"),
     )
-    mocker.patch.object(pfe, "_progress_bar", return_value=mocker.MagicMock())
 
     with pytest.raises(CondaMultiError, match="fetch failed"):
         pfe.execute()
@@ -259,6 +266,68 @@ def test_process_extract_finishes_when_later_fetch_fails(mocker):
     good_extract._finish_extract.assert_called_once_with()
     good_extract.cleanup.assert_called_once_with()
     bad_extract._finish_extract.assert_not_called()
+
+
+def _pfe_with_one_package(mocker, cache_side_effect=None):
+    record = PackageRecord(
+        name="pkg", version="1", build="0", build_number=0, size=2048
+    )
+    cache = mocker.MagicMock()
+    extract = mocker.MagicMock(
+        source_full_path="/tmp/pkg.conda", target_full_path="/tmp/pkg"
+    )
+    pfe = ProgressiveFetchExtract(())
+    pfe.paired_actions = {record: (cache, extract)}
+    pfe._prepared = True
+    mocker.patch.object(package_cache_data, "EXTRACT_PROCESSES", 1)
+    if cache_side_effect:
+        mocker.patch.object(
+            package_cache_data, "do_cache_action", side_effect=cache_side_effect
+        )
+    reporter = mocker.patch.object(package_cache_data, "get_reporter").return_value
+    return pfe, record, reporter
+
+
+def test_execute_sends_fetch_events_in_order(mocker):
+    pfe, record, reporter = _pfe_with_one_package(mocker)
+
+    pfe.execute()
+
+    events = [call.args[0] for call in reporter.send.call_args_list]
+    task_id = id(record)
+    assert events[0] == FetchSectionStartEvent()
+    assert events[1] == FetchTaskStartEvent(
+        task_id=task_id, name="pkg", version="1", size=2048
+    )
+    assert FetchTaskEndEvent(task_id=task_id, success=True) in events
+    assert events[-1] == FetchSectionEndEvent(success=True)
+    assert events.index(FetchTaskStartEvent(task_id, "pkg", "1", 2048)) < events.index(
+        FetchTaskEndEvent(task_id=task_id, success=True)
+    )
+
+
+def test_execute_ends_section_with_failure_when_fetch_fails(mocker):
+    def fail(*args, **kwargs):
+        raise OSError("fetch failed")
+
+    pfe, _, reporter = _pfe_with_one_package(mocker, cache_side_effect=fail)
+
+    with pytest.raises(CondaMultiError, match="fetch failed"):
+        pfe.execute()
+
+    events = [call.args[0] for call in reporter.send.call_args_list]
+    assert events[0] == FetchSectionStartEvent()
+    assert events[-1] == FetchSectionEndEvent(success=False)
+    assert not any(isinstance(e, FetchTaskEndEvent) and e.success for e in events)
+
+
+def test_execute_when_already_executed_sends_no_events(mocker):
+    pfe, _, reporter = _pfe_with_one_package(mocker)
+    pfe._executed = True
+
+    pfe.execute()
+
+    reporter.send.assert_not_called()
 
 
 @pytest.mark.parametrize(
@@ -1379,29 +1448,35 @@ def test_progressive_fetch_extract_init_sanitizes_credentials(mocker):
 
 def test_progressive_fetch_extract_progress_labels():
     native_spec = MatchSpec({"url": "https://example.test/linux-64/demo-1.0-0.conda"})
-    pbar_native = ProgressiveFetchExtract._progress_bar(native_spec)
-    assert pbar_native.description == "%-20.20s | " % "demo-1.0-0.conda"
+    label_native = _format_fetch_description(
+        *_fetch_task_label(native_spec), native_spec.get("size")
+    )
+    assert label_native == "%-20.20s | " % "demo-1.0-0.conda"
 
     wheel_spec = MatchSpec(
         {"url": "file:///tmp/channel/noarch/profiletools-0.2.0-py3-none-any.whl"}
     )
-    pbar_wheel = ProgressiveFetchExtract._progress_bar(wheel_spec)
-    assert (
-        pbar_wheel.description == "%-20.20s | " % "profiletools-0.2.0-py3-none-any.whl"
+    label_wheel = _format_fetch_description(
+        *_fetch_task_label(wheel_spec), wheel_spec.get("size")
     )
+    assert label_wheel == "%-20.20s | " % "profiletools-0.2.0-py3-none-any.whl"
 
     auth_query_spec = MatchSpec(
         {
             "url": "https://user:password@example.test/t/token123/linux-64/testpkg-1.0.conda?download=direct#sha256=123"
         }
     )
-    pbar_auth = ProgressiveFetchExtract._progress_bar(auth_query_spec)
-    assert pbar_auth.description == "testpkg-1.0.conda    | "
+    label_auth = _format_fetch_description(
+        *_fetch_task_label(auth_query_spec), auth_query_spec.get("size")
+    )
+    assert label_auth == "testpkg-1.0.conda    | "
 
     long_name = "extremely_long_package_name_exceeding_twenty_chars-1.0.0.conda"
     long_spec = MatchSpec({"url": f"https://example.test/linux-64/{long_name}"})
-    pbar_long = ProgressiveFetchExtract._progress_bar(long_spec)
-    assert pbar_long.description == "extremely_long_packa | "
+    label_long = _format_fetch_description(
+        *_fetch_task_label(long_spec), long_spec.get("size")
+    )
+    assert label_long == "extremely_long_packa | "
 
     rec = PackageRecord(
         name="numpy",
@@ -1410,5 +1485,5 @@ def test_progressive_fetch_extract_progress_labels():
         build_number=0,
         size=1048576,
     )
-    pbar_rec = ProgressiveFetchExtract._progress_bar(rec)
-    assert pbar_rec.description == "%-20.20s | %-9s | " % ("numpy-1.24.0", "1.0 MB")
+    label_rec = _format_fetch_description(*_fetch_task_label(rec), rec.get("size"))
+    assert label_rec == "%-20.20s | %-9s | " % ("numpy-1.24.0", "1.0 MB")

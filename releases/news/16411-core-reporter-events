@@ -1,0 +1,4 @@
+### Deprecations
+
+* Mark `conda.reporters.render`, `conda.reporters.get_progress_bar`, `conda.reporters.get_progress_bar_context_manager`, and `conda.reporters.get_spinner` as pending deprecation, to be removed in 27.9. Use `conda.reporters.render_data`, `conda.reporters.spinner`, or `conda.reporters.get_reporter().send()` instead. (#16411 via #17028)
+* Mark `render`, `detail_view`, `envs_list`, `progress_bar`, `progress_bar_context_manager`, and `spinner` on `conda.plugins.types.ReporterRendererBase` as pending deprecation, to be removed in 27.9. Handle the matching events in `handle` instead. (#16411 via #17028)

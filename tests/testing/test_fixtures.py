@@ -13,7 +13,7 @@ from conda.common.url import path_to_url
 from conda.core.prefix_data import PrefixData
 from conda.exceptions import DryRunExit
 from conda.models.records import PackageRecord
-from conda.reporters import _get_render_func, get_spinner
+from conda.reporters import _get_render_func
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -51,7 +51,7 @@ def test_conda_cli_resets_context_after_unexpected_exception(
     def raise_pending_deprecation_warning(*args: str) -> int:
         if args[0] == "install":
             main_subshell("info")
-            get_spinner("Installing packages")
+            _get_render_func("spinner")
             raise PendingDeprecationWarning
         return main_subshell(*args)
 
