@@ -429,6 +429,20 @@ def untreeify(spec, _inand=False, depth=0):
     return spec
 
 
+def _group_child(spec, parent_op):
+    """Parenthesize an |-group so it keeps its meaning inside a ,-group.
+
+    "|" binds looser than ",", so an |-group joined into a ,-group has to be
+    wrapped or the printed spec reads as a different one. The other direction
+    needs nothing: a ,-group already binds tighter than a surrounding |.
+    """
+    if parent_op != "," or "|" not in spec:
+        return spec
+    if spec.startswith("(") and spec.endswith(")"):
+        return spec
+    return f"({spec})"
+
+
 def compatible_release_operator(x, y):
     return op.__ge__(x, y) and x.startswith(
         VersionOrder(".".join(str(y).split(".")[:-1]))
@@ -532,7 +546,10 @@ class VersionSpec(BaseSpec, metaclass=SingleStrArgCachingType):
             vspec_tree = vspec
             _matcher = self.any_match if vspec_tree[0] == "|" else self.all_match
             tup = tuple(VersionSpec(s) for s in vspec_tree[1:])
-            vspec_str = untreeify((vspec_tree[0],) + tuple(t.spec for t in tup))
+            children = tuple(
+                _group_child(t.spec, vspec_tree[0]) for t in tup
+            )
+            vspec_str = untreeify((vspec_tree[0],) + children)
             self.tup = tup
             matcher = _matcher
             is_exact = False
@@ -622,7 +639,8 @@ class VersionSpec(BaseSpec, metaclass=SingleStrArgCachingType):
             )
         if self.raw_value == other.raw_value:
             return self
-        return self.__class__(",".join(sorted((self.raw_value, other.raw_value))))
+        specs = sorted((self.raw_value, other.raw_value))
+        return self.__class__(",".join(_group_child(spec, ",") for spec in specs))
 
     def union(self, other):
         if not isinstance(other, self.__class__):
